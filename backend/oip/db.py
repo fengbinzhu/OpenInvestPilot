@@ -61,6 +61,10 @@ class Project(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
     owner: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     name: Mapped[str] = mapped_column(String(128))
+    hidden: Mapped[bool] = mapped_column(default=False, server_default="0")
+    community: Mapped[bool] = mapped_column(default=False, server_default="0")
+    withdrawn: Mapped[bool] = mapped_column(default=False, server_default="0")
+    code_public: Mapped[bool] = mapped_column(default=False, server_default="0")
     official: Mapped[bool] = mapped_column(default=False)
 
 
@@ -77,6 +81,11 @@ class Version(Base):
     pool: Mapped[list]
     params: Mapped[dict]
     limits: Mapped[dict]
+    restricted: Mapped[bool] = mapped_column(default=False, server_default="0")
+    placeholder: Mapped[bool] = mapped_column(default=False, server_default="0")
+    note: Mapped[str | None] = mapped_column(Text)
+    standard_start: Mapped[date | None]
+    standard_end: Mapped[date | None]
     profile_draft: Mapped[bool] = mapped_column(default=False, server_default="0")
     oos_start: Mapped[date | None]
     tags: Mapped[list | None]
@@ -173,10 +182,25 @@ class Paper(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    replay: Mapped[bool] = mapped_column(default=False, server_default="0")
+    frozen: Mapped[bool] = mapped_column(default=False, server_default="0")
+    pending_start: Mapped[bool] = mapped_column(default=False, server_default="0")
     start: Mapped[date]
     initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     close_id: Mapped[str | None] = mapped_column(ForeignKey("portfolio_closes.id"))
     error: Mapped[str | None] = mapped_column(String(512))
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("strategy_versions.id"), index=True
+    )
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("comments.id"))
+    text: Mapped[str | None] = mapped_column(Text)
+    created: Mapped[datetime] = mapped_column(default=now)
 
 
 class DailyState(Base):

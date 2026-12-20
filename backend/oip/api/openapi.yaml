@@ -3,6 +3,128 @@ info: {title: OpenInvestPilot, version: 0.1.0}
 servers: [{url: /api}]
 security: [{session: []}]
 paths:
+  /versions/{id}/code:
+    get:
+      operationId: oip.api.studio.code
+      security: [{session: []}, {}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: code response}
+        '404': {description: Resource not visible}
+  /versions/{id}/edit:
+    post:
+      operationId: oip.api.studio.edit
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, note]
+              properties:
+                code: {type: string, maxLength: 300000}
+                note: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: edit response}
+        '404': {description: Resource not visible}
+  /versions/{id}/publish:
+    post:
+      operationId: oip.api.studio.publish
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, code_public]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 128}
+                code_public: {type: boolean}
+      responses:
+        '201': {description: publish response}
+        '404': {description: Resource not visible}
+  /strategies/{id}/withdraw:
+    post:
+      operationId: oip.api.studio.withdraw
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: withdraw response}
+        '404': {description: Resource not visible}
+  /versions/{id}/comments:
+    get:
+      operationId: oip.api.studio.comments
+      security: [{session: []}, {}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: comments response}
+        '404': {description: Resource not visible}
+    post:
+      operationId: oip.api.studio.comment
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 1500}
+                parent_id: {type: string, maxLength: 36}
+      responses:
+        '201': {description: comment response}
+        '404': {description: Resource not visible}
+  /comments/{id}/delete:
+    post:
+      operationId: oip.api.studio.delete_comment
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: delete comment response}
+        '404': {description: Resource not visible}
+  /studio:
+    get:
+      operationId: oip.api.studio.studio
+      responses:
+        '200': {description: studio response}
+        '404': {description: Resource not visible}
+  /generations:
+    post:
+      operationId: oip.api.studio.generate
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pool, kind, constraints]
+              properties:
+                pool: {type: array, minItems: 1, maxItems: 1000, uniqueItems: true, items: {type: string, maxLength: 12}}
+                kind: {type: string, enum: [time, cross]}
+                constraints: {type: string, minLength: 1, maxLength: 3000}
+      responses:
+        '202': {description: generate response}
+        '404': {description: Resource not visible}
+  /generations/{id}:
+    get:
+      operationId: oip.api.studio.generation
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: generation response}
+        '404': {description: Resource not visible}
+  /generations/{id}/cancel:
+    post:
+      operationId: oip.api.studio.cancel
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: cancel response}
+        '404': {description: Resource not visible}
   /daily:
     get:
       operationId: oip.api.portfolios.daily_status
@@ -62,6 +184,10 @@ paths:
                 rebalance_frequency: {type: string, maxLength: 64}
                 rebalance_threshold: {type: number, minimum: 0, maximum: 1, nullable: true}
                 oos_start: {type: string, format: date, nullable: true}
+                hidden: {type: boolean}
+                code_public: {type: boolean}
+                standard_start: {type: string, format: date, nullable: true}
+                standard_end: {type: string, format: date, nullable: true}
                 profile_draft: {type: boolean}
       responses:
         '200': {description: Update official display fields as administrator}
@@ -83,7 +209,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [version_id,start,initial_cash]
+              required: [version_id,initial_cash]
               properties:
                 version_id: {type: string, maxLength: 36}
                 start: {type: string, format: date}
@@ -282,6 +408,12 @@ components:
         profile_draft: {type: boolean}
         following: {type: boolean}
         shared: {type: object, nullable: true}
+        community: {type: boolean}
+        hidden: {type: boolean}
+        code_public: {type: boolean}
+        placeholder: {type: boolean}
+        standard_start: {type: string, format: date, nullable: true}
+        standard_end: {type: string, format: date, nullable: true}
         official: {type: boolean}
         benchmark: {type: string}
         synthetic: {type: boolean}
@@ -302,7 +434,7 @@ components:
       properties:
         metrics: {$ref: '#/components/schemas/Metrics'}
         id: {type: string}
-        status: {type: string, enum: [queued, running, succeeded, failed]}
+        status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
         error: {type: string, nullable: true}
         inputs: {type: object}
         snapshot: {$ref: '#/components/schemas/Snapshot'}
@@ -335,6 +467,12 @@ components:
         initial_cash: {type: number}
         fees: {type: object}
         final_value: {type: number}
+        accounting_version: {type: string}
+        annual_turnover: {type: number}
+        annual_trades: {type: number}
+        total_cost: {type: number}
+        cost_initial: {type: number}
+        cost_average: {type: number}
         total_fees: {type: number}
         total_slippage: {type: number}
         slippage_bps: {type: number}
