@@ -9,6 +9,16 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
+_external = tuple(
+    os.getenv(k) for k in ("OIP_DATA_DIR", "OIP_OFFICIAL_DIR", "OIP_REFERENCE_DIR")
+)
+
+
+@pytest.fixture
+def external_market():
+    return _external
+
+
 temp = TemporaryDirectory()
 root = Path(temp.name)
 os.environ.update(
@@ -21,7 +31,9 @@ os.environ.update(
     OIP_STRATEGY_DIR=str(root / "projects"),
     OIP_COLUMNS="{}",
     OIP_SLIPPAGE_BPS="5",
-    OIP_BENCHMARK="000852",
+    OIP_BENCHMARK="sh.000300",
+    OIP_CACHE_DIR=str(root / "cache"),
+    OIP_OFFICIAL_DIR="",
 )
 
 

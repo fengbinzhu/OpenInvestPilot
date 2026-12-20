@@ -2,8 +2,9 @@ import secrets
 from datetime import timedelta
 
 import httpx
+from oip.api.handlers import digest
 from oip.app import app
-from oip.db import Session, User, now
+from oip.db import DeviceSession, Session, Version, now
 from oip.worker import claim, once
 from sqlalchemy import update
 
@@ -36,7 +37,7 @@ async def test_edit_profile():
         }
         assert (await a.patch(url + "/rotation", json=fields)).status_code == 404
         clone = (await a.post(url + "/rotation/copy")).json()
-        assert clone["tags"] and clone["rebalance_frequency"] == "hs300"
+        assert clone["tags"] and clone["rebalance_frequency"] == "daily"
         assert clone["rebalance_threshold"] == 0 and clone["oos_start"] == "2026-12-20"
         path = url + "/" + clone["id"]
         assert (await b.patch(path, json=fields)).status_code == 404
@@ -74,8 +75,8 @@ async def test_account():
         assert (await c.post("/api/auth/login", json=creds)).status_code == 200
         async with Session.begin() as db:
             await db.execute(
-                update(User)
-                .where(User.username == creds["username"])
+                update(DeviceSession)
+                .where(DeviceSession.token_hash == digest(c.cookies["oip"]))
                 .values(expires=now() - timedelta(seconds=1))
             )
         assert (await c.get("/api/me")).status_code == 401
@@ -120,6 +121,7 @@ async def test_isolation_and_worker():
         response = await a.post("/api/backtests", json=payload)
         assert response.status_code == 202, response.text
         assert response.json()["status"] == "queued"
+        assert response.json()["snapshot"]["engine"]["initial_cash"] == 1_000_000
         path = "/api/backtests/" + response.json()["id"]
         assert (await b.get(path)).status_code == 404
         import asyncio
@@ -138,7 +140,9 @@ async def test_isolation_and_worker():
         result = (await a.get(path + "/result")).json()
         assert result["metrics"]["trades"] > 0
         assert result["snapshot"]["synthetic"]
-        day = (await a.get(path + "/result?day=2025-03-06")).json()
+        assert result["snapshot"]["missing_symbols"] == ["sz.000099"]
+        assert result["snapshot"]["engine"] == response.json()["snapshot"]["engine"]
+        day = (await a.get(path + "/result?day=2025-03-04")).json()
         assert day["positions"][0]["quantity"] == day["trades"][0]["quantity"] == 100
         assert (await a.get(private)).json()["latest"]["id"] == job["id"]
 
@@ -172,3 +176,34 @@ async def test_failures_and_concurrency():
         assert await once()
         status = (await c.get("/api/backtests/" + failed["id"])).json()
         assert status["status"] == "failed" and "benchmark" in status["error"]
+
+
+async def test_independent_sessions():
+    async with client() as a, client() as b:
+        credentials = await register(a)
+        assert (await b.post("/api/auth/login", json=credentials)).status_code == 200
+        assert (await a.get("/api/me")).status_code == 200
+        assert a.cookies["oip"] != b.cookies["oip"]
+        assert (await a.post("/api/auth/logout")).status_code == 204
+        assert (await a.get("/api/me")).status_code == 401
+        assert (await b.get("/api/me")).status_code == 200
+
+
+async def test_latest_revision():
+    async with client() as c:
+        await register(c)
+        clone = (await c.post("/api/strategies/trend/copy")).json()
+        async with Session.begin() as db:
+            first = await db.get(Version, clone["version_id"])
+            latest = Version(
+                strategy_id=first.strategy_id,
+                revision=2,
+                pool=first.pool,
+                digest=first.digest,
+                code_ref=first.code_ref,
+                params={},
+                limits={},
+            )
+            db.add(latest)
+        items = (await c.get("/api/strategies")).json()
+        assert [v["version_id"] for v in items if v["id"] == clone["id"]] == [latest.id]
