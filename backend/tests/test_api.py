@@ -124,7 +124,10 @@ async def test_failures_and_concurrency():
             (await c.post("/api/backtests", json=payload)).json()["id"]
             for _ in range(2)
         ]
+        latest = (await c.get("/api/strategies/trend")).json()["latest"]
+        assert latest["id"] == ids[-1]
         job, _ = await claim(1)
+        assert job.id == ids[0]
         assert not await claim(1)
         from oip.db import Job
 

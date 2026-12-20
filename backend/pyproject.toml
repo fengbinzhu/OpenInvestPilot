@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-asyncio", "httpx"]
+test = ["pytest", "pytest-asyncio>=0.24", "httpx"]
 
 [tool.setuptools.packages.find]
 include = ["oip*"]
@@ -23,3 +23,4 @@ oip = ["api/openapi.yaml"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

@@ -35,7 +35,7 @@ def number(value, *, allow_zero=False):
 
 def load(pool, start, end, cross, benchmark):
     root = Path(os.environ["OIP_DATA_DIR"])
-    columns = json.loads(os.getenv("OIP_COLUMNS", "{}"))
+    columns = json.loads(os.getenv("OIP_COLUMNS") or "{}")
     synthetic = (root / "SYNTHETIC").is_file()
     suffix = ".synthetic.csv" if synthetic else ".csv"
     digest = hashlib.sha256(json.dumps(columns, sort_keys=True).encode())

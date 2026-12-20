@@ -1,6 +1,8 @@
 import os
 from datetime import UTC, datetime
 from uuid import uuid4
+from time import time_ns
+from typing import ClassVar
 
 from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -18,7 +20,7 @@ def now():
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {str: String(64), dict: JSON, list: JSON, datetime: DateTime}
+    type_annotation_map: ClassVar = {str: String(64), dict: JSON, list: JSON, datetime: DateTime}
 
 
 class User(Base):
@@ -50,11 +52,16 @@ class Version(Base):
     limits: Mapped[dict]
 
 
+def job_id():
+    # Stable submission order even when MySQL stores created at second precision.
+    return f"{time_ns():016x}{uid()[:16]}"
+
+
 class Job(Base):
     __tablename__ = "jobs"
     # NULL for queued/finished rows. Both databases enforce one active slot per user.
     __table_args__ = (UniqueConstraint("owner", "slot", name="one_running_job"),)
-    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    id: Mapped[str] = mapped_column(primary_key=True, default=job_id)
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"))
     version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
     kind: Mapped[str] = mapped_column(default="backtest")

@@ -7,7 +7,7 @@ import sys
 from datetime import timedelta
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from oip.config import strategy_dir
 from oip.db import Job, Result, Session, Version, now
@@ -104,7 +104,7 @@ async def once(timeout=None):
         error = "Backtest timed out"
     except ValueError as exc:
         error = str(exc)[:500]
-    except Exception:
+    except Exception:  # noqa: BLE001 - record failure and keep polling
         import traceback
 
         traceback.print_exc()
@@ -128,8 +128,13 @@ async def once(timeout=None):
 
 async def poll():
     while True:
-        if not await once():
-            await asyncio.sleep(1)
+        try:
+            if not await once():
+                await asyncio.sleep(1)
+        except OperationalError:
+            # Temporary disconnect or lock contention. Deadlines reclaim interrupted jobs.
+            print("Database unavailable or busy, retrying", file=sys.stderr)
+            await asyncio.sleep(3)
 
 
 def child():

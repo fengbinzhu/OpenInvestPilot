@@ -234,4 +234,7 @@ async def result(id, user, day=None):
         if job.status != "succeeded":
             return {"detail": job.error or job.status}, 409
         stored = await session.get(Result, id)
-    return await asyncio.to_thread(read_result, stored, day, job.snapshot)
+    try:
+        return await asyncio.to_thread(read_result, stored, day, job.snapshot)
+    except (OSError, json.JSONDecodeError):
+        return {"detail": "Result files unavailable. Check storage or run again."}, 503

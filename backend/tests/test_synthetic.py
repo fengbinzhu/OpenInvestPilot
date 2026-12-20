@@ -43,6 +43,24 @@ def test_invalid_strategy(tmp_path):
         validate_strategy(tmp_path)
 
 
+def test_synthetic_calendar_and_columns(tmp_path,monkeypatch):
+    generate(tmp_path)
+    monkeypatch.setenv("OIP_DATA_DIR",str(tmp_path))
+    for path in tmp_path.glob("*.synthetic.csv"):
+        path.write_text(path.read_text().replace("date","trading_date"))
+    monkeypatch.setenv("OIP_COLUMNS",'{"date":"trading_date"}')
+    args=(["000001"],"2025-03-03","2025-03-07",True,"000852")
+    bars,_,_,_=load(*args)
+    assert len(bars)==5
+    calendar=tmp_path/"hs300.synthetic.csv"
+    calendar.write_text("trading_date\n2025-03-08\n")
+    with pytest.raises(ValueError,match="trading day"):
+        load(*args)
+    calendar.unlink()
+    with pytest.raises(ValueError,match="Missing data"):
+        load(*args)
+
+
 def test_bad_synthetic_bars(tmp_path, monkeypatch):
     generate(tmp_path)
     monkeypatch.setenv("OIP_DATA_DIR", str(tmp_path))
