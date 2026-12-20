@@ -13,6 +13,7 @@ nav button,.link,.planname{color:var(--ink);background:transparent}#themeToggle{
 @media(max-width:850px){header{flex-wrap:wrap;padding-block:10px;gap:8px}nav{width:100%;order:3}.utilities{margin-left:auto}.launch p{max-width:65%}}
 @media(max-width:620px){.launch p{max-width:100%}.launch canvas{opacity:.16}.launch h1{max-width:none}.utilities{flex-wrap:wrap}.utilities select,.utilities button{font-size:12px;padding:6px}.wordmark{font-size:18px}.wordmark i{font-size:10px}.logo{width:30px}.brand{gap:4px}.steps{grid-template-columns:minmax(0,1fr)}header{height:auto}.directory{min-width:680px}.launch{margin-top:0}.bar input{max-width:100%}}
 .live{max-width:1340px;margin:auto;padding:24px 0}.live h2{margin:12px 0 24px}.live .bar{margin:16px 0}.live .bar input{max-width:340px}.live td small{display:block}.runform,.tiles,.report{display:grid;gap:16px}.runform{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end}.runform input{display:block;width:100%;margin-top:8px}.tiles{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:24px 0}.tiles strong{display:block;font-size:clamp(16px,1.4vw,23px);font-variant-numeric:tabular-nums}.report{grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr)}#dayPicker{width:100%;accent-color:var(--teal)}#dayInfo p{font-size:14px}#navPlot{margin:20px 0}#jobState{overflow-wrap:anywhere}.live .directory{width:100%}@media(max-width:850px){.report{grid-template-columns:1fr}}
+.profileGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.profileGrid>div{border-top:2px solid var(--teal);padding:14px 0}.profileGrid p{margin:8px 0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}.editor{margin:16px 0}.editor summary{cursor:pointer;color:var(--teal)}.editor textarea{width:100%;display:block}.presets{margin:12px 0;gap:6px;flex-wrap:wrap}.presets button,.live th button{font-size:13px;padding:6px 9px}.live .cohort td{background:var(--soft);color:var(--teal);text-align:left;font-size:13px}.live .directory td,.live .directory th{white-space:nowrap;padding:12px 8px}.periodTable{margin-top:18px}.periodTable table{width:100%;font-variant-numeric:tabular-nums}.periodTable td,.periodTable th{white-space:normal;text-align:right;padding:9px}.periodTable td:first-child,.periodTable th:first-child{text-align:left}@media(max-width:760px){.profileGrid{grid-template-columns:1fr;gap:0}.periodTable{padding:8px}.periodTable td,.periodTable th{padding:6px;font-size:12px}}
 </style><header><button class="brand" onclick="go('Home')"><span class="logo"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="M5 34 26 4l17 9-21 31-3-16z" fill="#29d3bf"/><path d="m10 34 27-20-16 25-2-12z" fill="#10375b"/><path d="m5 34 14-7 18-13-13 5z" fill="#b7f8e9"/></svg></span><span class="wordmark">OpenInvestPilot<i>AI-native investing pilot for everyone</i></span></button><nav id="nav"></nav><div class="utilities"><button id="themeToggle" type="button" onclick="toggleTheme()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></g><path class="moon" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4 8.8 8.8 0 1 0 20.6 14.2Z"/></svg></button><select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">English</option><option value="zh-CN">简体中文</option></select><button id="account" onclick="auth()"></button></div></header><main id="app"></main><footer><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</footer><dialog id="modal"></dialog><div id="notice" hidden role="status"></div><script>
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),markets=['US Equities','China A-Shares','Crypto'];
@@ -218,9 +219,9 @@ const tr=(en,zh)=>currentLang==='en'?en:zh;
 const percent=n=>(n*100).toFixed(3)+'%';
 const stateLabel=s=>({queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
 
-async function api(path,body){
+async function api(path,body,method='POST'){
   const r=await fetch('/api'+path,body===undefined?{cache:'no-store'}:{
-    method:'POST',headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
+    method,headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
     body:body===null?undefined:JSON.stringify(body)
   });
   if(r.status===204)return;
@@ -271,32 +272,121 @@ function marketNav(){
     <button onclick="market=markets[0];go('Explore')">US · Demo</button>
     <button onclick="market=markets[2];go('Explore')">Crypto · Demo</button></div>`;
 }
+const performanceFields=()=>({
+  cumulative:tr('Return','累计收益'),annualized:tr('Annualized','年化收益'),excess:tr('Excess','超额收益'),
+  max_drawdown:tr('Max drawdown','最大回撤'),sharpe:tr('Sharpe','夏普比率'),volatility:tr('Volatility','波动率'),
+  calmar:'Calmar',return_1m:'1M',return_3m:'3M',return_1y:'1Y',alpha:'Alpha',beta:'Beta',r_squared:'R²'
+});
+function metricText(key,value){
+  if(value==null)return '—';
+  return ['beta','sharpe','calmar','r_squared'].includes(key)?value.toFixed(3):percent(value);
+}
+let pilotSort='sharpe',pilotDirection=-1;
+const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','return_1m','return_3m'];
 function pilotList(){
   const mine=page==='My Pilot';
   return `<section class="live"><small>AKQuant · ${tr('Daily bars','日线')}</small><h2>${mine?tr('My strategies','我的策略'):tr('A-share strategies','A 股策略')}</h2>
     ${page==='Explore'?marketNav():''}
-    <div class="bar"><input id="pilotSearch" placeholder="${tr('Search name or ticker','搜索名称或代码')}" oninput="filterPilots()">
-    <small>${tr('Your latest backtest per strategy','每条策略显示你最近一次回测')}</small></div>
-    <div class="scroll"><table class="directory"><thead><tr><th>Strategy</th><th>${tr('Status','状态')}</th><th>${tr('Return','累计收益')}</th><th>${tr('Excess','超额收益')}</th><th>${tr('Max drawdown','最大回撤')}</th><th>${tr('Sharpe','夏普比率')}</th></tr></thead>
-    <tbody id="pilotRows"></tbody></table></div></section>`;
+    <div class="bar"><input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()">
+    <small>${tr('Latest runs · Out-of-sample only · Comparable runs ranked together','最近回测 · 仅展示样本外指标 · 同口径分组排名')}</small></div>
+    <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
+}
+function sortPilots(key){
+  pilotDirection=key===pilotSort?-pilotDirection:key==='name'?1:-1;
+  pilotSort=key; filterPilots();
 }
 function filterPilots(){
-  const q=$('pilotSearch').value.toLowerCase();
-  $('pilotRows').innerHTML=pilotCatalog.filter(v=>(page!=='My Pilot'||!v.official||v.latest)&&(v.name+v.pool.join()).toLowerCase().includes(q)).map(v=>{
-    const j=v.latest,m=j?.metrics;
-    return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${esc(v.name)}</button>
-      <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')}</small></td>
-      <td>${j?stateLabel(j.status):tr('Not run','尚未回测')}${j?.snapshot?.synthetic?' · '+tr('Synthetic','合成数据'):''}</td>
-      ${[m?.cumulative,m?.excess,m?.max_drawdown].map(n=>'<td>'+(n==null?'—':percent(n))+'</td>').join('')}
-      <td>${m?.sharpe?.toFixed(2)??'—'}</td></tr>`;
-  }).join('')||'<tr><td colspan="6">'+tr('No strategies here yet','暂无策略')+'</td></tr>';
+  const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
+  fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');
+  $('pilotHead').innerHTML='<tr>'+['name','status',...columns].map(key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${key===pilotSort?pilotDirection>0?' ↑':' ↓':''}</button></th>`).join('')+'</tr>';
+  const groups=new Map(),unranked=[];
+  for(const v of pilotCatalog){
+    if(page==='My Pilot'&&v.official&&!v.latest)continue;
+    if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
+    const j=v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
+    const item={v,j,m,s,o,name:v.name,status:j?.status||''};
+    if(!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
+    const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(item);
+  }
+  const compare=(a,b)=>{
+    const x=a[pilotSort]??a.o?.[pilotSort],y=b[pilotSort]??b.o?.[pilotSort];
+    if(x==null||y==null)return (x==null)-(y==null);
+    return pilotDirection*(typeof x==='string'?x.localeCompare(y):x-y);
+  };
+  function row({v,j,m,s,o},rank){
+    let note=j?stateLabel(j.status):tr('Not run','尚未回测');
+    if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
+    else if(m&&!o)note=tr('No OOS returns','无样本外收益');
+    else if(o&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
+    return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
+      <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')}</small><small>${esc(v.tags.join(' · '))}</small></td>
+      <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
+      ${columns.map(k=>'<td>'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
+  }
+  const heading=label=>`<tr class="cohort"><td colspan="${columns.length+2}">${label}</td></tr>`;
+  let html='';
+  for(const rows of groups.values()){
+    const {s,m,o}=rows[0];
+    html+=heading(esc(s.benchmark)+' · '+s.start+' — '+s.end+' · '+tr('OOS','样本外')+' '+o.observations+tr(' days',' 日')+' · '+m.slippage_bps+' bp');
+    html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
+  }
+  if(unranked.length){
+    if(['name','status'].includes(pilotSort))unranked.sort(compare);
+    html+=heading(tr('Not ranked','暂不排名'))+unranked.map(v=>row(v,null)).join('');
+  }
+  $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
+}
+const exampleText={
+  "Follow the trend of a single stock and hold cash when the trend weakens.": "根据一只股票的趋势决定持股或持有现金。",
+  "At each close, compare the stock price with its recent average. Hold one lot above the average and exit otherwise.": "每天收盘比较股价和近期均价。高于均价时持有一手，否则清仓。",
+  "Cash can reduce exposure in a decline, but the rule may miss a rebound and frequent trades add costs.": "持有现金可能减少下跌时的损失，也可能错过反弹，频繁交易会增加成本。",
+  "Rotate among three stocks based on their latest daily returns.": "按最近一个交易日的涨幅，在三只股票中轮换持仓。",
+  "On each CSI 300 review date, rank stocks by their one-day return. Hold one lot of each of the top count stocks.": "在沪深 300 调仓日按单日收益率排序，选择前 count 只股票，每只持有一手。",
+  "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.": "持仓可随领涨股票变化。与指数相比，集中持仓和频繁换仓可能增加风险。"
+};
+function plainProfile(v){
+  const fields={summary:tr('Summary','策略概述'),how_it_works:tr('How it works','运作原理'),highlights:tr('Highlights & risks','亮点与风险')};
+  const frequency={daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency||'—';
+  return `<div class="profileGrid">${Object.entries(fields).map(([k,label])=>`<div><small>${label}</small><p>${esc(tr(v[k],exampleText[v[k]]||v[k])||'—')}</p></div>`).join('')}</div>
+  <p>${esc(v.tags.join(' · '))}　${tr('Rebalance','调仓')} · ${esc(frequency)}　${tr('Threshold','再平衡阈值')} · ${v.rebalance_threshold==null?'—':percent(v.rebalance_threshold)}　${tr('OOS boundary','样本外分界')} · ${esc(v.oos_start||'—')}</p>
+  ${v.official?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
+    ${Object.entries(fields).map(([k,label],i)=>`<label>${label}<textarea rows="2" maxlength="${[500,3000,1500][i]}" name="${k}">${esc(v[k])}</textarea></label>`).join('')}
+    <button class="dark">${tr('Save','保存')}</button></form></details>`}`;
+}
+async function saveProfile(event,id){
+  event.preventDefault();
+  try{
+    await api('/strategies/'+id,Object.fromEntries(new FormData(event.target)),'PATCH');
+    if(pilot===id)render();
+  }catch(e){toast(e.message)}
+}
+function periodTable(m){
+  if(!m.full)return '<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
+  const fields=performanceFields();
+  return `<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
+    <th>${tr('Out of sample','样本外')} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
+    <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${label}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
+    <p class="muted">${tr('Returns after the boundary only. A dash means insufficient data or an undefined statistic.','样本外只计算分界日之后的收益。数据不足或指标无定义时显示短横线。')}</p></div>`;
+}
+const presets=['1M','3M','6M','YTD','1Y','3Y','All'];
+function windowStart(end,period){
+  if(period==='All')return '';
+  if(period==='YTD')return end.slice(0,4)+'-01-01';
+  const d=new Date(end+'T00:00:00Z'),day=d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth()-parseInt(period)*(period.endsWith('Y')?12:1));
+  const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
+  d.setUTCDate(Math.min(day,last));
+  return d.toISOString().slice(0,10);
 }
 function liveDetail(v){
   const inputs=v.latest?.inputs, params=inputs?.params||v.params;
   return `<section class="live"><div class="bar"><button onclick="market=markets[1];go('Explore')">← Explore</button>
     <button onclick="backendAction(()=>copyPilot('${v.id}'))">${tr('Make private copy','复制为私有策略')}</button></div>
     <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')} · AKQuant</small>
-    <h2>${esc(v.name)}</h2>
+    <h2>${esc(v.name)}</h2>${plainProfile(v)}
     ${page==='Studio'?`<form id="paramsForm" class="panel runform">
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||'2025-03-03'}"></label>
@@ -332,28 +422,39 @@ async function watch(job,serial){
     }
   }catch(e){showError(e,serial)}
 }
-function paintResult(id,{metrics:m,curve,snapshot:s}){
-  activeRun={id,curve};
-  let lo=1,hi=1;
+function paintResult(id,result,range='All'){
+  const {metrics:m,snapshot:s}=result;
+  const cutoff=windowStart(s.end,range);
+  const curve=result.curve.filter(p=>p.date>=cutoff);
+  activeRun={id,curve,result};
+  const first=curve[0].date, last=curve.at(-1).date;
+  const boundary=curve.findIndex(p=>p.date>m.oos_start);
+  const spans=m.oos_start&&first<=m.oos_start&&m.oos_start<last;
+  const money=n=>n?.toFixed(4)??'—';
+  let lo=Infinity,hi=-Infinity;
   for(const p of curve){lo=Math.min(lo,p.nav,p.benchmark);hi=Math.max(hi,p.nav,p.benchmark)}
-  const x=i=>72+i*708/(curve.length-1), y=n=>224-(n-lo)*200/(hi-lo||1);
+  const x=i=>72+i*708/Math.max(1,curve.length-1), y=n=>224-(n-lo)*200/(hi-lo||1);
   const line=k=>curve.map((p,i)=>x(i)+','+y(p[k])).join(' ');
-  const tiles=[[tr('Final NAV','期末净值'),m.nav.toFixed(10)],[tr('Return','累计收益'),percent(m.cumulative)],
-    [tr('Excess','超额收益'),percent(m.excess)],[tr('Max drawdown','最大回撤'),percent(m.max_drawdown)],
-    [tr('Sharpe','夏普比率'),m.sharpe?.toFixed(2)??'—'],[tr('Trades','成交笔数'),m.trades]];
+  const tiles=[[tr('Final NAV','期末净值'),m.nav.toFixed(10)],[tr('Initial cash','初始资金'),m.initial_cash],
+    [tr('Final value','期末价值'),money(m.final_value)],[tr('Total fees','累计费用'),money(m.total_fees)],
+    [tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',money(m.total_slippage)],[tr('Trades','成交笔数'),m.trades]];
   $('runOutput').innerHTML=`<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
     <div class="report"><div class="panel">
     <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${esc(s.benchmark)}</strong>
     <small>${s.synthetic?tr('Synthetic data','合成数据'):tr('Historical CSV','历史 CSV')}</small></div>
-    <svg id="navPlot" viewBox="0 0 800 265" style="width:100%;cursor:crosshair;display:block">
+    <div class="row presets">${presets.map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="paintResult(activeRun.id,activeRun.result,'${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
+    <small>${m.oos_start?tr('OOS boundary','样本外分界')+' · '+m.oos_start+(spans?'':first>m.oos_start?tr(' · All visible dates after',' · 所选区间均在分界后'):tr(' · No visible OOS days',' · 所选区间无样本外交易日')):''}</small>
+    <svg id="navPlot"  viewBox="0 0 800 265" style="width:100%;cursor:crosshair;display:block">
     ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${224-200*r}H780"/><text fill="currentColor" x="0" y="${229-200*r}">${(lo+(hi-lo)*r).toFixed(4)}</text>`).join('')}
-    <polyline fill="none" stroke="#a277e3" stroke-width="3" stroke-dasharray="7 5" points="${line('benchmark')}"/>
+    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="200" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V224"/><text x="${Math.min(x(boundary-.5),605)}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
+    ${curve.length===1?`<circle cx="72" cy="${y(curve[0].nav)}" r="4" fill="var(--teal)"/><circle cx="72" cy="${y(curve[0].benchmark)}" r="4" fill="#a277e3"/>`:''}
+    <polyline fill="none" stroke="#a277e3"  stroke-width="3" stroke-dasharray="7 5" points="${line('benchmark')}"/>
     <polyline fill="none" stroke="var(--teal)" stroke-width="3" points="${line('nav')}"/>
     <path id="cursorDay" stroke="currentColor" stroke-dasharray="3 5"/>
-    <text x="72" y="255" fill="currentColor">${s.start}</text><text text-anchor="end" x="780" y="255" fill="currentColor">${s.end}</text></svg>
+    <text x="72" y="255" fill="currentColor">${first}</text><text text-anchor="end" x="780" y="255" fill="currentColor">${s.end}</text></svg>
     <small>${tr('Select a day on the chart','点击曲线选择交易日')}</small>
     <input type="range" aria-label="Trading day" id="dayPicker" min="0" max="${curve.length-1}" value="${curve.length-1}">
-    </div><div id="dayInfo" class="panel"></div></div>`;
+    </div><div id="dayInfo" class="panel"></div></div>${periodTable(m)}`;
   $('navPlot').onclick=e=>{
     const box=e.currentTarget.getBoundingClientRect();
     const ratio=((e.clientX-box.left)*800/box.width-72)/708;
@@ -365,14 +466,14 @@ function paintResult(id,{metrics:m,curve,snapshot:s}){
 async function selectDay(i){
   const {id,curve}=activeRun,point=curve[i], serial=++requestDay;
   $('dayPicker').value=i;
-  $('cursorDay').setAttribute('d','M'+(72+i*708/(curve.length-1))+' 18V228');
+  $('cursorDay').setAttribute('d','M'+(72+i*708/Math.max(1,curve.length-1))+' 18V228');
   const panel=$('dayInfo');
   panel.innerHTML=`<strong>${point.date}</strong><p>${tr('Return to date','截至当日收益')} ${percent(point.nav-1)} · ${tr('Excess','超额')} ${percent(point.excess)}</p>`;
   try{
     const d=await api('/backtests/'+id+'/result?day='+point.date);
     if(serial!==requestDay)return;
     panel.innerHTML+='<h3>'+tr('Holdings','持仓')+'</h3>'+(d.positions.map(p=>`<p>${esc(p.symbol)} · ${p.quantity} ${tr('shares','股')} · ${percent(p.weight)}</p>`).join('')||'—')
-      +'<h3>'+tr('Executions','当日成交')+'</h3>'+(d.trades.map(t=>`<p>${esc(t.symbol)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.lots} ${tr('lots','手')} @ ${t.price} · ${tr('Fee','费用')} ${t.fee.toFixed(4)}</p>`).join('')||'—');
+      +'<h3>'+tr('Executions','当日成交')+'</h3>'+(d.trades.map(t=>`<p>${esc(t.symbol)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.lots} ${tr('lots','手')} @ ${t.price} · ${tr('Fee','费用')} ${t.fee.toFixed(4)} · ${tr('Slippage','滑点')} ${t.slippage?.toFixed(4)??'—'}</p>`).join('')||'—');
   }catch(e){if(serial===requestDay)panel.append(e.message)}
 }
 function showError(e,serial){
