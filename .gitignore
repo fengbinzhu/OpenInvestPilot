@@ -10,7 +10,8 @@ __pycache__/
 *.db*
 *.sqlite*
 *.csv
-data/
+/data/
+/backend/data/
 runtime/
 runs/
 build/
