@@ -10,13 +10,14 @@ from sqlalchemy import (
     JSON,
     DateTime,
     Double,
+    Float,
     ForeignKey,
     Numeric,
     String,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.mysql import LONGTEXT
+from sqlalchemy.dialects.mysql import DATETIME, LONGTEXT
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -37,7 +38,8 @@ class Base(DeclarativeBase):
         str: String(64),
         dict: JSON,
         list: JSON,
-        datetime: DateTime,
+        datetime: DateTime().with_variant(DATETIME(fsp=6), "mysql"),
+        float: Float().with_variant(Double(), "mysql"),
     }
 
 
@@ -120,13 +122,6 @@ class Job(Base):
     deadline: Mapped[datetime | None]
 
 
-class Result(Base):
-    __tablename__ = "backtest_results"
-    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
-    metrics: Mapped[dict]
-    files: Mapped[dict]
-
-
 class Follow(Base):
     __tablename__ = "follows"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
@@ -153,6 +148,13 @@ class ExactDocument(TypeDecorator):
 
     def process_result_value(self, value, dialect):
         return json.loads(value) if dialect.name == "mysql" else value
+
+
+class Result(Base):
+    __tablename__ = "backtest_results"
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    metrics: Mapped[dict] = mapped_column(ExactDocument())
+    files: Mapped[dict]
 
 
 class Close(Base):
@@ -221,5 +223,7 @@ class DailyLog(Base):
     created: Mapped[datetime] = mapped_column(default=now)
 
 
+if not os.getenv("DATABASE_URL"):
+    raise ValueError("Missing DATABASE_URL")
 engine = create_async_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
 Session = async_sessionmaker(engine, expire_on_commit=False)
