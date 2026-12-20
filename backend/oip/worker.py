@@ -1,0 +1,152 @@
+"""Polling worker. Each process handles one job at a time. Run more workers to scale."""
+
+import asyncio
+import json
+import os
+import sys
+from datetime import timedelta
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+
+from oip.config import strategy_dir
+from oip.db import Job, Result, Session, Version, now
+
+
+async def claim(timeout):
+    async with Session.begin() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.status == "running", Job.deadline < now())
+            .values(
+                status="failed",
+                slot=None,
+                error="Worker deadline expired",
+                finished=now(),
+            )
+        )
+        active = select(Job.owner).where(Job.slot == 1)
+        candidate = await session.scalar(
+            select(Job.id)
+            .where(Job.status == "queued", Job.owner.not_in(active))
+            .order_by(Job.created, Job.id)
+            .limit(1)
+        )
+        if candidate is None:
+            return
+        try:
+            changed = await session.execute(
+                update(Job)
+                .where(Job.id == candidate, Job.status == "queued")
+                .values(
+                    status="running",
+                    started=now(),
+                    deadline=now() + timedelta(seconds=timeout + 10),
+                    slot=1,
+                )
+            )
+        except IntegrityError:
+            await session.rollback()
+            return
+        if changed.rowcount:
+            job = await session.get(Job, candidate)
+            version = await session.get(Version, job.version_id)
+            return job, version
+
+
+async def execute(job, version, timeout):
+    folder = strategy_dir() / version.code_ref
+    args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
+    child = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "oip.worker",
+        "--child",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, err = await asyncio.wait_for(
+            child.communicate(json.dumps(args).encode()), timeout
+        )
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+    run = folder / "runs" / job.id
+    if child.returncode:
+        print(err.decode(errors="replace")[-1500:], file=sys.stderr)
+        if (run / "error.txt").exists():
+            raise ValueError((run / "error.txt").read_text("utf-8"))
+        raise ValueError("Engine process failed. Check worker logs.")
+    files = {
+        key: f"{version.code_ref}/runs/{job.id}/{key}.json"
+        for key in ("curve", "trades", "positions", "metrics", "snapshot", "inputs")
+    }
+
+    def read(key):
+        return json.loads((strategy_dir() / files[key]).read_text("utf-8"))
+
+    return Result(job_id=job.id, metrics=read("metrics"), files=files), read("snapshot")
+
+
+async def once(timeout=None):
+    timeout = timeout or float(os.getenv("OIP_TIMEOUT", "120"))
+    pair = await claim(timeout)
+    if not pair:
+        return False
+    job, version = pair
+    result = snapshot = error = None
+    try:
+        result, snapshot = await execute(job, version, timeout)
+    except TimeoutError:
+        error = "Backtest timed out"
+    except ValueError as exc:
+        error = str(exc)[:500]
+    except Exception:
+        import traceback
+
+        traceback.print_exc()
+        error = "Worker failed. Check logs."
+    async with Session.begin() as session:
+        changed = await session.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.status == "running")
+            .values(
+                status="failed" if error else "succeeded",
+                slot=None,
+                finished=now(),
+                error=error,
+                snapshot=snapshot,
+            )
+        )
+        if changed.rowcount and result:
+            session.add(result)
+    return True
+
+
+async def poll():
+    while True:
+        if not await once():
+            await asyncio.sleep(1)
+
+
+def child():
+    from oip.cli import backtest
+
+    args = json.load(sys.stdin)
+    try:
+        backtest(**args)
+    except ValueError as exc:
+        folder = strategy_dir() / args["path"] / "runs" / args["job_id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "error.txt").write_text(str(exc)[:500], encoding="utf-8")
+        raise
+
+
+if __name__ == "__main__":
+    if "--child" in sys.argv:
+        child()
+    else:
+        asyncio.run(poll())
