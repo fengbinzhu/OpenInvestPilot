@@ -30,9 +30,12 @@ def backtest(path, start, end, params=None, job_id=None, digest=None, benchmark=
     folder = path / "runs" / (job_id or uuid4().hex)
     folder.mkdir(parents=True)
     output["snapshot"] = snapshot
-    output["inputs"] = dict(
-        start=start, end=end, params=params, digest=fingerprint(path)
-    )
+    output["inputs"] = {
+        "start": start,
+        "end": end,
+        "params": params,
+        "digest": fingerprint(path),
+    }
     for name, value in output.items():
         (folder / f"{name}.json").write_text(
             json.dumps(value, allow_nan=False), encoding="utf-8"

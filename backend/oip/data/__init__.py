@@ -88,23 +88,23 @@ def load(pool, start, end, cross, benchmark):
                 raise ValueError(f"Inconsistent OHLC {day} {code}")
             if code in pool:
                 bars.append(
-                    dict(
-                        date=day,
-                        symbol=code,
-                        open=o,
-                        high=h,
-                        low=l,
-                        close=c,
-                        volume=volume,
-                    )
+                    {
+                        "date": day,
+                        "symbol": code,
+                        "open": o,
+                        "high": h,
+                        "low": l,
+                        "close": c,
+                        "volume": volume,
+                    }
                 )
         if missing := set(pool) - seen:
             raise ValueError(f"Missing bars {day}: {sorted(missing)}")
-    snapshot = dict(
-        sha256=digest.hexdigest(),
-        benchmark=benchmark,
-        synthetic=synthetic,
-        start=days[0],
-        end=days[-1],
-    )
+    snapshot = {
+        "sha256": digest.hexdigest(),
+        "benchmark": benchmark,
+        "synthetic": synthetic,
+        "start": days[0],
+        "end": days[-1],
+    }
     return bars, {d: prices[d] / prices[days[0]] for d in days}, changes, snapshot

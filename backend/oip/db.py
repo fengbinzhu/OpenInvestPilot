@@ -1,8 +1,8 @@
 import os
 from datetime import UTC, datetime
-from uuid import uuid4
 from time import time_ns
 from typing import ClassVar
+from uuid import uuid4
 
 from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -20,7 +20,12 @@ def now():
 
 
 class Base(DeclarativeBase):
-    type_annotation_map: ClassVar = {str: String(64), dict: JSON, list: JSON, datetime: DateTime}
+    type_annotation_map: ClassVar = {
+        str: String(64),
+        dict: JSON,
+        list: JSON,
+        datetime: DateTime,
+    }
 
 
 class User(Base):

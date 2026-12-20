@@ -106,13 +106,13 @@ def visible(user):
 
 
 def summary(job):
-    return dict(
-        id=job.id,
-        status=job.status,
-        error=job.error,
-        inputs=job.inputs,
-        snapshot=job.snapshot,
-    )
+    return {
+        "id": job.id,
+        "status": job.status,
+        "error": job.error,
+        "inputs": job.inputs,
+        "snapshot": job.snapshot,
+    }
 
 
 async def describe(session, user, project, version):
@@ -128,17 +128,17 @@ async def describe(session, user, project, version):
             latest = summary(job)
             if job.status == "succeeded":
                 latest["metrics"] = (await session.get(Result, job.id)).metrics
-    return dict(
-        id=project.id,
-        name=project.name,
-        official=project.official,
-        version_id=version.id,
-        source_id=version.source_id,
-        pool=version.pool,
-        params=version.params,
-        limits=version.limits,
-        latest=latest,
-    )
+    return {
+        "id": project.id,
+        "name": project.name,
+        "official": project.official,
+        "version_id": version.id,
+        "source_id": version.source_id,
+        "pool": version.pool,
+        "params": version.params,
+        "limits": version.limits,
+        "latest": latest,
+    }
 
 
 missing = ({"detail": "Not found"}, 404)
@@ -219,11 +219,11 @@ def read_result(result, day, snapshot):
         positions = read("positions")
         if day not in positions:
             return missing
-        return dict(
-            positions=positions[day],
-            trades=[t for t in read("trades") if t["date"] == day],
-        )
-    return dict(metrics=result.metrics, curve=read("curve"), snapshot=snapshot)
+        return {
+            "positions": positions[day],
+            "trades": [t for t in read("trades") if t["date"] == day],
+        }
+    return {"metrics": result.metrics, "curve": read("curve"), "snapshot": snapshot}
 
 
 async def result(id, user, day=None):

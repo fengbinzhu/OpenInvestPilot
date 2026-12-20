@@ -37,7 +37,7 @@ def validate_strategy(path):
     try:
         namespace = {"__name__": "oip_local_strategy"}
         code = path / "strategy.py"
-        exec(compile(code.read_bytes(), str(code), "exec"), namespace)
+        exec(compile(code.read_bytes(), str(code), "exec"), namespace)  # noqa: S102 - trusted local files only
         cls = namespace.get("Pilot")
         if not inspect.isclass(cls) or not issubclass(cls, Strategy) or cls is Strategy:
             raise ValueError("Pilot must inherit oip.strategy.Strategy")

@@ -1,10 +1,11 @@
 import secrets
 from datetime import timedelta
+
 import httpx
-from sqlalchemy import update
 from oip.app import app
 from oip.db import Session, User, now
 from oip.worker import claim, once
+from sqlalchemy import update
 
 
 def client():
@@ -16,7 +17,7 @@ def client():
 
 
 async def register(c):
-    login = dict(username=secrets.token_hex(6), password=secrets.token_hex(12))
+    login = {"username": secrets.token_hex(6), "password": secrets.token_hex(12)}
     r = await c.post("/api/auth/register", json=login)
     assert r.status_code == 201, r.text
     assert "httponly" in r.headers["set-cookie"].lower()
@@ -54,12 +55,12 @@ async def test_account():
 
 
 def inputs(v):
-    return dict(
-        version_id=v["version_id"],
-        params=v["params"],
-        start="2025-03-03",
-        end="2025-03-28",
-    )
+    return {
+        "version_id": v["version_id"],
+        "params": v["params"],
+        "start": "2025-03-03",
+        "end": "2025-03-28",
+    }
 
 
 async def test_isolation_and_worker():

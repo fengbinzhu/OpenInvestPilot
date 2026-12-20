@@ -1,11 +1,12 @@
 """Use a disposable database and a separate synthetic fixture tree."""
 
 import os
-from pathlib import Path
 import secrets
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
+
 import pytest
 
 temp = TemporaryDirectory()
@@ -25,8 +26,8 @@ os.environ.update(
 
 @pytest.fixture(scope="session", autouse=True)
 def setup():
-    from oip.data.synthetic import generate
     from oip.config import ROOT
+    from oip.data.synthetic import generate
 
     generate(root / "synthetic")
     subprocess.run(
