@@ -14,6 +14,7 @@ nav button,.link,.planname{color:var(--ink);background:transparent}#themeToggle{
 @media(max-width:620px){.launch p{max-width:100%}.launch canvas{opacity:.16}.launch h1{max-width:none}.utilities{flex-wrap:wrap}.utilities select,.utilities button{font-size:12px;padding:6px}.wordmark{font-size:18px}.wordmark i{font-size:10px}.logo{width:30px}.brand{gap:4px}.steps{grid-template-columns:minmax(0,1fr)}header{height:auto}.directory{min-width:680px}.launch{margin-top:0}.bar input{max-width:100%}}
 .live{max-width:1340px;margin:auto;padding:24px 0}.live h2{margin:12px 0 24px}.live .bar{margin:16px 0}.live .bar input{max-width:340px}.live td small{display:block}.runform,.tiles,.report{display:grid;gap:16px}.runform{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end}.runform input{display:block;width:100%;margin-top:8px}.tiles{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:24px 0}.tiles strong{display:block;font-size:clamp(16px,1.4vw,23px);font-variant-numeric:tabular-nums}.report{grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr)}#dayPicker{width:100%;accent-color:var(--teal)}#dayInfo p{font-size:14px}#navPlot{margin:20px 0}#jobState{overflow-wrap:anywhere}.live .directory{width:100%}@media(max-width:850px){.report{grid-template-columns:1fr}}
 .profileGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.profileGrid>div{border-top:2px solid var(--teal);padding:14px 0}.profileGrid p{margin:8px 0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}.editor{margin:16px 0}.editor summary{cursor:pointer;color:var(--teal)}.editor textarea{width:100%;display:block}.presets{margin:12px 0;gap:6px;flex-wrap:wrap}.presets button,.live th button{font-size:13px;padding:6px 9px}.live .cohort td{background:var(--soft);color:var(--teal);text-align:left;font-size:13px}.live .directory td,.live .directory th{white-space:nowrap;padding:12px 8px}.periodTable{margin-top:18px}.periodTable table{width:100%;font-variant-numeric:tabular-nums}.periodTable td,.periodTable th{white-space:normal;text-align:right;padding:9px}.periodTable td:first-child,.periodTable th:first-child{text-align:left}@media(max-width:760px){.profileGrid{grid-template-columns:1fr;gap:0}.periodTable{padding:8px}.periodTable td,.periodTable th{padding:6px;font-size:12px}}
+.runform[hidden]{display:none!important}.live .signals{margin:16px 0;padding:16px}.signals summary,.editor summary{cursor:pointer;font-weight:650}.signals .scroll{max-height:285px}.signals small{display:block;margin:9px 0}.signals th,.signals td{text-align:left;padding:9px;white-space:nowrap}.accountgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px}.accountgrid article{min-width:0}.asof{margin:16px 0;color:var(--teal);font-size:14px}.live .actions{margin:20px 0;gap:12px;flex-wrap:wrap}.actions button:not(.dark){border:1px solid var(--line);border-radius:12px;padding:10px 18px}.signals .directory{min-width:520px}.live .editor input[type=checkbox]{width:auto}.live article+.panel{margin-top:14px}
 </style><header><button class="brand" onclick="go('Home')"><span class="logo"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="M5 34 26 4l17 9-21 31-3-16z" fill="#29d3bf"/><path d="m10 34 27-20-16 25-2-12z" fill="#10375b"/><path d="m5 34 14-7 18-13-13 5z" fill="#b7f8e9"/></svg></span><span class="wordmark">OpenInvestPilot<i>AI-native investing pilot for everyone</i></span></button><nav id="nav"></nav><div class="utilities"><button id="themeToggle" type="button" onclick="toggleTheme()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></g><path class="moon" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4 8.8 8.8 0 1 0 20.6 14.2Z"/></svg></button><select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">English</option><option value="zh-CN">简体中文</option></select><button id="account" onclick="auth()"></button></div></header><main id="app"></main><footer><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</footer><dialog id="modal"></dialog><div id="notice" hidden role="status"></div><script>
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),markets=['US Equities','China A-Shares','Crypto'];
@@ -288,7 +289,7 @@ function pilotList(){
   return `<section class="live"><small>AKQuant · ${tr('Daily bars','日线')}</small><h2>${mine?tr('My strategies','我的策略'):tr('A-share strategies','A 股策略')}</h2>
     ${page==='Explore'?marketNav():''}
     <div class="bar"><input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()">
-    <small>${tr('Latest runs · Out-of-sample only · Comparable runs ranked together','最近回测 · 仅展示样本外指标 · 同口径分组排名')}</small></div>
+    <small>${tr('OOS ranking · Full period shown if no OOS data','样本外同口径排名 · 无样本外数据时展示全区间')}</small></div>
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
 }
 function sortPilots(key){
@@ -301,10 +302,10 @@ function filterPilots(){
   $('pilotHead').innerHTML='<tr>'+['name','status',...columns].map(key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${key===pilotSort?pilotDirection>0?' ↑':' ↓':''}</button></th>`).join('')+'</tr>';
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
-    if(page==='My Pilot'&&v.official&&!v.latest)continue;
+    if(page==='My Pilot'&&v.official&&!v.latest&&!v.following)continue;
     if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
-    const j=v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
-    const item={v,j,m,s,o,name:v.name,status:j?.status||''};
+    const j=v.official&&page!=='Studio'?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
+    const item={v,j,m,s,o:o||m?.full,name:v.name,status:j?.status||''};
     if(!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
     const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
     if(!groups.has(key))groups.set(key,[]);
@@ -316,9 +317,9 @@ function filterPilots(){
     return pilotDirection*(typeof x==='string'?x.localeCompare(y):x-y);
   };
   function row({v,j,m,s,o},rank){
-    let note=j?stateLabel(j.status):tr('Not run','尚未回测');
+    let note=j?stateLabel(j.status):tr('Awaiting update','等待更新');
     if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
-    else if(m&&!o)note=tr('No OOS returns','无样本外收益');
+    else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
     else if(o&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
     return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small></td>
@@ -333,7 +334,7 @@ function filterPilots(){
     html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
   }
   if(unranked.length){
-    if(['name','status'].includes(pilotSort))unranked.sort(compare);
+    unranked.sort(compare);
     html+=heading(tr('Not ranked','暂不排名'))+unranked.map(v=>row(v,null)).join('');
   }
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
@@ -350,7 +351,7 @@ function instrument(code,names={}){
   return esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
 }
 function universe(v){
-  const snap=v.latest?.snapshot;
+  const snap=(v.shared||v.latest)?.snapshot;
   if(v.pool.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
   if(v.kind==='cross')return tr('CSI 300 · daily membership','沪深 300 · 当日成分股');
   return instrument(snap?.benchmark||v.benchmark||'sh.000300');
@@ -399,12 +400,14 @@ function liveDetail(v){
   return `<section class="live"><div class="bar"><button onclick="market=markets[1];go('Explore')">← Explore</button>
     <button onclick="backendAction(()=>copyPilot('${v.id}'))">${tr('Make private copy','复制为私有策略')}</button></div>
     <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${universe(v)} · AKQuant</small>
-    <h2>${esc(v.name)}</h2>${plainProfile(v)}
+    <h2>${esc(v.name)}</h2>${v.profile_draft?'<small>草稿 · 待组内确认</small>':''}${plainProfile(v)}${adminForm(v)}${toolsFor(v)}
+    ${page!=='Studio'?signalPanel(v.shared?.signal):''}
+    <h3>${page==='Studio'||!v.official?tr('Personal backtest','个人历史回测'):tr('Shared historical backtest','共享历史回测')}</h3>
     ${page==='Studio'?`<form id="paramsForm" class="panel runform">
     ${Object.keys(v.limits).length?'':`<small>${tr('Read-only parameters. Choose a date range to run.','参数只读，可选择日期区间回测。')}</small>`}
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01')}"></label>
-    <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':'2025-12-31')}"></label>
+    <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available)}"></label>
     <button class="dark">${tr('Run backtest','运行回测')}</button></form>`:`<button class="dark" onclick="backendAction(()=>showPilot('${v.id}',true))">${tr('Open in Studio','在工作台打开')}</button>`}
     <p id="jobState" role="status"></p><div id="runOutput"></div></section>`;
 }
@@ -484,10 +487,14 @@ async function selectDay(i){
   const panel=$('dayInfo');
   panel.innerHTML=`<strong>${point.date}</strong><p>${tr('Return to date','截至当日收益')} ${percent(point.nav-1)} · ${tr('Excess','超额')} ${percent(point.excess)}</p>`;
   try{
-    const d=await api('/backtests/'+id+'/result?day='+point.date);
+    const d=await api((id.startsWith('/')?id:'/backtests/'+id+'/result')+'?day='+point.date);
     if(serial!==requestDay)return;
-    panel.innerHTML+='<h3>'+tr('Holdings','持仓')+'</h3>'+(d.positions.map(p=>`<p>${instrument(p.symbol,activeRun.result.snapshot.names)} · ${p.quantity} ${tr('shares','股')} · ${percent(p.weight)}</p>`).join('')||'—')
-      +'<h3>'+tr('Executions','当日成交')+'</h3>'+(d.trades.map(t=>`<p>${instrument(t.symbol,activeRun.result.snapshot.names)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.lots} ${tr('lots','手')} @ ${t.price} · ${tr('Fee','费用')} ${t.fee.toFixed(4)} · ${tr('Slippage','滑点')} ${t.slippage?.toFixed(4)??'—'}</p>`).join('')||'—');
+    const names=activeRun.result.snapshot.names;
+    const label=s=>s==='sh.000300'?tr('CSI 300 Index (simulated instrument)','沪深300指数（模拟标的）'):instrument(s,names);
+    const price=tr('back-adjusted / 后复权','后复权');
+    panel.innerHTML+=(d.cash==null?'':'<p>'+tr('Cash','现金')+' '+d.cash.toFixed(2)+'</p>')+
+      '<h3>'+tr('Holdings · adjusted close','持仓 · 后复权收盘价')+'</h3>'+(d.positions.map(p=>`<p>${label(p.symbol)} · ${p.quantity} ${p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')} · ${percent(p.weight)} · ${p.close} (${price})</p>`).join('')||'—')
+      +'<h3>'+tr('Executions · adjusted price','当日成交 · 后复权价格')+'</h3>'+(d.trades.map(t=>`<p>${label(t.symbol)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.symbol==='sh.000300'?t.quantity+tr(' units',' 份'):t.lots+tr(' lots',' 手')} @ ${t.price} (${price}) · ${tr('Fee','费用')} ${t.fee.toFixed(4)} · ${tr('Slippage','滑点')} ${t.slippage?.toFixed(4)??'—'}</p>`).join('')||'—');
   }catch(e){if(serial===requestDay)panel.append(e.message)}
 }
 function showError(e,serial){
@@ -495,21 +502,107 @@ function showError(e,serial){
   if(e.status===401){account=null;pilotCatalog=[];pilot=null;$('account').textContent='Log in'}
   $('app').innerHTML='<div class="panel"><p>'+esc(e.message)+'</p><button onclick="render()">'+tr('Retry','重试')+'</button></div>';
 }
+let feed={};
+function asOf(){
+  const stamp=feed.asof?tr('Data through ','数据截至 ')+feed.asof:tr('Awaiting first close','等待首次盘后更新');
+  return `<div class="asof"><b>${stamp}</b> · ${feed.synthetic?tr('Synthetic','合成数据'):tr('Historical replay','历史回放')}${feed.pending?' · '+feed.pending+' '+tr('Data pending','数据待更新'):''}</div>`;
+}
+function signalPanel(s){
+  if(!s)return '';
+  const sides={buy:tr('Buy','买入'),sell:tr('Sell','卖出'),hold:tr('Hold','持有')};
+  return `<details class="panel signals" open><summary>${tr('Next session','次日信号')} · ${s.asof} ${tr('close','收盘')} · ${s.rebalance?tr('Rebalance','计划调仓'):tr('No rebalance','无调仓')}</summary>
+  <small>仅供参考，不构成投资建议，平台不执行实盘交易</small>
+  ${s.items.length?`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
+    <tbody>${s.items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.side]}</td><td>${percent(i.current_weight)}</td><td>${percent(i.target_weight)}</td><td>${percent(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`:''}
+  <small>${tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。')}</small></details>`;
+}
+async function followPilot(id,following){
+  try{await api('/strategies/'+id+'/follow',{following});render()}catch(e){toast(e.message)}
+}
+function toolsFor(v){
+  const end=feed.asof||feed.available||'', start=end&&end.slice(0,4)+'-01-01';
+  return `<div class="row actions">
+    ${v.official?`<button onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}</button>`:''}
+    <button class="dark" onclick="backendAction(()=>$('paperForm').hidden=false)">${tr('Start simulation','开始模拟交易')}</button></div>
+    <form class="panel runform" id="paperForm" hidden>
+    <strong>${tr('Paper account','模拟账户')} · v${v.revision}</strong>
+    <label>${tr('Start','起始日期')}<input type="date" required name="start" min="${feed.first||''}" max="${end}" value="${start<feed.first?feed.first:start}"></label>
+    <label>${tr('Starting cash','初始资金')}<input type="number" required name="initial_cash" min="0.01" step="0.01" value="1000000"></label>
+    <button class="dark">${tr('Confirm version and start','确认版本并开始')}</button></form>`;
+}
+function adminForm(v){
+  if(!feed.admin||!v.official)return '';
+  const labels={name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点'};
+  return `<details class="editor"><summary>${tr('Edit official profile','编辑官方资料')}</summary><form id="profileForm">
+    ${Object.entries(labels).map(([k,label])=>`<label>${label}${k==='oos_start'?`<input name="oos_start" type="date" value="${v[k]||''}">`:`<textarea name="${k}" rows="${['summary','how_it_works','highlights'].includes(k)?3:1}">${esc(v[k]??'')}</textarea>`}</label>`).join('')}
+    <label><input type="checkbox" name="profile_draft" ${v.profile_draft?'checked':''}> 草稿 · 待组内确认</label><button class="dark">${tr('Save','保存')}</button></form></details>`;
+}
+function bindTools(v){
+  $('paperForm').onsubmit=async e=>{
+    e.preventDefault();const form=new FormData(e.target);e.submitter.disabled=true;
+    try{
+      await api('/papers',{version_id:v.version_id,start:form.get('start'),initial_cash:Number(form.get('initial_cash'))});
+      go('My Pilot');
+    }catch(err){toast(err.message);e.submitter.disabled=false}
+  };
+  if($('profileForm'))$('profileForm').onsubmit=async e=>{
+    e.preventDefault();const body=Object.fromEntries(new FormData(e.target));
+    body.tags=body.tags.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+    body.profile_draft=!!body.profile_draft;
+    body.oos_start=body.oos_start||null;
+    body.rebalance_threshold=body.rebalance_threshold?Number(body.rebalance_threshold):null;
+    try{await api('/strategies/'+v.id+'/profile',body,'PATCH');render()}catch(err){toast(err.message)}
+  };
+}
+function myAccounts(papers,list){
+  const followed=list.filter(v=>v.following);
+  return `<section class="live"><h2>${tr('Paper trading','模拟交易')}</h2>
+    <div class="accountgrid">${papers.map(p=>`<article class="panel">
+      <small>v${p.revision} · ${p.start} → ${p.asof||'…'}</small><h3>${esc(p.name)}</h3>
+      <p>${tr('Starting cash','初始资金')} ${p.initial_cash.toLocaleString()}</p>
+      ${p.asof?`<p>${tr('Cash','现金')} ${p.cash.toFixed(2)} · ${tr('Return','累计收益')} ${percent(p.metrics.cumulative)}</p>
+      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${signalPanel(p.signal)}`:esc(p.error||tr('Waiting for settlement','等待盘后结算'))}</article>`).join('')||tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。')}</div>
+    <h2>${tr('Following','我的关注')}</h2>
+    ${followed.map(v=>`<article class="panel"><div class="bar"><button class="planname" onclick="showPilot('${v.id}')">${esc(v.name)}</button>
+      <button onclick="followPilot('${v.id}',false)">${tr('Unfollow','取消关注')}</button></div>
+      ${v.shared?`<p>${tr('Shared history','共享历史回测')} · ${v.shared.asof} · ${percent(v.shared.metrics.cumulative)}</p>${signalPanel(v.shared.signal)}`:tr('Awaiting close','等待盘后更新')}</article>`).join('')||'—'}</section>`;
+}
 async function livePage(serial){
   $('app').textContent=tr('Loading…','加载中…');
   try{
-    if(pilot&&['Studio','A-Shares'].includes(page)){
+    const status=await api('/daily');
+    if(serial!==viewSerial)return;
+    feed=status;
+    if(pilot&&page==='My Pilot'){
+      const path='/papers/'+pilot;
+      const [result,accounts]=await Promise.all([api(path),api('/papers')]);
+      if(serial!==viewSerial)return;
+      const p=accounts.find(a=>a.id===pilot);
+      $('app').innerHTML=asOf()+`<section class="live"><button onclick="go('My Pilot')">← My Pilot</button>
+       <h2>${tr('Paper trading','模拟交易')} · ${esc(p.name)} · v${p.revision}</h2>
+       <p>${tr('Available cash','可用现金')} ${result.cash.toFixed(2)} · ${p.start} → ${p.asof}</p>
+       ${signalPanel(result.signal)}<div id="runOutput"></div></section>`;
+      paintResult(path,result);
+    }else if(pilot&&['Studio','A-Shares'].includes(page)){
       const v=await api('/strategies/'+pilot);
       if(serial!==viewSerial)return;
-      $('app').innerHTML=liveDetail(v);
+      $('app').innerHTML=asOf()+liveDetail(v);
+      bindTools(v);
       if($('paramsForm'))$('paramsForm').onsubmit=e=>runForm(e,v,serial);
-      if(v.latest)watch(v.latest,serial);
-      else $('jobState').textContent=tr('No backtest yet. Run one in Studio.','尚无回测，请前往工作台运行。');
+      if(v.official&&page!=='Studio'){
+        if(v.shared){
+          const path='/strategies/'+pilot+'/shared';
+          const result=await api(path);
+          if(serial===viewSerial)paintResult(path,result);
+        }else $('jobState').textContent=tr('Awaiting official close','等待官方盘后更新');
+      }else if(v.latest)watch(v.latest,serial);
+      else $('jobState').textContent=tr('No personal backtest yet. Run one in Studio.','尚无个人回测，请前往工作台运行。');
     }else{
-      const list=await api('/strategies');
+      const [list,papers]=await Promise.all([api('/strategies'),page==='My Pilot'?api('/papers'):[]]);
       if(serial!==viewSerial)return;
       pilotCatalog=list;
-      $('app').innerHTML=pilotList(); filterPilots();
+      $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+pilotList();filterPilots();
+      if(papers.some(p=>!p.asof&&!p.error))pollTimer=setTimeout(()=>livePage(serial),3000);
     }
   }catch(e){showError(e,serial)}
 }
@@ -521,25 +614,30 @@ function render(){
   $('nav').innerHTML=['Home','Explore','Studio','My Pilot'].map(n=>`<button class="${n===page?'on':''}" onclick="go('${n}')">${n}</button>`).join('');
   $('account').textContent=account?.username||(demo?'Alex · Demo':'Try demo / Log in');
   const remote=!demo&&(['A-Shares','Studio','My Pilot'].includes(page)||(page==='Explore'&&!([markets[0],markets[2]].includes(market))));
-  history.replaceState(null,'',remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio'].includes(page)?'/'+pilot:''):location.pathname+location.search);
+  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot'].includes(page)?'/'+pilot:''):'';
+  if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
   if(remote)return livePage(serial);
   const label=`<p class="panel">${tr('Demo · synthetic data only','演示 · 仅合成数据')}${demo?' · Alex':' · <button onclick="market=markets[1];go(\'Explore\')">China A-Shares</button>'}</p>`;
   $('app').innerHTML=(demo||page!=='Home'?label:'')+(page==='Home'?landing():page==='Explore'?discover():page==='Plan'?plan():page==='Studio'?studioPage():workspace());
   if(page==='Explore')cards();
   if(page==='Home')terrain();
 }
+function readRoute(){
+  if(me())return render();
+  const [slug,id]=location.hash.slice(1).split('/');
+  pilot=null;
+  page=['Explore','Studio','My-Pilot','A-Shares'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  if(page==='Explore')market=markets[1];
+  if(['Studio','My Pilot','A-Shares'].includes(page)&&/^[a-z0-9-]{1,36}$/.test(id||''))pilot=id;
+  if(!account&&['Studio','My Pilot'].includes(page))return backendAction(readRoute);
+  render();
+}
+window.addEventListener('hashchange',readRoute);
 async function boot(){
   try{account=await api('/me')}catch(e){if(e.status!==401)toast(e.message)}
   if(account||db.user!==demoEmail)db.user='';
-  const route=location.hash.slice(1).split('/');
-  if(!me()&&['Explore','Studio','My-Pilot','A-Shares'].includes(route[0])){
-    page=route[0]==='My-Pilot'?'My Pilot':route[0];
-    if(/^[a-z0-9-]{1,36}$/.test(route[1]||''))pilot=route[1];
-  }
-  render();
+  readRoute();
 }
-
-
 const zh={"Home": "首页", "Explore": "探索", "Studio": "工作室", "My Pilot": "我的领航员", "Try demo / Log in": "体验演示 / 登录", "Your personal": "你的专属", "AI investing pilot.": "AI 投资领航员。", "AI-native investing pilot for everyone": "每个人的 AI 原生投资领航员", "Follow a community investment strategy or choose the stocks you care about and let your Pilot build one for you.": "直接使用社区的投资策略，或选出你关注的股票，让领航员为你生成专属方案。", "Explore Strategies": "探索投资策略", "Build your Strategy": "创建投资策略", "How to use OpenInvestPilot": "如何使用 OpenInvestPilot", "Use a community strategy": "使用社区策略", "Find a Strategy for the stocks or coins you follow. See what it holds, then add it to My Pilot to track its decisions in paper trading.": "找到你关注的股票或币种，查看策略持仓，将策略加入「我的领航员」，用模拟交易跟踪其决策。", "Browse Strategies": "浏览投资策略", "Create your own strategy": "创建专属策略", "Pick a market and select your stocks or coins. Your Pilot builds and tests a private portfolio strategy around your choices.": "选择一个市场，勾选关注的股票或币种。领航员会围绕这些资产生成并测试私有组合方案。", "Choose assets": "选择资产", "Share your strategy": "分享投资策略", "Keep your Strategy private or publish it when you’re ready. Other members can try it, discuss its decisions, and build their own versions.": "你可以将策略保留为私有，也可以发布到社区，让其他成员试用、讨论或创建自己的版本。", "View my strategies": "查看我的策略", "Our members come from": "成员来自以下机构", "National University of Singapore": "新加坡国立大学", "Nanyang Technological University": "南洋理工大学", "Singapore Management University": "新加坡管理大学", "Tsinghua University": "清华大学", "Renmin University of China": "中国人民大学", "Peking University": "北京大学", "Fudan University": "复旦大学", "The University of Hong Kong": "香港大学", "Hefei University of Technology": "合肥工业大学", "University of Science and Technology of China": "中国科学技术大学", "Asian Institute of Digital Finance": "亚洲数字金融研究所", "Strategy directory": "策略目录", "Compare historical simulations across markets and open a strategy to inspect its code and holdings.": "比较各市场的历史模拟表现，打开策略即可查看代码和持仓。", "All markets": "全部市场", "All types": "全部类别", "US Equities": "美股", "China A-Shares": "中国 A 股", "Crypto": "加密货币", "Industry": "行业", "Sector": "板块", "Stock": "个股", "Index": "指数", "Coin": "币种", "Basket": "组合", "Ascending": "升序", "Descending": "降序", "Cumulative return": "累计收益", "Excess return": "超额收益", "Max drawdown": "最大回撤", "Sharpe": "夏普比率", "Strategy": "投资策略", "Search name or ticker…": "搜索名称或代码…", "Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.": "合成行情回测，共 210 个日度周期。超额收益为累计收益减去等权资产基准收益。夏普比率按日净收益和零无风险利率计算，股票以 252 日、加密资产以 365 日年化。", "No matching Strategies.": "没有匹配的投资策略。", "My account": "我的账户", "Demo account": "演示账户", "Continue as Alex": "以 Alex 身份体验", "Alex · Advanced pilot": "Alex · 演示领航员", "Explore a paper portfolio, remix code and publish a strategy.": "查看模拟组合，修改代码并发布投资策略。", "Local prototype. Use a demo email and password.": "本地演示原型，请使用演示邮箱和密码。", "Email": "邮箱", "Demo password": "演示密码", "Register": "注册", "Log in": "登录", "Log out": "退出登录", "Close": "关闭", "Create account": "创建账户", "Log in instead": "改为登录", "Account already exists.": "该账户已存在。", "Check your email and password.": "请检查邮箱和密码。", "Start paper trading": "开始模拟跟踪", "Tracking in My Pilot": "已加入模拟跟踪", "Follow": "关注", "Following": "已关注", "Open in Studio": "在工作室中打开", "Overview": "概览", "Backtest": "历史回测", "Paper Trading": "模拟交易", "Holdings": "持仓", "Evolution": "进化记录", "Discussion": "讨论", "No comments yet. Ask about the allocation or a specific signal.": "暂无评论。欢迎讨论配置或某个具体信号。", "Discuss this strategy…": "讨论这份投资策略…", "Post comment": "发表评论", "Strategy overview": "策略概览", "Strategy return": "策略收益", "Benchmark": "基准", "Full history": "完整区间", "Last 60 bars": "最近 60 个周期", "Allocation history": "历史持仓", "Holding": "持仓资产", "Weight": "权重", "Cash": "现金", "Version history": "版本记录", "View parent plan": "查看原始策略", "Personal workspace": "个人空间", "Open a followed strategy to inspect holdings, or build your own basket in Studio.": "打开已关注的策略查看持仓，或在工作室创建自己的组合。", "Build in Studio": "前往工作室创建", "Compare strategies": "比较投资策略", "Paper tracking": "模拟跟踪", "My strategies": "我的投资策略", "Private": "私有", "Community": "社区", "Official": "官方", "No strategies here yet.": "这里暂时没有策略。", "Log in / Register": "登录 / 注册", "Log in to follow strategies and track your paper portfolio.": "登录后即可关注策略并跟踪模拟组合。", "My Studio": "我的工作室", "Add Strategy": "添加投资策略", "Create your Pilot": "创建领航员", "Choose the stocks or coins you follow. Your Pilot will prepare a private Strategy for this portfolio.": "选择你关注的股票或币种，领航员将为组合生成私有投资策略。", "Market": "市场", "Choose a market": "选择市场", "Search stocks or coins": "搜索股票或币种", "Ticker or name": "代码或名称", "Portfolio name": "组合名称", "My portfolio": "我的组合", "Choose at least two assets. Iterative generation takes an estimated six hours. Your completed Strategy starts private.": "至少选择两个资产。迭代生成预计需要六小时，完成的策略默认为私有。", "Create my Pilot": "创建我的领航员", "Portfolio evolution": "组合进化任务", "Evolving…": "正在进化…", "Ready": "已完成", "Open Strategy": "打开投资策略", "Local prototype · scheduled evolution preview": "本地原型 · 定时进化预览", "Fast-forward demo": "快进演示", "Publish to community": "发布到社区", "Make private": "设为私有", "Private · only you": "私有 · 仅自己可见", "Published to community": "已发布到社区", "Your Pilot’s suggested allocation": "领航员建议配置", "Historical backtest": "历史回测", "Synthetic paper-trading data": "合成模拟交易数据", "Asset universe": "资产范围", "Run backtest": "运行回测", "Evolve strategy": "进化策略", "Coding assistant": "代码助手", "Pilot assistant": "领航助手", "Local demo": "本地演示", "Explain code": "解释代码", "Set cap to 60%": "设置 60% 仓位上限", "Ask about strategy.py or request an edit…": "询问策略逻辑或描述修改要求…", "Shift + Enter for newline": "Shift + Enter 换行", "Send": "发送", "Ask me to explain the signal, adjust exposure, or change the moving-average windows.": "可以让我解释信号、调整仓位或修改均线窗口。", "Backtest results": "回测结果", "Evolution report": "进化报告", "Synthetic historical test": "合成行情历史测试", "Save private": "私有保存", "Use in paper trading": "用于模拟交易", "Publish strategy": "发布投资策略", "Try Studio": "体验工作室", "Open the Python editor and coding assistant with a demo account.": "使用演示账户即可打开 Python 编辑器和代码助手。", "Build from assets": "从资产生成", "Private until published": "发布前仅自己可见", "No matching assets.": "未找到匹配资产。", "Synthetic backtest": "合成行情回测", "Synthetic paper trading": "合成模拟交易", "Estimated completion": "预计完成时间", "Green · Strategy　 Gray · Equal-weight benchmark": "绿色：投资策略　灰色：等权基准"};
 let currentLang=storage.getItem('oip-language')==='zh-CN'?'zh-CN':'en';
 Object.assign(zh,{'OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.':'本社区仅供投资者学习与交流。社区展示的策略、观点及收益数据仅供参考，不构成投资建议。回测与模拟交易结果均为模拟表现，过往业绩不保证未来收益。投资有风险，请独立判断，谨慎决策。','Sharpe Ratio':'夏普比率','Strategy':'策略','Equal-weight benchmark':'等权基准','Synthetic data':'模拟数据'});
