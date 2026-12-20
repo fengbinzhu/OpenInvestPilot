@@ -8,7 +8,7 @@ OpenInvestPilot 是面向普通投资者的量化策略社区原型。你可以�
 
 按 [Windows 开发指南](docs/dev-setup.md) 安装 Python 后端，生成 synthetic 样例，执行 Alembic 迁移和官方策略初始化，分别启动 API 和 worker。打开 [策略广场](http://127.0.0.1:8000/#Explore)，注册本地账号后选择 Momentum rotation，复制到 Studio，调整参数并提交回测。刷新页面可恢复最近一次任务，点选净值曲线查看当日持仓与成交。
 
-A 股策略由后台 AKQuant 计算。默认只有脚本生成的合成样例，组内行情和参考结果尚未核对。CSV、版本与费用约定见[策略接口](docs/strategy-interface.md)。本地 API 契约见 [OpenAPI](backend/oip/api/openapi.yaml)。
+A 股策略由后台 AKQuant 计算。仓库只提供合成样例生成器。外部行情和原生策略通过环境变量接入，复现报告留在仓库外。CSV、版本与费用约定见[策略接口](docs/strategy-interface.md)。本地 API 契约见 [OpenAPI](backend/oip/api/openapi.yaml)。
 
 ## 原型演示
 

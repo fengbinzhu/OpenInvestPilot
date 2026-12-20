@@ -1,36 +1,39 @@
-# 日线策略接口
+# 原生策略和数据接口
 
-**必需方法待按超群提供的样例最终确认**。仓库仅提供两条自写示例，见 [时序](../backend/examples/trend/strategy.py) 和 [截面](../backend/examples/rotation/strategy.py)。
+## 原生策略
 
-每个项目目录包含 `strategy.py`、`params.json`（默认整数参数）与 `version.json`（名称、版本、kind、股票池 pool、闭区间 limits）。seed 和复制只安装这三个输入文件，在 `OIP_STRATEGY_DIR/<strategy_id>/` 写入 origin.json。数据库保存版本 ID、来源版本和三份输入的摘要。请保持已登记的输入只读。参数试验只写入任务，不会覆盖原策略。
+平台固定使用 AKQuant 0.4.31。可直接参考公开的[择时](../backend/examples/trend/strategy.py)和[截面](../backend/examples/rotation/strategy.py)示例。
 
-```python
-from oip.strategy import Strategy
+- 策略文件直接继承 `akquant.Strategy`，在 `on_start` 中订阅。择时实现 `on_bar(self, bar)`，截面实现 `on_cross_section(self, trading_date, timestamp)`。通过 AKQuant 的历史行情和下单方法操作，平台不接收目标手数字典。
+- `validate_strategy(path)` 静态检查继承、回调签名、股票池、参数和成对的独立注释行 `### EDIT START` 与 `### EDIT END`。每段记录起止行号，从 1 开始，含正文两端，不含标记。校验不执行代码。本批不开放代码编辑。仅加载管理员审查过的本地文件，子进程超时不能隔离恶意 Python。
+- 适配层传给 `aq.run_backtest` 的是按标的组织的 DataFrame、原始策略文件路径 `strategy_source` 和 `context`。择时单标的在引擎中订阅 `target_symbol`，输出统一还原市场代码。空池择时使用基准。截面在每个交易日运行，`all_symbols` 为可订阅标的，`date2symbols[trading_date]` 只返回当日或此前最近的有效名单，首次名单前为空。股票池变更日即生效。
+- 目录中的 `version.json` 声明名称、类型、股票池、默认参数和整数闭区间。参数放入 `context["params"]`，原生策略从 `self.params` 读取。原始单文件没有参数声明时参数固定为空对象，可按日期回测。可选的 `params.json` 用于兼容已有版本。示例格式如下。
 
-class Pilot(Strategy):
-    def on_bar(self, day, closes):
-        code, prices = next(iter(closes.items()))
-        if len(prices) >= self.params["window"]:
-            return {code: int(prices[-1] > prices[-2])}
+```json
+{"name":"Moving average","kind":"time","pool":["sz.000001"],"params":{"window":4},"limits":{"window":[2,15]}}
 ```
 
-- `validate_strategy(path)` 加载本地受信 Python，检查继承、签名、池和参数，返回类、元数据和默认参数。失败抛出带原因的 ValueError。不可对访客上传内容调用它。子进程负责超时隔离，不能防御恶意 Python。
-- 适配器在同一天全部标的到齐后传入日期字符串和按股票代码分组的收盘价历史（含当日，只读使用）。`time` 仅一个标的，每交易日调用。`cross` 至少两个标的，只在 hs300 文件列出的日期调用，历史仍按日累积。区间前无预热。
-- 返回各股票目标手数（非负整数，未列出视为清仓），返回 None 保持原仓位。每手 100 股，起始现金 100000，T+1，收盘产生信号，交由 AKQuant NextOpen 撮合。示例佣金率 0.0003，最低 5，过户费率 0.00001，印花税率 0.0005。输入价格直接使用，不做额外复权。费用和复权口径待组内确认。
-- `runs/<job_id>/` 中的 inputs、snapshot、metrics、curve、positions、trades 均为 JSON。快照记录读取时的文件内容摘要、有效区间、基准和合成标识，复跑时需保留相同原始文件。成交包含日期、代码、方向、股数、手数、价格和费用。
-- 策略净值为引擎权益除以初始资金。基准以区间首个收盘值归一，超额为两者之差。回撤取相对历史峰值的负值，最大回撤取最小值。夏普用相邻交易日净值收益的均值除以样本标准差，再乘 √252，无风险利率按零计算。样本不足或波动为零时返回 null。
+登记和复制仅安装策略输入、描述和来源，不复制运行结果。新安装路径为 `OIP_STRATEGY_DIR/<strategy_id>/v<revision>/`，输入变动后重新登记生成新版本。列表和详情返回当前版本，旧任务保留原版本引用。请勿直接编辑已安装的文件。
 
-## 数据约定
+## 只读数据目录
 
-`OIP_DATA_DIR` 下按日期放 UTF-8 CSV。合成目录有 SYNTHETIC 标记，以下文件后缀统一改成 `.synthetic.csv`。正式数据单独使用无标记的目录，不会自动切换到样例。
+以下路径相对 `OIP_DATA_DIR`。使用按交易日升序的 UTF-8 CSV，日期格式为 YYYY-MM-DD，股票代码包含交易所前缀。合成目录有 SYNTHETIC 标记，文件后缀统一为 `.synthetic.csv`。外部数据缺失不会切换到合成样例。
 
-| 文件 | 列 | 校验 |
-| --- | --- | --- |
-| YYYY-MM-DD.csv | date,symbol,open,high,low,close,volume | 6 位沪深股票代码，价格为正，成交量非负，同日每只股票唯一 |
-| 000852.csv | date,close | 默认中证 1000，文件名由 OIP_BENCHMARK 控制，日期唯一 |
-| hs300.csv | date | 沪深 300 调仓日，不含重复项，日期须出现在基准日历 |
+| 文件 | 内容 |
+| --- | --- |
+| `CN/sh.600000.csv` 或 `CN/sz.000001.csv` | date,open,high,low,close,volume,amount,turn |
+| `CN_index/sh.000300.csv` | 同类日线，默认基准与交易日历，由 OIP_BENCHMARK 选择 |
+| `index_rebalance_dates/CSI300/YYYY-MM-DD.csv` | updateDate,code,code_name |
 
-日期用 YYYY-MM-DD。基准文件定义交易日历，拒绝周末，按请求区间内的有效日期运行，要求至少两个交易日。节假日依赖基准日历正确。池内缺失行情直接失败，停牌处理待确认。可设置 `OIP_COLUMNS='{"date":"交易日","symbol":"代码","close":"收盘"}'`，未指定的列沿用默认名。这些是接入约定，尚未核对组内 CSV。
+固定池仅打开所列股票文件。空池截面按所有名单并集准备订阅，不遍历 CN 目录，选股按当日名单。无文件代码从池中过滤，写入 snapshot.missing_symbols。窗口内无数据的代码单独记为 empty_symbols。上市前和退市后不补行情。停牌时保留价格历史，成交量为空、为零或换手率为空的个股可成交量置零。amount 可以为空。OHLC 无效时返回文件名和行号。可用 `OIP_COLUMNS` 指定列名映射，例如 `{"date":"交易日","close":"收盘"}`。
+
+仅解析请求区间和引擎所需的最多 252 条前置历史，预热数据不进入区间收益。Feather 缓存位于仓库和行情目录之外，路径、修改时间、文件大小、日期窗口、预热长度或字段映射变化后重建。快照摘要基于文件身份和名单，不是数据备份。复核请保留同一输入，使用相同 Python、依赖版本和 `PYTHONHASHSEED=0`。CLI 和 worker 子进程已固定哈希种子，避免并列排序受集合遍历顺序影响。
+
+## 运行和输出
+
+初始资金 1,000,000，佣金率 0.0005，印花税率 0.001，百分比滑点 0.0005，每手 100 股，T+1，history_depth 为 252。撮合沿用引擎默认行为。配置见 `oip.config.defaults`，参数保存在任务快照中。
+
+每次运行在 `runs/<job_id>/` 保存完整 `metrics_df.csv` 和 inputs、snapshot、metrics、curve、positions、trades JSON。CLI 独立写入策略根目录的 cli 子目录。曲线来自 equity_curve，净值为权益除以起始资金，基准按首日收盘归一。持仓来自 positions_df，成交来自 executions_df，按日期、代码列出数量、手数、成交价格、费用和滑点。超额为策略和基准累计收益之差，回撤按历史峰值计算。夏普为日收益均值除以样本标准差再乘 √252。
 
 ## 样本外与风险指标
 
@@ -39,5 +42,5 @@ class Pilot(Strategy):
 - `metrics.full` 使用所有相邻交易日收益，`metrics.oos` 只使用收益结束日严格晚于定稿日的观测值。以定稿日或此前最近的收盘净值为基点，若全区间都晚于定稿日则用区间首日。各组按自身基点归一并重新计算峰值。没有可用日收益时样本外为 null。曲线快捷区间只调整可见日期，指标表始终保留全区间与样本外两组。
 - 年化收益按净值比的 252/n 次方减一计算，n 是日收益个数。年化波动率为日收益样本标准差乘 √252。Calmar 为年化收益除以最大回撤绝对值。近期收益从 1、3、12 个自然月前当天或此前最近交易日收盘算起，月末按目标月天数截断。各组不借用基点之前的历史。
 - 使用同日策略和基准简单收益做带截距的一元回归。Beta 是斜率，Alpha 为日截距乘 252，R² 为相关系数平方。无风险利率为零。分母为零或数据不足时返回 null，前端显示短横线。
-- 默认按样本外夏普降序。同组需要行情与基准摘要、区间、样本外分界、资金和费用口径一致。少于 60 个样本外日收益、缺少所选指标或未重跑的旧结果不参与数值排名。合成数据单独标记。
+- 默认按样本外夏普降序。同组需要基准文件身份、区间、样本外分界、资金和费用口径一致。少于 60 个样本外日收益、缺少所选指标或未重跑的旧结果不参与数值排名。合成数据单独标记。
 - `OIP_SLIPPAGE_BPS` 默认 5 个基点（单边 0.05%），提交时记录，CLI 可用 `--slippage-bps 0` 复核旧版。AKQuant 按百分比调整撮合价，委托实际成交可能受行情限制。单笔滑点成本为实际价格与 raw_price 的不利价差乘成交股数，买卖方向相反。费用另取引擎 commission。两者已反映在净值中，汇总展示时不重复扣款。
