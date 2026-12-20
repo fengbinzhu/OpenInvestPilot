@@ -1,6 +1,6 @@
 # Windows 本地启动
 
-第二批的标准回测、盘后回放、管理员设置和模拟账户见[盘后流程](daily.md)。首次 seed 后先完成一次盘后更新，访客才能看到共享结果。
+标准回测、盘后回放、管理员设置和模拟账户见[盘后流程](daily.md)。首次 seed 后先完成一次盘后更新，访客才能看到共享结果。
 
 用 64 位 Python 3.11+，本次验证为 3.12。以下 PowerShell 命令均从仓库根目录执行。无需激活虚拟环境。先确认没有指向现有数据库和行情目录的同名系统环境变量，环境变量优先于根目录 .env。请用空目录生成样例。
 
@@ -29,7 +29,17 @@ if (!(Test-Path .env)) {
 
 访问 [本地策略广场](http://127.0.0.1:8000/#Explore)。注册一个用户名（2 至 32 个英文字母、数字或下划线）和至少 8 位的密码。同一账号可以在多台设备上同时登录。每次登录创建独立会话，24 小时失效，退出仅注销当前会话。Alex 只用于本机原型演示。正式账号通过同源 Cookie 登录，写请求还需 X-OIP 头，不要开启跨域通配访问。
 
+内置示例默认隐藏，空库的 Explore 初始没有公开条目。可在工作室直接生成占位策略。若要用公开样例验证编辑与排名，先在独立合成库注册 local_operator，执行 `.\.venv\Scripts\python.exe -m oip.admin local_operator`，刷新工作室，打开内置示例的官方资料，取消隐藏并勾选公开代码。返回 Explore。请只对仓库自带的示例做此操作。
+
 打开 Momentum rotation → 复制为私有策略 → 运行回测。保留默认日期和 count=1，点选 2025-03-04 查看持仓和成交。再将 count 改为 2 并运行，刷新页面检查新结果。可先只开 API，提交后关闭页面，再开 worker，回到 My Pilot 查结果。停掉 worker 不影响排队，运行中被中断的任务会在截止时间加 10 秒后由下一次轮询标记失败。每位用户最多一个任务运行，每个 worker 同时计算一个任务，超时秒数由 OIP_TIMEOUT 控制，默认 900 秒。
+
+## 第三批升级与隔离
+
+升级已有库时，暂停 API、worker 和 daily，备份数据库与运行目录，再执行上文的迁移、seed 和盘后更新。请保留自带模板，外部策略使用单独的 seed 命令。迁移会将既有模拟账户标记为回放账户，既有私有副本默认不披露源码。正式账户等待下一交易日，回放开关和模拟规则见[盘后流程](daily.md)。验收生成和社区时在 Studio 选择模板、填写约束或编辑自己的代码，保存后对比来源，预览并发布指定版本。执行 daily run 后再看共享结果。生成器参数和代码规则见[策略接口](strategy-interface.md)。
+
+API 只做静态检查。个人任务、CLI 与盘后计算都由 worker 子进程执行回测，使用超时、固定哈希种子和筛选过的环境变量。Windows 使用 Job Object，限制单个进程与提交内存，OIP_CHILD_MEMORY_MB 默认 4096。外部生成器属于管理员配置的可信命令，单独超时。子进程仍能访问本机网络和当前系统用户有权限访问的文件。不要让不可信用户接触本机环境。
+
+Compose 的 isolation-draft 配置展示独立计算子容器的边界。可用 `docker compose --env-file .env -f deploy/docker-compose.yml --profile isolation-draft config -q` 校验。它尚未连接队列。上线前需要受信任的调度器为每个任务单独挂载只读输入、创建临时输出目录、限制内存和进程数、关闭网络、只读根文件系统并销毁执行环境。不要向子容器暴露 Docker 套接字、数据库连接、其他策略目录或会话密钥。连接数据库的队列进程应与计算容器分离。
 
 ## 复核和测试
 
@@ -107,7 +117,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml config -q
 docker compose --env-file .env -f deploy/docker-compose.yml up --build
 ```
 
-打开 [nginx 入口](http://127.0.0.1:8080/)。API 与 worker 等待迁移和 seed 成功后启动。容器内挂载只读 /market、策略卷 /strategies 和 worker 缓存卷 /cache，外部路径由环境指定。正式开放前需配置 HTTPS、OIP_COOKIE_SECURE=1、数据库 TLS、限流与备份，并隔离策略执行环境。当前只加载管理员审核的策略。不要把 .env、数据库、运行目录或组内文件纳入 Git。
+打开 [nginx 入口](http://127.0.0.1:8080/)。API 与 worker 等待迁移和 seed 成功后启动。容器内挂载只读 /market、策略卷 /strategies 和 worker 缓存卷 /cache，外部路径由环境指定。正式开放前需配置 HTTPS、OIP_COOKIE_SECURE=1、数据库 TLS、限流与备份，并隔离策略执行环境。本地版本允许提交 Python 编辑，禁止直接对公网开放。不要把 .env、数据库、运行目录或组内文件纳入 Git。
 
 ## 升级与样本外验收
 
