@@ -51,6 +51,25 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Detail'}
         '404': {description: Unknown or inaccessible}
+    patch:
+      security: [{session: []}]
+      operationId: oip.api.handlers.edit_description
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                summary: {type: string, maxLength: 500}
+                how_it_works: {type: string, maxLength: 3000}
+                highlights: {type: string, maxLength: 1500}
+      responses:
+        '200': {$ref: '#/components/responses/Detail'}
+        '404': {description: Not the owner}
   /strategies/{id}/copy:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
@@ -164,10 +183,19 @@ components:
         pool: {type: array, items: {type: string}}
         params: {type: object}
         limits: {type: object}
-        latest: {type: object, nullable: true}
+        oos_start: {type: string, format: date, nullable: true}
+        tags: {type: array, items: {type: string}}
+        summary: {type: string}
+        how_it_works: {type: string}
+        highlights: {type: string}
+        rebalance_frequency: {type: string, nullable: true}
+        rebalance_threshold: {type: number, nullable: true}
+        latest: {$ref: '#/components/schemas/Job'}
     Job:
       type: object
+      nullable: true
       properties:
+        metrics: {$ref: '#/components/schemas/Metrics'}
         id: {type: string}
         status: {type: string, enum: [queued, running, succeeded, failed]}
         error: {type: string, nullable: true}
@@ -194,6 +222,35 @@ components:
         trades: {type: integer}
         initial_cash: {type: number}
         fees: {type: object}
+        final_value: {type: number}
+        total_fees: {type: number}
+        total_slippage: {type: number}
+        slippage_bps: {type: number}
+        oos_start: {type: string, format: date, nullable: true}
+        min_oos_observations: {type: integer}
+        full: {$ref: '#/components/schemas/Period'}
+        oos: {$ref: '#/components/schemas/Period'}
+    Period:
+      type: object
+      nullable: true
+      description: Close-to-close returns. OOS excludes the finalization day. Undefined statistics are null.
+      properties:
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        observations: {type: integer}
+        cumulative: {type: number, nullable: true}
+        annualized: {type: number, nullable: true}
+        excess: {type: number, nullable: true}
+        max_drawdown: {type: number, nullable: true}
+        sharpe: {type: number, nullable: true}
+        volatility: {type: number, nullable: true}
+        calmar: {type: number, nullable: true}
+        return_1m: {type: number, nullable: true}
+        return_3m: {type: number, nullable: true}
+        return_1y: {type: number, nullable: true}
+        alpha: {type: number, nullable: true}
+        beta: {type: number, nullable: true}
+        r_squared: {type: number, nullable: true}
     Point:
       type: object
       properties:
@@ -219,3 +276,5 @@ components:
         lots: {type: number}
         price: {type: number}
         fee: {type: number}
+        raw_price: {type: number}
+        slippage: {type: number, description: Realized price impact in account currency for this fill}

@@ -1,10 +1,10 @@
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from time import time_ns
 from typing import ClassVar
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -55,6 +55,13 @@ class Version(Base):
     pool: Mapped[list]
     params: Mapped[dict]
     limits: Mapped[dict]
+    oos_start: Mapped[date | None]
+    tags: Mapped[list | None]
+    summary: Mapped[str | None] = mapped_column(Text)
+    how_it_works: Mapped[str | None] = mapped_column(Text)
+    highlights: Mapped[str | None] = mapped_column(Text)
+    rebalance_frequency: Mapped[str | None]
+    rebalance_threshold: Mapped[float | None]
 
 
 def job_id():

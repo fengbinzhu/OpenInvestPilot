@@ -18,7 +18,7 @@ api.add_url_rule("/", endpoint="home", view_func=index, methods=["GET"])
 async def app(scope, receive, send):
     if scope["type"] == "http":
         headers = dict(scope["headers"])
-        if scope["method"] == "POST" and (
+        if scope["method"] in ("POST", "PATCH") and (
             headers.get(b"x-oip") != b"browser"
             or headers.get(b"sec-fetch-site", b"same-origin") == b"cross-site"
         ):

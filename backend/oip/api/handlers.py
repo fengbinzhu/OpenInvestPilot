@@ -138,6 +138,13 @@ async def describe(session, user, project, version):
         "params": version.params,
         "limits": version.limits,
         "latest": latest,
+        "tags": version.tags or [],
+        "oos_start": version.oos_start.isoformat() if version.oos_start else None,
+        "summary": version.summary or "",
+        "how_it_works": version.how_it_works or "",
+        "highlights": version.highlights or "",
+        "rebalance_frequency": version.rebalance_frequency,
+        "rebalance_threshold": version.rebalance_threshold,
     }
 
 
@@ -158,6 +165,21 @@ async def detail(id, user=None):
     async with Session() as session:
         pair = (await session.execute(visible(user).where(Project.id == id))).first()
         return await describe(session, user, *pair) if pair else missing
+
+
+async def edit_description(id, user, body, **kwargs):
+    async with Session.begin() as session:
+        pair = (
+            await session.execute(
+                visible(user).where(Project.id == id, Project.owner == user)
+            )
+        ).first()
+        if not pair:
+            return missing
+        for field in ("summary", "how_it_works", "highlights"):
+            if field in body:
+                setattr(pair[1], field, body[field].strip())
+        return await describe(session, user, *pair)
 
 
 async def copy_strategy(id, user, **kwargs):

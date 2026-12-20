@@ -1,4 +1,5 @@
 import json
+from datetime import date
 import shutil
 
 from oip.config import ROOT, strategy_dir
@@ -16,6 +17,8 @@ def install(source, project_id, source_id=None, expected=None):
             shutil.copyfile(source / name, dst)
     if fingerprint(target) != (expected or fingerprint(source)):
         raise ValueError("Version mismatch. Install as a new version.")
+    if (source / "profile.json").is_file() and not (target / "profile.json").exists():
+        shutil.copyfile(source / "profile.json", target / "profile.json")
     (target / "origin.json").write_text(
         json.dumps({"source_id": source_id}), encoding="utf-8"
     )
@@ -36,7 +39,24 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
     project = Project(id=project_id, owner=owner, name=name, official=owner is None)
     session.add(project)
     await session.flush()
+    if origin:
+        fields = {
+            key: getattr(origin, key)
+            for key in (
+                "tags",
+                "summary",
+                "how_it_works",
+                "highlights",
+                "oos_start",
+                "rebalance_frequency",
+                "rebalance_threshold",
+            )
+        }
+    else:
+        fields = json.loads((source / "profile.json").read_text("utf-8"))
+        fields["oos_start"] = date.fromisoformat(fields["oos_start"])
     version = Version(
+        **fields,
         strategy_id=project.id,
         source_id=origin.id if origin else None,
         code_ref=project_id,

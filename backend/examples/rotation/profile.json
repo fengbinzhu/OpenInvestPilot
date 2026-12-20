@@ -1,0 +1,12 @@
+{
+  "oos_start": "2026-12-20",
+  "tags": [
+    "Momentum",
+    "Rotation"
+  ],
+  "summary": "Rotate among three stocks based on their latest daily returns.",
+  "how_it_works": "On each CSI 300 review date, rank stocks by their one-day return. Hold one lot of each of the top count stocks.",
+  "highlights": "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.",
+  "rebalance_frequency": "hs300",
+  "rebalance_threshold": 0
+}
