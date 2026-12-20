@@ -17,3 +17,8 @@ runs/
 build/
 dist/
 *.log
+*.feather
+/reports/
+/data-tmp4pilot/
+/strategies/
+/cache/

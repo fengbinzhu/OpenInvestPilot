@@ -6,10 +6,11 @@ x-service: &service
     DATABASE_URL: mysql+asyncmy://oip:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql/oip
     OIP_STRATEGY_DIR: /strategies
     OIP_DATA_DIR: /market
-    OIP_TIMEOUT: ${OIP_TIMEOUT:-120}
+    OIP_CACHE_DIR: /cache
+    OIP_TIMEOUT: ${OIP_TIMEOUT:-900}
     OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
     OIP_COLUMNS: ${OIP_COLUMNS:-}
-    OIP_BENCHMARK: ${OIP_BENCHMARK:-000852}
+    OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
   volumes:
     - strategies:/strategies
 
@@ -35,6 +36,9 @@ services:
     command: ["sh", "-c", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]
   api:
     <<: *service
+    volumes:
+      - strategies:/strategies
+      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
     environment:
       <<: *environment
       OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
@@ -45,6 +49,7 @@ services:
     <<: *service
     volumes:
       - strategies:/strategies
+      - cache:/cache
       - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -59,3 +64,4 @@ services:
 volumes:
   strategies:
   database:
+  cache:

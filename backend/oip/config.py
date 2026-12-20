@@ -25,3 +25,21 @@ def secret():
             "Set OIP_SECRET_KEY to a random secret of at least 32 characters"
         )
     return key.encode()
+
+
+def benchmark_code():
+    return os.getenv("OIP_BENCHMARK", "sh.000300")
+
+
+def defaults(start, end, benchmark=None, slippage_bps=None):
+    return {
+        "initial_cash": 1_000_000.0,
+        "commission_rate": 0.0005,
+        "stamp_tax_rate": 0.001,
+        "slippage": {"type": "percent", "value": slippage(slippage_bps) / 10000},
+        "start_time": start,
+        "end_time": end,
+        "history_depth": 252,
+        "lot_size": 100,
+        "t_plus_one": True,
+    }, benchmark or benchmark_code()
