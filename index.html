@@ -321,7 +321,7 @@ function filterPilots(){
     else if(m&&!o)note=tr('No OOS returns','无样本外收益');
     else if(o&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
     return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
-      <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')}</small><small>${esc(v.tags.join(' · '))}</small></td>
+      <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small></td>
       <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
       ${columns.map(k=>'<td>'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
@@ -329,7 +329,7 @@ function filterPilots(){
   let html='';
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
-    html+=heading(esc(s.benchmark)+' · '+s.start+' — '+s.end+' · '+tr('OOS','样本外')+' '+o.observations+tr(' days',' 日')+' · '+m.slippage_bps+' bp');
+    html+=heading(instrument(s.benchmark)+' · '+s.start+' — '+s.end+' · '+tr('OOS','样本外')+' '+o.observations+tr(' days',' 日')+' · '+m.slippage_bps+' bp');
     html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
   }
   if(unranked.length){
@@ -342,10 +342,23 @@ const exampleText={
   "Follow the trend of a single stock and hold cash when the trend weakens.": "根据一只股票的趋势决定持股或持有现金。",
   "At each close, compare the stock price with its recent average. Hold one lot above the average and exit otherwise.": "每天收盘比较股价和近期均价。高于均价时持有一手，否则清仓。",
   "Cash can reduce exposure in a decline, but the rule may miss a rebound and frequent trades add costs.": "持有现金可能减少下跌时的损失，也可能错过反弹，频繁交易会增加成本。",
-  "Rotate among three stocks based on their latest daily returns.": "按最近一个交易日的涨幅，在三只股票中轮换持仓。",
-  "On each CSI 300 review date, rank stocks by their one-day return. Hold one lot of each of the top count stocks.": "在沪深 300 调仓日按单日收益率排序，选择前 count 只股票，每只持有一手。",
+  "Rank current index members by price relative to their recent average.": "按股价相对近期均价的强弱，对当日指数成分股排序。",
+  "Each day, compare the latest close with a four-day average and hold one lot per selected stock.": "每天比较收盘价与四日均价，选择前 count 只股票，每只持有一手。",
   "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.": "持仓可随领涨股票变化。与指数相比，集中持仓和频繁换仓可能增加风险。"
 };
+function instrument(code,names={}){
+  return esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
+}
+function universe(v){
+  const snap=v.latest?.snapshot;
+  if(v.pool.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
+  if(v.kind==='cross')return tr('CSI 300 · daily membership','沪深 300 · 当日成分股');
+  return instrument(snap?.benchmark||v.benchmark||'sh.000300');
+}
+function symbolList(names){
+  const codes=Object.keys(names||{});
+  return codes.length>1?`<details><summary>${tr('Instruments in this run','本次回测标的')} (${codes.length})</summary><p style="max-height:12rem;overflow:auto">${codes.map(c=>instrument(c,names)).join(' · ')}</p></details>`:'';
+}
 function plainProfile(v){
   const fields={summary:tr('Summary','策略概述'),how_it_works:tr('How it works','运作原理'),highlights:tr('Highlights & risks','亮点与风险')};
   const frequency={daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency||'—';
@@ -385,13 +398,14 @@ function liveDetail(v){
   const inputs=v.latest?.inputs, params=inputs?.params||v.params;
   return `<section class="live"><div class="bar"><button onclick="market=markets[1];go('Explore')">← Explore</button>
     <button onclick="backendAction(()=>copyPilot('${v.id}'))">${tr('Make private copy','复制为私有策略')}</button></div>
-    <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')} · AKQuant</small>
+    <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${universe(v)} · AKQuant</small>
     <h2>${esc(v.name)}</h2>${plainProfile(v)}
     ${page==='Studio'?`<form id="paramsForm" class="panel runform">
+    ${Object.keys(v.limits).length?'':`<small>${tr('Read-only parameters. Choose a date range to run.','参数只读，可选择日期区间回测。')}</small>`}
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
-    <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||'2025-03-03'}"></label>
-    <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||'2025-03-28'}"></label>
-    <button class="dark">Run backtest</button></form>`:`<button class="dark" onclick="backendAction(()=>showPilot('${v.id}',true))">Open in Studio</button>`}
+    <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01')}"></label>
+    <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':'2025-12-31')}"></label>
+    <button class="dark">${tr('Run backtest','运行回测')}</button></form>`:`<button class="dark" onclick="backendAction(()=>showPilot('${v.id}',true))">${tr('Open in Studio','在工作台打开')}</button>`}
     <p id="jobState" role="status"></p><div id="runOutput"></div></section>`;
 }
 async function runForm(e,v,serial){
@@ -424,7 +438,7 @@ async function watch(job,serial){
 }
 function paintResult(id,result,range='All'){
   const {metrics:m,snapshot:s}=result;
-  const cutoff=windowStart(s.end,range);
+  const cutoff=windowStart(result.curve.at(-1).date,range);
   const curve=result.curve.filter(p=>p.date>=cutoff);
   activeRun={id,curve,result};
   const first=curve[0].date, last=curve.at(-1).date;
@@ -438,9 +452,9 @@ function paintResult(id,result,range='All'){
   const tiles=[[tr('Final NAV','期末净值'),m.nav.toFixed(10)],[tr('Initial cash','初始资金'),m.initial_cash],
     [tr('Final value','期末价值'),money(m.final_value)],[tr('Total fees','累计费用'),money(m.total_fees)],
     [tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',money(m.total_slippage)],[tr('Trades','成交笔数'),m.trades]];
-  $('runOutput').innerHTML=`<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
+  $('runOutput').innerHTML=`${symbolList(s.names)}<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
     <div class="report"><div class="panel">
-    <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${esc(s.benchmark)}</strong>
+    <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${instrument(s.benchmark)}</strong>
     <small>${s.synthetic?tr('Synthetic data','合成数据'):tr('Historical CSV','历史 CSV')}</small></div>
     <div class="row presets">${presets.map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="paintResult(activeRun.id,activeRun.result,'${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
     <small>${m.oos_start?tr('OOS boundary','样本外分界')+' · '+m.oos_start+(spans?'':first>m.oos_start?tr(' · All visible dates after',' · 所选区间均在分界后'):tr(' · No visible OOS days',' · 所选区间无样本外交易日')):''}</small>
@@ -472,8 +486,8 @@ async function selectDay(i){
   try{
     const d=await api('/backtests/'+id+'/result?day='+point.date);
     if(serial!==requestDay)return;
-    panel.innerHTML+='<h3>'+tr('Holdings','持仓')+'</h3>'+(d.positions.map(p=>`<p>${esc(p.symbol)} · ${p.quantity} ${tr('shares','股')} · ${percent(p.weight)}</p>`).join('')||'—')
-      +'<h3>'+tr('Executions','当日成交')+'</h3>'+(d.trades.map(t=>`<p>${esc(t.symbol)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.lots} ${tr('lots','手')} @ ${t.price} · ${tr('Fee','费用')} ${t.fee.toFixed(4)} · ${tr('Slippage','滑点')} ${t.slippage?.toFixed(4)??'—'}</p>`).join('')||'—');
+    panel.innerHTML+='<h3>'+tr('Holdings','持仓')+'</h3>'+(d.positions.map(p=>`<p>${instrument(p.symbol,activeRun.result.snapshot.names)} · ${p.quantity} ${tr('shares','股')} · ${percent(p.weight)}</p>`).join('')||'—')
+      +'<h3>'+tr('Executions','当日成交')+'</h3>'+(d.trades.map(t=>`<p>${instrument(t.symbol,activeRun.result.snapshot.names)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.lots} ${tr('lots','手')} @ ${t.price} · ${tr('Fee','费用')} ${t.fee.toFixed(4)} · ${tr('Slippage','滑点')} ${t.slippage?.toFixed(4)??'—'}</p>`).join('')||'—');
   }catch(e){if(serial===requestDay)panel.append(e.message)}
 }
 function showError(e,serial){
@@ -520,7 +534,7 @@ async function boot(){
   const route=location.hash.slice(1).split('/');
   if(!me()&&['Explore','Studio','My-Pilot','A-Shares'].includes(route[0])){
     page=route[0]==='My-Pilot'?'My Pilot':route[0];
-    if(/^[a-z0-9]{1,36}$/.test(route[1]||''))pilot=route[1];
+    if(/^[a-z0-9-]{1,36}$/.test(route[1]||''))pilot=route[1];
   }
   render();
 }
