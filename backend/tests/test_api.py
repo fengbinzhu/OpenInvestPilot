@@ -24,6 +24,33 @@ async def register(c):
     return login
 
 
+async def test_edit_profile():
+    url = "/api/strategies"
+    async with client() as a, client() as b:
+        await register(a)
+        await register(b)
+        fields = {
+            "summary": "A simple rule",
+            "highlights": "May lag",
+            "how_it_works": "Daily",
+        }
+        assert (await a.patch(url + "/rotation", json=fields)).status_code == 404
+        clone = (await a.post(url + "/rotation/copy")).json()
+        assert clone["tags"] and clone["rebalance_frequency"] == "hs300"
+        assert clone["rebalance_threshold"] == 0 and clone["oos_start"] == "2026-12-20"
+        path = url + "/" + clone["id"]
+        assert (await b.patch(path, json=fields)).status_code == 404
+        assert (
+            await a.patch(path, json={"oos_start": "2020-01-01"})
+        ).status_code == 400
+        assert (
+            await a.patch(path, headers={"X-OIP": ""}, json=fields)
+        ).status_code == 403
+        assert (await a.patch(path, json=fields)).status_code == 200
+        assert fields.items() <= (await a.get(path)).json().items()
+        assert (await a.get(url + "/rotation")).json()["summary"] != fields["summary"]
+
+
 async def test_account():
     async with client() as c:
         assert (await c.get("/")).status_code == 200

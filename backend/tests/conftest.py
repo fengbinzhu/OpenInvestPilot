@@ -20,6 +20,7 @@ os.environ.update(
     OIP_DATA_DIR=str(root / "synthetic"),
     OIP_STRATEGY_DIR=str(root / "projects"),
     OIP_COLUMNS="{}",
+    OIP_SLIPPAGE_BPS="5",
     OIP_BENCHMARK="000852",
 )
 
