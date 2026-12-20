@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from oip.data import symbol
+from oip.editing import validate_edit
 
 
 def check_params(limits, params):
@@ -34,8 +35,8 @@ def validate_strategy(path):
     path = Path(path)
     code = path if path.is_file() else path / "strategy.py"
     try:
-        text = code.read_text("utf-8-sig")
-        tree = ast.parse(text)
+        text = code.read_bytes().decode("utf-8")
+        tree = ast.parse(text.removeprefix("\ufeff"))
         bases = set()
         for node in tree.body:
             if isinstance(node, ast.ImportFrom) and node.module == "akquant":
@@ -68,20 +69,7 @@ def validate_strategy(path):
         args = methods[callback].args
         if len(args.args + args.posonlyargs) != (3 if cross else 2):
             raise ValueError(f"Invalid signature for {callback}")
-        regions = []
-        opening = None
-        for number, line in enumerate(text.splitlines(), 1):
-            if line.strip() == "### EDIT START":
-                if opening is not None:
-                    raise ValueError("Nested EDIT START")
-                opening = number
-            if line.strip() == "### EDIT END":
-                if opening is None or number <= opening + 1:
-                    raise ValueError("Unmatched or empty EDIT region")
-                regions.append([opening + 1, number - 1])
-                opening = None
-        if opening or not regions:
-            raise ValueError("Require paired ### EDIT START and ### EDIT END")
+        _, regions = validate_edit(text, text)
         meta = {}
         if path.is_dir() and (path / "version.json").exists():
             meta = json.loads((path / "version.json").read_text("utf-8"))

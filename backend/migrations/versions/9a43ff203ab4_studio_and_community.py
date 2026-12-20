@@ -1,8 +1,7 @@
 """studio and community"""
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "9a43ff203ab4"
 down_revision = "21ac19ab4567"

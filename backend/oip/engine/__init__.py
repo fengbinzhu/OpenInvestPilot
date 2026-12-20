@@ -1,7 +1,8 @@
 # Run the installed source unchanged and export the engine's own tables.
+import math
+
 import akquant as aq
 
-import math
 from oip.config import tolerance
 from oip.metrics import summarize
 

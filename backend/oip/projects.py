@@ -40,7 +40,13 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
             .limit(1)
         )
     else:
-        project = Project(id=project_id, owner=owner, name=name, official=owner is None)
+        project = Project(
+            id=project_id,
+            owner=owner,
+            name=name,
+            official=owner is None,
+            hidden=not owner and project_id in {"trend", "rotation"},
+        )
         session.add(project)
         await session.flush()
     digest = origin.digest if origin else await asyncio.to_thread(fingerprint, source)
@@ -56,6 +62,10 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
         fields = {
             key: getattr(origin, key)
             for key in (
+                "placeholder",
+                "restricted",
+                "standard_start",
+                "standard_end",
                 "tags",
                 "summary",
                 "how_it_works",
@@ -68,12 +78,13 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
             )
         }
     else:
-        _, meta, _ = validate_strategy(source)
+        _, meta, _ = await asyncio.to_thread(validate_strategy, source)
         profile = source / "profile.json"
         fields = json.loads(profile.read_text("utf-8")) if profile.exists() else {}
         fields.pop("name", None)
-        if fields.get("oos_start"):
-            fields["oos_start"] = date.fromisoformat(fields["oos_start"])
+        for key in ("oos_start", "standard_start", "standard_end"):
+            if fields.get(key):
+                fields[key] = date.fromisoformat(fields[key])
         fields.update(kind=meta["kind"], edit_regions=meta["edit_regions"])
     await asyncio.to_thread(install, source, ref, source_id, digest)
     version = Version(
@@ -190,3 +201,55 @@ async def seed(source=None):
                         if fields.get("oos_start"):
                             version.oos_start = date.fromisoformat(fields["oos_start"])
         return len(sources)
+
+
+def revision(parent, code, note):
+    from oip.editing import validate_edit
+
+    src = strategy_dir() / parent.code_ref
+    original = (src / "strategy.py").read_bytes().decode("utf8")
+    _, regions = validate_edit(original, code)
+    ident = uid()
+    ref = f"{parent.strategy_id}/{ident}"
+    dst = strategy_dir() / ref
+    dst.mkdir()
+    for name in ("params.json", "version.json"):
+        if (src / name).exists():
+            shutil.copyfile(src / name, dst / name)
+    (dst / "strategy.py").write_bytes(code.encode("utf8"))
+    try:
+        _, meta, _ = validate_strategy(dst)
+    except ValueError as exc:
+        raise ValueError(f"Line {regions[0][0]}: {exc}") from exc
+    digest = fingerprint(dst)
+    install(dst, ref, parent.id, digest)
+    fields = {
+        key: getattr(parent, key)
+        for key in (
+            "strategy_id",
+            "pool",
+            "limits",
+            "params",
+            "kind",
+            "tags",
+            "summary",
+            "how_it_works",
+            "highlights",
+            "rebalance_frequency",
+            "rebalance_threshold",
+            "placeholder",
+            "standard_start",
+            "standard_end",
+        )
+    }
+    return Version(
+        **fields,
+        id=ident,
+        revision=parent.revision + 1,
+        source_id=parent.id,
+        note=note,
+        code_ref=ref,
+        digest=digest,
+        edit_regions=meta["edit_regions"],
+        oos_start=date.today(),
+    )
