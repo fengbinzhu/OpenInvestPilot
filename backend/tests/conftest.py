@@ -21,6 +21,7 @@ def external_market():
 
 temp = TemporaryDirectory()
 root = Path(temp.name)
+(root / "synthetic").mkdir()
 os.environ.update(
     DATABASE_URL=os.getenv(
         "OIP_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{root.as_posix()}/test.db"
@@ -37,6 +38,11 @@ os.environ.update(
     OIP_PROFILE_DIR="",
     OIP_ASOF="",
     OIP_DAILY_WORKERS="2",
+    OIP_AUTH_LIMIT="300",
+    OIP_ENV="test",
+    OIP_LOG_DIR=str(root / "logs"),
+    OIP_GENERATOR_CMD="",
+    OIP_DISPATCH="local",
 )
 
 
@@ -61,6 +67,16 @@ def setup():
     )
     subprocess.run([sys.executable, "scripts/seed_official.py"], cwd=ROOT, check=True)
     yield
+    import logging
+
+    # Windows cannot remove an open rotating log during fixture teardown.
+    logger = logging.getLogger()
+    for handler in logger.handlers[:]:
+        if isinstance(handler, logging.FileHandler) and Path(
+            handler.baseFilename
+        ).is_relative_to(root):
+            logger.removeHandler(handler)
+            handler.close()
     temp.cleanup()
 
 

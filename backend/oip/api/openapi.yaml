@@ -1,8 +1,21 @@
 openapi: 3.0.3
-info: {title: OpenInvestPilot, version: 0.1.0}
+info: {title: OpenInvestPilot, version: 1.0.0-rc1}
 servers: [{url: /api}]
 security: [{session: []}]
 paths:
+  /health:
+    get:
+      security: []
+      operationId: oip.api.system.health
+      responses:
+        '200': {description: Database and market readiness including asof and pending}
+        '503': {description: Required data or service unavailable}
+  /version:
+    get:
+      security: []
+      operationId: oip.api.system.version
+      responses:
+        '200': {description: Release version and build SHA}
   /versions/{id}/code:
     get:
       operationId: oip.api.studio.code
