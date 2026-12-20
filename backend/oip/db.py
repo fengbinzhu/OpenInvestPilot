@@ -1,0 +1,80 @@
+import os
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import JSON, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from oip import config  # noqa: F401 - load project environment
+
+
+def uid():
+    return uuid4().hex
+
+
+def now():
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {str: String(64), dict: JSON, list: JSON, datetime: DateTime}
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    username: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    session_hash: Mapped[str | None] = mapped_column(unique=True)
+    expires: Mapped[datetime | None]
+
+
+class Project(Base):
+    __tablename__ = "strategies"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(128))
+    official: Mapped[bool] = mapped_column(default=False)
+
+
+class Version(Base):
+    __tablename__ = "strategy_versions"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"))
+    source_id: Mapped[str | None] = mapped_column(ForeignKey("strategy_versions.id"))
+    code_ref: Mapped[str] = mapped_column(String(200))
+    digest: Mapped[str]
+    pool: Mapped[list]
+    params: Mapped[dict]
+    limits: Mapped[dict]
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    # NULL for queued/finished rows. Both databases enforce one active slot per user.
+    __table_args__ = (UniqueConstraint("owner", "slot", name="one_running_job"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    kind: Mapped[str] = mapped_column(default="backtest")
+    status: Mapped[str] = mapped_column(default="queued", index=True)
+    slot: Mapped[int | None]
+    inputs: Mapped[dict]
+    snapshot: Mapped[dict | None]
+    error: Mapped[str | None] = mapped_column(String(512))
+    created: Mapped[datetime] = mapped_column(default=now)
+    started: Mapped[datetime | None]
+    finished: Mapped[datetime | None]
+    deadline: Mapped[datetime | None]
+
+
+class Result(Base):
+    __tablename__ = "backtest_results"
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    metrics: Mapped[dict]
+    files: Mapped[dict]
+
+
+engine = create_async_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+Session = async_sessionmaker(engine, expire_on_commit=False)
