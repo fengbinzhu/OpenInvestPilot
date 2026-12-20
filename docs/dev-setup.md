@@ -65,3 +65,21 @@ docker compose --env-file .env -f deploy/docker-compose.yml up --build
 ```
 
 打开 [nginx 入口](http://127.0.0.1:8080/)。API 与 worker 等待迁移和 seed 成功后启动。容器内固定挂载 /market 和 /strategies，外部路径由环境指定。正式开放前需配置 HTTPS、OIP_COOKIE_SECURE=1、数据库 TLS、限流与备份，并隔离策略执行环境。当前只加载管理员审核的策略。不要把 .env、数据库、运行目录或组内文件纳入 Git。
+
+## 升级与样本外验收
+
+已有第一批数据库时先停止 API 和 worker，备份数据库和运行目录，执行下列命令后按上文重启。新迁移只追加列并为已知官方版本和副本补齐元数据。旧结果不会改写，请重新提交以计算新增指标。
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+.\.venv\Scripts\python.exe scripts/seed_official.py
+```
+
+仅在 OIP_DATA_DIR 指向独立合成样例目录时，用以下命令扩展合成日历。日期延伸到 2027 年用于测试，不代表真实市场或未来表现。
+
+```powershell
+.\.venv\Scripts\python.exe -m oip.data.synthetic --extended
+.\.venv\Scripts\python.exe -m oip.cli backtest --strategy ./runtime/rotation --start 2026-09-01 --end 2027-03-31
+```
+
+在 Studio 将两条示例的日期均设为 2026-09-01 至 2027-03-31，保留默认参数并运行。在详情页切换 1M、3M、6M、YTD、1Y、3Y 和全部，查看 2026-12-20 分界及两组指标。回到 Explore 点击夏普列切换排序。将私有副本结束日设为 2026-12-31，验证短样本单列。原 2025 年 3 月短样例全部早于定稿日，样本外显示为空是预期行为。

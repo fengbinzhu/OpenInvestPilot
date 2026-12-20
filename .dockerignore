@@ -12,6 +12,7 @@
 !backend/examples/*/strategy.py
 !backend/examples/*/params.json
 !backend/examples/*/version.json
+!backend/examples/*/profile.json
 !scripts/
 !scripts/seed_official.py
 **/__pycache__/
