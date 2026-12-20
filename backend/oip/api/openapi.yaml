@@ -1,0 +1,172 @@
+openapi: 3.0.3
+info: {title: OpenInvestPilot, version: 0.1.0}
+servers: [{url: /api}]
+security: [{session: []}]
+paths:
+  /auth/register:
+    post:
+      security: []
+      operationId: oip.api.handlers.register
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+      responses:
+        '201': {$ref: '#/components/responses/Account'}
+        '409': {description: Username taken}
+  /auth/login:
+    post:
+      security: []
+      operationId: oip.api.handlers.login
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+      responses:
+        '200': {$ref: '#/components/responses/Account'}
+        '401': {description: Invalid credentials}
+  /auth/logout:
+    post:
+      operationId: oip.api.handlers.logout
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '204': {description: Session revoked}
+  /me:
+    get:
+      operationId: oip.api.handlers.me
+      responses:
+        '200': {$ref: '#/components/responses/Account'}
+        '401': {description: Missing or expired session}
+  /strategies:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.handlers.strategies
+      responses:
+        '200':
+          description: Official and own strategies
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Strategy'}}
+  /strategies/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.handlers.detail
+      responses:
+        '200': {$ref: '#/components/responses/Detail'}
+        '404': {description: Unknown or inaccessible}
+  /strategies/{id}/copy:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: oip.api.handlers.copy_strategy
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '201': {$ref: '#/components/responses/Detail'}
+        '404': {description: Unknown or inaccessible}
+  /backtests:
+    post:
+      operationId: oip.api.handlers.submit
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version_id, start, end, params]
+              properties:
+                version_id: {type: string, maxLength: 36}
+                start: {type: string, format: date}
+                end: {type: string, format: date}
+                params: {type: object, additionalProperties: {type: integer}}
+      responses:
+        '202': {$ref: '#/components/responses/Job'}
+        '400': {description: Invalid parameters or dates}
+        '404': {description: Unknown or inaccessible version}
+  /backtests/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: oip.api.handlers.status
+      responses:
+        '200': {$ref: '#/components/responses/Job'}
+        '404': {description: Unknown or inaccessible job}
+  /backtests/{id}/result:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: oip.api.handlers.result
+      parameters:
+        - {name: day, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Full series or positions and executions for one day
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metrics: {type: object}
+                  curve: {type: array, items: {type: object}}
+                  positions: {type: array, items: {type: object}}
+                  trades: {type: array, items: {type: object}}
+        '409': {description: Job has no result yet}
+        '404': {description: Job or day not found}
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: oip
+      x-apikeyInfoFunc: oip.api.handlers.authenticate
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string, maxLength: 36}}
+    CSRF:
+      name: X-OIP
+      in: header
+      required: true
+      schema: {type: string, enum: [browser]}
+      description: Same-origin custom header required on every mutation. CORS disabled.
+  requestBodies:
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [username, password]
+            additionalProperties: false
+            properties:
+              username: {type: string, pattern: '^[a-zA-Z0-9_]{2,32}$'}
+              password: {type: string, minLength: 8, maxLength: 128, writeOnly: true}
+  responses:
+    Account:
+      description: Authenticated account
+      content:
+        application/json:
+          schema: {type: object, properties: {username: {type: string}}}
+    Detail:
+      description: Strategy and version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Strategy'}
+    Job:
+      description: Owned job
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Job'}
+  schemas:
+    Strategy:
+      type: object
+      properties:
+        id: {type: string}
+        version_id: {type: string}
+        source_id: {type: string, nullable: true}
+        name: {type: string}
+        official: {type: boolean}
+        pool: {type: array, items: {type: string}}
+        params: {type: object}
+        limits: {type: object}
+        latest: {type: object, nullable: true}
+    Job:
+      type: object
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [queued, running, succeeded, failed]}
+        error: {type: string, nullable: true}
+        inputs: {type: object}
