@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import logging
 import os
 from datetime import date, timedelta
 from time import perf_counter
@@ -13,6 +14,7 @@ from oip.api.handlers import visible
 from oip.config import benchmark_code, strategy_dir
 from oip.db import Close, DailyLog, DailyState, Paper, Session, Shared, Version, engine
 from oip.market import Market
+from oip.runtime import beat, setup
 from oip.series import Series, prepare
 
 
@@ -125,6 +127,9 @@ class Steps(list):
 
 
 async def run(day, batch, official, papers, problem, check_time, only_accounts):
+    logging.getLogger(__name__).info(
+        "Processing trading day", extra={"job": day.isoformat()}
+    )
     logs = Steps()
     if problem:
         async with Session.begin() as db:
@@ -240,6 +245,7 @@ async def replay(start, end, explicit, only_accounts, watch):
 
 
 async def main():
+    setup("daily")
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("run").add_argument("--date")
@@ -251,12 +257,11 @@ async def main():
     try:
         if args.action == "watch":
             while True:
+                beat("daily")
                 try:
                     await process(watch=True)
-                except Exception:  # noqa: BLE001 - watch must keep polling
-                    import traceback
-
-                    traceback.print_exc()
+                except Exception:
+                    logging.getLogger(__name__).exception("Daily watch retry")
                 await asyncio.sleep(float(os.getenv("OIP_WATCH_SECONDS", "60")))
         elif args.action == "run":
             print("Published days", await process(end=args.date, explicit=True))

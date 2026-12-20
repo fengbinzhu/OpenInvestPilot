@@ -21,6 +21,7 @@ def environment():
         "OIP_CACHE_DIR",
         "OIP_DATA_DIR",
         "OIP_BENCHMARK",
+        "OIP_OFFLINE",
         "OIP_COLUMNS",
         "OIP_SLIPPAGE_BPS",
         "OIP_EQUITY_TOLERANCE",

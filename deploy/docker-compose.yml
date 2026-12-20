@@ -1,113 +1,165 @@
-x-service: &service
-  build:
-    context: ..
-    dockerfile: deploy/Dockerfile
-  environment: &environment
-    DATABASE_URL: mysql+asyncmy://oip:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql/oip
-    OIP_STRATEGY_DIR: /strategies
-    OIP_DATA_DIR: /market
-    OIP_CACHE_DIR: /cache
-    OIP_ASOF: ${OIP_ASOF:-}
-    OIP_STANDARD_START: ${OIP_STANDARD_START:-2020-01-01}
-    OIP_TIME_START: ${OIP_TIME_START:-}
-    OIP_WATCH_SECONDS: ${OIP_WATCH_SECONDS:-60}
-    OIP_DAILY_WORKERS: ${OIP_DAILY_WORKERS:-2}
-    OIP_TIMEOUT: ${OIP_TIMEOUT:-900}
-    OIP_REPLAY: ${OIP_REPLAY:-0}
-    OIP_COST_THRESHOLD: ${OIP_COST_THRESHOLD:-0.05}
-    OIP_SIGNAL_THRESHOLD: ${OIP_SIGNAL_THRESHOLD:-0.01}
-    OIP_EQUITY_TOLERANCE: ${OIP_EQUITY_TOLERANCE:-0.01}
-    OIP_GENERATION_TIMEOUT: ${OIP_GENERATION_TIMEOUT:-21600}
-    OIP_GENERATOR_CMD: ${OIP_GENERATOR_CMD:-}
-    OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
-    OIP_COLUMNS: ${OIP_COLUMNS:-}
-    OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
+x-market: &market
+  OIP_HEARTBEAT: "1"
+  OIP_DATA_DIR: /market
+  OIP_CACHE_DIR: /cache
+  OIP_LOG_DIR: /logs
+  OIP_TIMEOUT: ${OIP_TIMEOUT:-900}
+  OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
+  OIP_EQUITY_TOLERANCE: ${OIP_EQUITY_TOLERANCE:-0.01}
+  OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
+  OIP_COLUMNS: ${OIP_COLUMNS:-}
+x-env: &env
+  <<: *market
+  DATABASE_URL: mysql+asyncmy://oip:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql/oip
+  OIP_ENV: ${OIP_ENV:-development}
+  OIP_STRATEGY_DIR: /strategies
+  OIP_DISPATCH: offline
+  OIP_ASOF: ${OIP_ASOF:-}
+  OIP_STANDARD_START: ${OIP_STANDARD_START:-2020-01-01}
+  OIP_TIME_START: ${OIP_TIME_START:-}
+  OIP_WATCH_SECONDS: ${OIP_WATCH_SECONDS:-60}
+  OIP_DAILY_WORKERS: "1"
+  OIP_REPLAY: ${OIP_REPLAY:-0}
+  OIP_COST_THRESHOLD: ${OIP_COST_THRESHOLD:-0.05}
+  OIP_SIGNAL_THRESHOLD: ${OIP_SIGNAL_THRESHOLD:-0.01}
+  OIP_GENERATION_TIMEOUT: ${OIP_GENERATION_TIMEOUT:-21600}
+  OIP_GENERATOR_CMD: ${OIP_GENERATOR_CMD:-}
+  OIP_SHA: ${OIP_SHA:-unknown}
+x-probe: &probe
+  interval: 5s
+  timeout: 4s
+  retries: 12
+  start_period: 10s
+x-app: &app
+  image: ${OIP_IMAGE:-oip-release:rc1}
+  user: "10001:10001"
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  environment: *env
   volumes:
     - strategies:/strategies
+    - logs:/logs
+    - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
+x-scheduler: &scheduler
+  networks: [private]
+  <<: *app
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    worker: {condition: service_healthy}
+  volumes:
+    - strategies:/strategies
+    - logs:/logs
+    - inbox:/inbox
+    - outbox:/outbox:ro
+    - ${OIP_DATA_DIR}:/market:ro
 
 services:
   mysql:
     image: mysql:8.4
+    user: mysql
+    restart: unless-stopped
+    networks: [private]
     environment:
       MYSQL_DATABASE: oip
       MYSQL_USER: oip
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
     volumes:
       - database:/var/lib/mysql
     healthcheck:
+      <<: *probe
       test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u oip oip -e "SELECT 1"']
-      interval: 5s
-      timeout: 4s
-      retries: 30
   migrate:
-    <<: *service
+    networks: [private]
+    <<: *app
     depends_on:
       mysql: {condition: service_healthy}
-    command: ["sh", "-c", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]
+    command: ["sh", "-ec", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]
   api:
-    <<: *service
-    volumes:
-      - strategies:/strategies
-      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
-    environment:
-      <<: *environment
-      OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
-      OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-  worker:
-    <<: *service
-    volumes:
-      - strategies:/strategies
-      - cache:/cache
-      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-    command: ["python","-m","oip.worker"]
-  # Draft child sandbox. The database poller must stay outside this boundary.
-  # Requires a trusted launcher to stage one task and collect only its outputs.
-  worker-sandbox:
-    profiles: ["isolation-draft"]
+    <<: *app
+    command: ["python","-m","uvicorn","oip.app:app","--host","0.0.0.0","--port","8000","--forwarded-allow-ips=*"]
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    command: ["python","-m","oip.worker","--child"]
-    network_mode: none
-    read_only: true
-    user: "65534:65534"
-    mem_limit: 4g
-    pids_limit: 64
-    cpus: 2
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: [/tmp, /cache, /task/runs]
-    volumes:
-      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
+      args:
+        OIP_SHA: ${OIP_SHA:-unknown}
+    restart: unless-stopped
+    networks: [private,front]
     environment:
-      PYTHONHASHSEED: "0"
-      OIP_CHILD: "1"
-      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-      OIP_DATA_DIR: /market
-      OIP_STRATEGY_DIR: /task
-      OIP_CACHE_DIR: /cache
-  daily:
-    <<: *service
-    volumes:
-      - strategies:/strategies
-      - cache:/cache
-      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
+      <<: *env
+      OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
+      OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
+      OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
     depends_on:
       migrate: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health',timeout=3)"]
+  queue:
+    <<: *scheduler
+    command: ["python","-m","oip.worker"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.runtime","queue"]
+  daily:
+    <<: *scheduler
     command: ["python","-m","oip.daily","watch"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.runtime","daily"]
+  worker:
+    <<: *app
+
+    network_mode: none
+    restart: unless-stopped
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 96
+    environment:
+      <<: *market
+      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+      OIP_STRATEGY_DIR: /outbox
+      OIP_OFFLINE: "1"
+      OIP_CHILD: "1"
+    volumes:
+      - inbox:/inbox:ro
+      - outbox:/outbox
+      - cache:/cache
+      - workerlogs:/logs
+      - ${OIP_DATA_DIR}:/market:ro
+    command: ["python","-m","oip.spool"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.runtime","worker"]
   nginx:
     image: nginx:alpine
-    ports: ["127.0.0.1:8080:80"]
+    user: nginx
+    restart: unless-stopped
+    networks: [front]
+    entrypoint: ["nginx","-g","daemon off;"]
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:${OIP_PORT:-8080}:8080"]
     volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on: [api]
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../index.html:/usr/share/nginx/html/index.html:ro
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: ["CMD","wget","-qO-","http://127.0.0.1:8080/api/health"]
 
+networks:
+  private: {internal: true}
+  front: {}
 volumes:
-  strategies:
   database:
+  strategies:
+  logs:
+  workerlogs:
+  inbox:
+  outbox:
   cache:
