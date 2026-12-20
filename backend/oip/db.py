@@ -33,8 +33,13 @@ class User(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    session_hash: Mapped[str | None] = mapped_column(unique=True)
-    expires: Mapped[datetime | None]
+
+
+class DeviceSession(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    expires: Mapped[datetime]
 
 
 class Project(Base):
@@ -50,6 +55,9 @@ class Version(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
     strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"))
     source_id: Mapped[str | None] = mapped_column(ForeignKey("strategy_versions.id"))
+    revision: Mapped[int] = mapped_column(server_default="1", default=1)
+    edit_regions: Mapped[list | None]
+    kind: Mapped[str | None]
     code_ref: Mapped[str] = mapped_column(String(200))
     digest: Mapped[str]
     pool: Mapped[list]

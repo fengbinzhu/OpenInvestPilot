@@ -1,44 +1,57 @@
+"""Install immutable, trusted sources. HTTP clients may only copy installed versions."""
+
+import asyncio
+import hashlib
 import json
+import os
 import shutil
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sqlalchemy import select
 
 from oip.config import ROOT, strategy_dir
 from oip.db import Project, Session, Version, uid
 from oip.strategy import fingerprint, validate_strategy
 
 
-def install(source, project_id, source_id=None, expected=None):
-    """Copy only immutable strategy inputs. Never copy runs or import code via HTTP."""
-    target = strategy_dir() / project_id
+def install(source, ref, source_id, expected):
+    target = strategy_dir() / ref
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("strategy.py", "params.json", "version.json"):
+    for name in ("strategy.py", "params.json", "version.json", "profile.json"):
         dst = target / name
-        if not dst.exists():
+        if (source / name).is_file() and not dst.exists():
             shutil.copyfile(source / name, dst)
-    if fingerprint(target) != (expected or fingerprint(source)):
-        raise ValueError("Version mismatch. Install as a new version.")
-    if (source / "profile.json").is_file() and not (target / "profile.json").exists():
-        shutil.copyfile(source / "profile.json", target / "profile.json")
-    (target / "origin.json").write_text(
-        json.dumps({"source_id": source_id}), encoding="utf-8"
-    )
-    return target
+    if fingerprint(target) != expected:
+        raise ValueError("Installed strategy does not match version")
+    (target / "origin.json").write_text(json.dumps({"source_id": source_id}), "utf-8")
 
 
 async def create(session, source, name, pool, params, limits, owner=None, origin=None):
-    import asyncio
-
     project_id = uid() if owner else source.name
-    target = await asyncio.to_thread(
-        install,
-        source,
-        project_id,
-        origin.id if origin else None,
-        origin.digest if origin else None,
-    )
-    project = Project(id=project_id, owner=owner, name=name, official=owner is None)
-    session.add(project)
-    await session.flush()
+    project = await session.get(Project, project_id)
+    latest = None
+    if project:
+        latest = await session.scalar(
+            select(Version)
+            .where(Version.strategy_id == project_id)
+            .order_by(Version.revision.desc(), Version.id.desc())
+            .limit(1)
+        )
+    else:
+        project = Project(id=project_id, owner=owner, name=name, official=owner is None)
+        session.add(project)
+        await session.flush()
+    digest = origin.digest if origin else await asyncio.to_thread(fingerprint, source)
+    if latest and latest.digest == digest:
+        await asyncio.to_thread(
+            install, source, latest.code_ref, latest.source_id, digest
+        )
+        return project, latest
+    revision = latest.revision + 1 if latest else 1
+    ref = f"{project_id}/v{revision}"
+    source_id = origin.id if origin else None
     if origin:
         fields = {
             key: getattr(origin, key)
@@ -50,17 +63,25 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
                 "oos_start",
                 "rebalance_frequency",
                 "rebalance_threshold",
+                "kind",
+                "edit_regions",
             )
         }
     else:
-        fields = json.loads((source / "profile.json").read_text("utf-8"))
-        fields["oos_start"] = date.fromisoformat(fields["oos_start"])
+        _, meta, _ = validate_strategy(source)
+        profile = source / "profile.json"
+        fields = json.loads(profile.read_text("utf-8")) if profile.exists() else {}
+        if fields.get("oos_start"):
+            fields["oos_start"] = date.fromisoformat(fields["oos_start"])
+        fields.update(kind=meta["kind"], edit_regions=meta["edit_regions"])
+    await asyncio.to_thread(install, source, ref, source_id, digest)
     version = Version(
         **fields,
         strategy_id=project.id,
-        source_id=origin.id if origin else None,
-        code_ref=project_id,
-        digest=await asyncio.to_thread(fingerprint, target),
+        revision=revision,
+        source_id=source_id,
+        code_ref=ref,
+        digest=digest,
         pool=pool,
         params=params,
         limits=limits,
@@ -70,14 +91,68 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
     return project, version
 
 
-async def seed():
-    async with Session.begin() as session:
-        for name in ("trend", "rotation"):
-            source = ROOT / "backend" / "examples" / name
-            _, meta, params = validate_strategy(source)
-            if await session.get(Project, name):
-                install(source, name)
-                continue
-            await create(
-                session, source, meta["name"], meta["pool"], params, meta["limits"]
-            )
+def stage(directory, temp):
+    configured = os.getenv("OIP_OFFICIAL_DIR")
+    directory = Path(directory).resolve()
+    if (
+        not configured
+        or directory != Path(configured).resolve()
+        or not directory.is_dir()
+    ):
+        raise ValueError("Use the trusted directory configured in OIP_OFFICIAL_DIR")
+    if any(
+        p.is_relative_to(ROOT) for p in (directory, strategy_dir())
+    ) or strategy_dir().is_relative_to(directory.parent):
+        raise ValueError(
+            "Keep private sources and installed copies outside the repository and separate"
+        )
+    files = sorted(directory.parent.glob("strategy_*.py"))
+    for kind in ("time", "cross"):
+        files.extend(sorted((directory / kind).glob("*.py")))
+    files.extend(sorted(directory.glob("*.py")))
+    files.extend(sorted(directory.glob("*/strategy.py")))
+    for file in dict.fromkeys(files):
+        if file.name.startswith("_") or not file.resolve().is_relative_to(
+            directory.parent
+        ):
+            continue
+        identity = file.relative_to(directory.parent).as_posix()
+        target = temp / ("native-" + hashlib.sha256(identity.encode()).hexdigest()[:24])
+        target.mkdir()
+        shutil.copyfile(file, target / "strategy.py")
+        if file.name == "strategy.py":
+            for name in ("version.json", "params.json", "profile.json"):
+                if (file.parent / name).is_file():
+                    shutil.copyfile(file.parent / name, target / name)
+        _, meta, params = validate_strategy(target)
+        if not (target / "version.json").exists():
+            meta.update(name=file.stem[:128], params=params)
+            (target / "version.json").write_text(json.dumps(meta), "utf-8")
+        if not (target / "params.json").exists():
+            (target / "params.json").write_text(json.dumps(params), "utf-8")
+        yield target
+
+
+async def seed(source=None):
+    with TemporaryDirectory() as temp:
+        sources = (
+            list(stage(source, Path(temp)))
+            if source
+            else [
+                ROOT / "backend" / "examples" / name for name in ("trend", "rotation")
+            ]
+        )
+        if not sources:
+            raise ValueError("No native strategy sources found")
+        async with Session.begin() as session:
+            for path in sources:
+                _, meta, params = validate_strategy(path)
+                await create(
+                    session,
+                    path,
+                    meta.get("name", path.name),
+                    meta["pool"],
+                    params,
+                    meta["limits"],
+                )
+        return len(sources)
