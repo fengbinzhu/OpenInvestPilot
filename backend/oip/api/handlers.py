@@ -11,7 +11,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from starlette.responses import JSONResponse, Response
 
-from oip.config import secret, strategy_dir
+from oip.config import secret, slippage, strategy_dir
 from oip.db import Job, Project, Result, Session, User, Version, now
 from oip.projects import create
 from oip.strategy import check_params
@@ -216,6 +216,10 @@ async def submit(body, user, **kwargs):
         except ValueError as exc:
             return {"detail": str(exc)}, 400
         inputs = {k: body[k] for k in ("start", "end", "params")}
+        inputs["slippage_bps"] = slippage()
+        inputs["oos_start"] = (
+            version.oos_start.isoformat() if version.oos_start else None
+        )
         inputs["benchmark"] = os.getenv("OIP_BENCHMARK", "000852")
         job = Job(owner=user, version_id=version.id, inputs=inputs)
         session.add(job)

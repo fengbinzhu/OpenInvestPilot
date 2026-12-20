@@ -5,10 +5,21 @@ from pathlib import Path
 from uuid import uuid4
 
 from oip import data
+from oip.config import slippage
 from oip.strategy import check_params, fingerprint, validate_strategy
 
 
-def backtest(path, start, end, params=None, job_id=None, digest=None, benchmark=None):
+def backtest(
+    path,
+    start,
+    end,
+    params=None,
+    job_id=None,
+    digest=None,
+    benchmark=None,
+    slippage_bps=None,
+    oos_start=None,
+):
     path = Path(path)
     if digest and fingerprint(path) != digest:
         raise ValueError("Strategy version changed")
@@ -26,7 +37,11 @@ def backtest(path, start, end, params=None, job_id=None, digest=None, benchmark=
     )
     from oip.engine import run
 
-    output = run(cls(params), meta["pool"], bars, bases, dates, cross)
+    profile = path / "profile.json"
+    if not job_id and profile.is_file():
+        oos_start = json.loads(profile.read_text("utf-8")).get("oos_start")
+    bps = slippage(slippage_bps)
+    output = run(cls(params), meta["pool"], bars, bases, dates, cross, bps, oos_start)
     folder = path / "runs" / (job_id or uuid4().hex)
     folder.mkdir(parents=True)
     output["snapshot"] = snapshot
@@ -35,6 +50,8 @@ def backtest(path, start, end, params=None, job_id=None, digest=None, benchmark=
         "end": end,
         "params": params,
         "digest": fingerprint(path),
+        "slippage_bps": bps,
+        "oos_start": oos_start,
     }
     for name, value in output.items():
         (folder / f"{name}.json").write_text(
@@ -51,8 +68,11 @@ def main():
     bt.add_argument("--start", required=True)
     bt.add_argument("--end", required=True)
     bt.add_argument("--params", type=json.loads)
+    bt.add_argument("--slippage-bps", type=float)
     args = parser.parse_args()
-    folder, result = backtest(args.strategy, args.start, args.end, args.params)
+    folder, result = backtest(
+        args.strategy, args.start, args.end, args.params, slippage_bps=args.slippage_bps
+    )
     print(
         json.dumps(
             dict(

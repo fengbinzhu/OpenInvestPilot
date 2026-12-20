@@ -1,8 +1,9 @@
 """Add descriptions and finalization dates without changing strategy fingerprints."""
 
-from alembic import op
-import sqlalchemy as sa
 from datetime import date
+
+import sqlalchemy as sa
+from alembic import op
 
 revision = "6cc32fbe2bf1"
 down_revision = "23365b6f56d9"

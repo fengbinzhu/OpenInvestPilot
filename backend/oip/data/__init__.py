@@ -40,6 +40,8 @@ def load(pool, start, end, cross, benchmark):
     suffix = ".synthetic.csv" if synthetic else ".csv"
     digest = hashlib.sha256(json.dumps(columns, sort_keys=True).encode())
 
+    market_digest = digest.copy()
+
     def rows(name, fields):
         path = root / (name + suffix)
         if not path.is_file():
@@ -47,6 +49,9 @@ def load(pool, start, end, cross, benchmark):
         data = path.read_bytes()
         digest.update(path.name.encode())
         digest.update(data)
+        if name != "hs300":
+            market_digest.update(path.name.encode())
+            market_digest.update(data)
         reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig")))
         for i, row in enumerate(reader, 2):
             item = {}
@@ -102,6 +107,7 @@ def load(pool, start, end, cross, benchmark):
             raise ValueError(f"Missing bars {day}: {sorted(missing)}")
     snapshot = {
         "sha256": digest.hexdigest(),
+        "market_sha256": market_digest.hexdigest(),
         "benchmark": benchmark,
         "synthetic": synthetic,
         "start": days[0],

@@ -1,6 +1,6 @@
 import json
-from datetime import date
 import shutil
+from datetime import date
 
 from oip.config import ROOT, strategy_dir
 from oip.db import Project, Session, Version, uid

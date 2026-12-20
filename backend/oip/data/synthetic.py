@@ -1,5 +1,6 @@
 """Generate a small synthetic fixture, never overwrite a real data directory."""
 
+import argparse
 import csv
 import math
 import os
@@ -9,7 +10,7 @@ from pathlib import Path
 from oip import config  # noqa: F401
 
 
-def generate(root):
+def generate(root, extended=False):
     root.mkdir(parents=True, exist_ok=True)
     marker = root / "SYNTHETIC"
     if any(root.iterdir()) and not marker.exists():
@@ -22,12 +23,12 @@ def generate(root):
 
     index = [["date", "close"]]
     changes = [["date"]]
-    for i in range(28):
+    for i in range(760 if extended else 28):
         day = date(2025, 3, 3) + timedelta(days=i)
         if day.weekday() >= 5:
             continue
         index.append([day, 1000 + i + 5 * math.sin(i)])
-        if i in (2, 9, 16, 23):
+        if i % 7 == 2:
             changes.append([day])
         bars = [["date", "symbol", "open", "high", "low", "close", "volume"]]
         for j, code in enumerate(("000001", "600000", "300001")):
@@ -49,4 +50,10 @@ def generate(root):
 
 
 if __name__ == "__main__":
-    generate(Path(os.environ["OIP_DATA_DIR"]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--extended",
+        action="store_true",
+        help="Include synthetic days through March 2027",
+    )
+    generate(Path(os.environ["OIP_DATA_DIR"]), parser.parse_args().extended)

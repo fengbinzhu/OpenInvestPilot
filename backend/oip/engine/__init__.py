@@ -1,10 +1,9 @@
 """Only this adapter imports AKQuant. All fills and account equity come from the engine."""
 
-import math
-import statistics
-
 import akquant as aq
 import pandas as pd
+
+from oip.metrics import summarize
 
 CASH = 100000
 LOT = 100
@@ -16,7 +15,7 @@ FEES = {
 }
 
 
-def run(strategy, pool, bars, benchmark, changes, cross):
+def run(strategy, pool, bars, benchmark, changes, cross, slippage_bps, oos_start):
     history = {code: [] for code in pool}
     pending = {}
 
@@ -64,19 +63,17 @@ def run(strategy, pool, bars, benchmark, changes, cross):
         t_plus_one=True,
         show_progress=False,
         fill_policy=aq.NextOpen(),
+        slippage={"type": "percent", "value": slippage_bps / 10000},
         **FEES,
     )
     nav = {
         t.date().isoformat(): float(v) / CASH for t, v in result.equity_curve.items()
     }
-    curve, returns = [], []
-    high = previous = 1.0
+    curve = []
+    high = 1.0
     for day, base in benchmark.items():
         value = nav[day]
         high = max(high, value)
-        if curve:
-            returns.append(value / previous - 1)
-        previous = value
         curve.append(
             {
                 "date": day,
@@ -97,6 +94,10 @@ def run(strategy, pool, bars, benchmark, changes, cross):
                 "lots": t.quantity / LOT,
                 "price": t.price,
                 "fee": t.commission,
+                "raw_price": t.raw_price,
+                "slippage": (t.price - t.raw_price)
+                * t.quantity
+                * (1 if t.side == "buy" else -1),
             }
         )
     positions = {day: [] for day in benchmark}
@@ -113,17 +114,7 @@ def run(strategy, pool, bars, benchmark, changes, cross):
             )
     for items in positions.values():
         items.sort(key=lambda item: item["symbol"])
-    std = statistics.stdev(returns) if len(returns) > 1 else 0
-    metrics = {
-        "nav": previous,
-        "cumulative": previous - 1,
-        "excess": curve[-1]["excess"],
-        "max_drawdown": min(pt["drawdown"] for pt in curve),
-        "sharpe": statistics.mean(returns) * math.sqrt(252) / std if std else None,
-        "trades": len(trades),
-        "initial_cash": CASH,
-        "fees": FEES,
-    }
+    metrics = summarize(curve, trades, CASH, FEES, slippage_bps, oos_start)
     return {
         "metrics": metrics,
         "curve": curve,

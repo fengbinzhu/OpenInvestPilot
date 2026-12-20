@@ -7,6 +7,7 @@ x-service: &service
     OIP_STRATEGY_DIR: /strategies
     OIP_DATA_DIR: /market
     OIP_TIMEOUT: ${OIP_TIMEOUT:-120}
+    OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
     OIP_COLUMNS: ${OIP_COLUMNS:-}
     OIP_BENCHMARK: ${OIP_BENCHMARK:-000852}
   volumes:

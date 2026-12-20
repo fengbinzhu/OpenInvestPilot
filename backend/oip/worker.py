@@ -57,6 +57,11 @@ async def claim(timeout):
 async def execute(job, version, timeout):
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
+    # Jobs queued before the cost migration used zero slippage.
+    args.setdefault("slippage_bps", 0)
+    args.setdefault(
+        "oos_start", version.oos_start.isoformat() if version.oos_start else None
+    )
     child = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
