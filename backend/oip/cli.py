@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from oip import data
-from oip.config import ROOT, defaults, strategy_dir
+from oip.config import ROOT, defaults, strategy_dir, tolerance
 from oip.strategy import check_params, fingerprint, validate_strategy
 
 
@@ -58,6 +58,8 @@ def backtest(
     folder = parent / "runs" / (job_id or uuid4().hex)
     folder.mkdir(parents=True)
     snapshot.update(
+        accounting_version="fills-v1",
+        equity_tolerance=tolerance(),
         pythonhashseed=os.getenv("PYTHONHASHSEED"),
         engine=options,
         edit_regions=meta["edit_regions"],

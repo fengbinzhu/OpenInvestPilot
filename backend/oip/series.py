@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from filelock import FileLock
 
-from oip.config import defaults, strategy_dir
+from oip.config import defaults, strategy_dir, tolerance
 from oip.metrics import summarize
 
 
@@ -20,7 +20,9 @@ def key(*values):
 def prepare(version, start, cash, end, stamp):
     options, benchmark = defaults(start, end)
     options["initial_cash"] = float(cash)
-    digest = key("daily-v2", version.id, version.digest, options, benchmark, stamp)
+    digest = key(
+        "fills-v1", tolerance(), version.id, version.digest, options, benchmark, stamp
+    )
     root = strategy_dir() / version.code_ref
     runs = root / "runs"
     runs.mkdir(exist_ok=True)
