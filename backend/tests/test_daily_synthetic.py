@@ -44,6 +44,15 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
             await b.post(url + clone["id"] + "/follow", json={"following": True})
         ).status_code == 404
         assert (await create(b, clone["version_id"], day(3))).status_code == 404
+        assert (await create(a, trend["version_id"], day(3))).status_code == 403
+        monkeypatch.setenv("OIP_REPLAY", "1")
+        assert (await create(b, trend["version_id"], day(3))).status_code == 403
+        async with Session.begin() as db:
+            await db.execute(
+                update(User)
+                .where(User.username == creds["username"])
+                .values(is_admin=True)
+            )
         assert (await create(a, trend["version_id"], day(1))).status_code == 400
         ids = []
         for v in (trend, rotation, rotation):

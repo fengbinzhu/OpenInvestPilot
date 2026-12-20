@@ -95,7 +95,7 @@ async def test_isolation_and_worker():
     async with client() as a, client() as b:
         url = "/api/strategies"
         listing = (await a.get(url)).json()
-        assert len(listing) == 2
+        assert not any(v["id"] in {"trend", "rotation"} for v in listing)
         await register(a)
         await register(b)
         for owner, other in [(b, a), (a, b)]:
