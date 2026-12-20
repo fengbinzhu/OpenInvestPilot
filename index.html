@@ -573,9 +573,10 @@ async function saveProfile(event,id){
   }catch(e){toast(e.message)}
 }
 function periodTable(m){
-  if(!m.full)return '<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
+  const legacy=m.accounting_version==='akquant-legacy'?'<p class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</p>':'';
+  if(!m.full)return legacy+'<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
   const fields=performanceFields();
-  return `<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
+  return legacy+`<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
     <th>${tr('Out of sample','样本外')} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
     <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${label}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
     <p class="muted">${tr('Returns after the boundary only. A dash means insufficient data or an undefined statistic.','样本外只计算分界日之后的收益。数据不足或指标无定义时显示短横线。')}</p></div>`;
@@ -655,7 +656,7 @@ function paintResult(id,result,range='All'){
   const tiles=[[tr('Final NAV','期末净值'),m.nav.toFixed(10)],[tr('Initial cash','初始资金'),m.initial_cash],
     [tr('Final value','期末价值'),money(m.final_value)],[tr('Total fees','累计费用'),money(m.total_fees)],
     [tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',money(m.total_slippage)],[tr('Trades','成交笔数'),m.trades]];
-  if(m.accounting_version)tiles.unshift([tr('Annual turnover','年化换手率'),percent(m.annual_turnover)],[tr('Trades / year','年均成交笔数'),money(m.annual_trades)],[tr('Total cost','成本合计'),money(m.total_cost)],[tr('Cost / capital','成本占初始资金'),percent(m.cost_initial)],[tr('Cost / avg. equity','成本占平均权益'),percent(m.cost_average)]);
+  if(m.accounting_version==='fills-v1')tiles.unshift([tr('Annual turnover','年化换手率'),percent(m.annual_turnover)],[tr('Trades / year','年均成交笔数'),money(m.annual_trades)],[tr('Total cost','成本合计'),money(m.total_cost)],[tr('Cost / capital','成本占初始资金'),percent(m.cost_initial)],[tr('Cost / avg. equity','成本占平均权益'),percent(m.cost_average)]);
   $('runOutput').innerHTML=`<h3>${s.start} — ${s.end} ${costTag(m)}</h3>${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}${symbolList(s.names)}<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
     <div class="report"><div class="panel">
     <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${instrument(s.benchmark)}</strong>

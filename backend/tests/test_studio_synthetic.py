@@ -56,6 +56,14 @@ def test_invalid_edit(value):
         validate_edit(BASE, BASE.replace("pass", value))
 
 
+def test_legacy_result_is_labelled_without_rewriting():
+    from oip.api.handlers import personal_metrics
+
+    original = {"full": {}}
+    assert personal_metrics(original)["accounting_version"] == "akquant-legacy"
+    assert "accounting_version" not in original
+
+
 def test_byte_lock():
     with pytest.raises(ValueError, match="Line 1"):
         validate_edit(BASE, BASE.replace("\r\n", "\n"))

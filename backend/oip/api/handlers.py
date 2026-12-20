@@ -153,6 +153,11 @@ def visible(user):
     )
 
 
+def personal_metrics(metrics):
+    # Label pre-migration results on read without rewriting historical artifacts.
+    return {"accounting_version": "akquant-legacy", **metrics}
+
+
 def summary(job):
     return {
         "id": job.id,
@@ -195,7 +200,9 @@ async def describe(session, user, project, version):
         if job:
             latest = summary(job)
             if job.status == "succeeded":
-                latest["metrics"] = (await session.get(Result, job.id)).metrics
+                latest["metrics"] = personal_metrics(
+                    (await session.get(Result, job.id)).metrics
+                )
     return {
         "id": project.id,
         "name": project.name,
@@ -284,7 +291,7 @@ async def detail(id, user=None):
                         "how_it_works": version.how_it_works,
                         "pool": version.pool,
                         "kind": version.kind,
-                        "metrics": metrics,
+                        "metrics": personal_metrics(metrics) if metrics else None,
                         "readable": readable(pair[0], version),
                     }
                 )
@@ -394,7 +401,9 @@ def read_result(result, day, snapshot):
             "trades": [t for t in read("trades") if t["date"] == day],
         }
     return {
-        "metrics": read("metrics") if "metrics" in result.files else result.metrics,
+        "metrics": personal_metrics(
+            read("metrics") if "metrics" in result.files else result.metrics
+        ),
         "curve": read("curve"),
         "snapshot": snapshot,
     }

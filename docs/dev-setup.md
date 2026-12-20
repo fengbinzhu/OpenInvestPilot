@@ -135,4 +135,4 @@ docker compose --env-file .env -f deploy/docker-compose.yml up --build
 .\.venv\Scripts\python.exe -m oip.cli backtest --strategy ./backend/examples/rotation --start 2026-09-01 --end 2027-03-31
 ```
 
-在 Studio 将两条示例的日期均设为 2026-09-01 至 2027-03-31，保留默认参数并运行。在详情页切换 1M、3M、6M、YTD、1Y、3Y 和全部，查看 2026-12-20 分界及两组指标。回到 Explore 点击夏普列切换排序。将私有副本结束日设为 2026-12-31，验证短样本单列。原 2025 年 3 月短样例全部早于定稿日，样本外显示为空是预期行为。
+先在管理员资料中取消示例隐藏，将两条示例的标准区间均设为 2026-09-01 至 2027-03-31，运行 `python -m oip.daily run`。在详情页切换 1M、3M、6M、YTD、1Y、3Y 和全部，查看 2026-12-20 分界及两组指标。回到 Explore 点击夏普列切换排序。在工作室将私有副本结束日设为 2026-12-31，验证短样本单列。原 2025 年 3 月短样例全部早于定稿日，样本外显示为空是预期行为。
