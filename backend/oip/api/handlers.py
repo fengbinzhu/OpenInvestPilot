@@ -4,15 +4,17 @@ import json
 import os
 import secrets
 from datetime import date, timedelta
+from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
-from oip.config import secret, slippage, strategy_dir
-from oip.db import Job, Project, Result, Session, User, Version, now
+from oip.config import benchmark_code, defaults, secret, slippage, strategy_dir
+from oip.db import DeviceSession, Job, Project, Result, Session, User, Version, now
 from oip.projects import create
 from oip.strategy import check_params
 
@@ -27,18 +29,26 @@ def digest(token):
 async def authenticate(apikey, required_scopes=None):
     async with Session() as session:
         uid = await session.scalar(
-            select(User.id).where(
-                User.session_hash == digest(apikey), User.expires > now()
+            select(DeviceSession.user_id).where(
+                DeviceSession.token_hash == digest(apikey),
+                DeviceSession.expires > now(),
             )
         )
         if uid:
-            return {"sub": uid}
+            return {"sub": uid, "session": digest(apikey)}
 
 
-def issue(account, status):
+async def issue(session, account, status):
     token = secrets.token_urlsafe(32)
-    account.session_hash = digest(token)
-    account.expires = now() + timedelta(seconds=lifetime)
+    await session.flush()
+    await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
+    session.add(
+        DeviceSession(
+            user_id=account.id,
+            token_hash=digest(token),
+            expires=now() + timedelta(seconds=lifetime),
+        )
+    )
     response = JSONResponse({"username": account.username}, status_code=status)
     response.set_cookie(
         "oip",
@@ -57,7 +67,7 @@ async def register(body, **kwargs):
     try:
         async with Session.begin() as session:
             session.add(account)
-            return issue(account, 201)
+            return await issue(session, account, 201)
     except IntegrityError:
         return {"detail": "Username already taken"}, 409
 
@@ -72,16 +82,19 @@ async def login(body, **kwargs):
                 await asyncio.to_thread(
                     hasher.verify, account.password_hash, body["password"]
                 )
-                return issue(account, 200)
+                return await issue(session, account, 200)
             except VerifyMismatchError:
                 pass
     return {"detail": "Invalid username or password"}, 401
 
 
-async def logout(user, **kwargs):
+async def logout(user, token_info, **kwargs):
     async with Session.begin() as session:
         await session.execute(
-            update(User).where(User.id == user).values(session_hash=None, expires=None)
+            delete(DeviceSession).where(
+                DeviceSession.user_id == user,
+                DeviceSession.token_hash == token_info["session"],
+            )
         )
     response = Response(status_code=204)
     response.delete_cookie("oip")
@@ -94,9 +107,18 @@ async def me(user):
 
 
 def visible(user):
+    candidate = aliased(Version)
+    latest = (
+        select(candidate.id)
+        .where(candidate.strategy_id == Project.id)
+        .order_by(candidate.revision.desc(), candidate.id.desc())
+        .limit(1)
+        .correlate(Project)
+        .scalar_subquery()
+    )
     return (
         select(Project, Version)
-        .join(Version, Version.strategy_id == Project.id)
+        .join(Version, Version.id == latest)
         .where(
             or_(Project.official.is_(True), Project.owner == user)
             if user
@@ -132,7 +154,14 @@ async def describe(session, user, project, version):
         "id": project.id,
         "name": project.name,
         "official": project.official,
+        "benchmark": benchmark_code(),
+        "synthetic": await asyncio.to_thread(
+            (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file
+        ),
         "version_id": version.id,
+        "revision": version.revision,
+        "edit_regions": version.edit_regions or [],
+        "kind": version.kind,
         "source_id": version.source_id,
         "pool": version.pool,
         "params": version.params,
@@ -220,8 +249,20 @@ async def submit(body, user, **kwargs):
         inputs["oos_start"] = (
             version.oos_start.isoformat() if version.oos_start else None
         )
-        inputs["benchmark"] = os.getenv("OIP_BENCHMARK", "000852")
-        job = Job(owner=user, version_id=version.id, inputs=inputs)
+        inputs["benchmark"] = benchmark_code()
+        options, benchmark = defaults(
+            inputs["start"], inputs["end"], inputs["benchmark"], inputs["slippage_bps"]
+        )
+        job = Job(
+            owner=user,
+            version_id=version.id,
+            inputs=inputs,
+            snapshot={
+                "engine": options,
+                "benchmark": benchmark,
+                "code_digest": version.digest,
+            },
+        )
         session.add(job)
         await session.flush()
         return summary(job), 202

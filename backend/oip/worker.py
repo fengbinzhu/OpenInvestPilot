@@ -57,8 +57,7 @@ async def claim(timeout):
 async def execute(job, version, timeout):
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
-    # Jobs queued before the cost migration used zero slippage.
-    args.setdefault("slippage_bps", 0)
+    args.setdefault("slippage_bps", None)
     args.setdefault(
         "oos_start", version.oos_start.isoformat() if version.oos_start else None
     )
@@ -67,6 +66,7 @@ async def execute(job, version, timeout):
         "-m",
         "oip.worker",
         "--child",
+        env={**os.environ, "PYTHONHASHSEED": "0"},
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
@@ -93,16 +93,18 @@ async def execute(job, version, timeout):
     def read(key):
         return json.loads((strategy_dir() / files[key]).read_text("utf-8"))
 
+    files["metrics_df"] = f"{version.code_ref}/runs/{job.id}/metrics_df.csv"
     return Result(job_id=job.id, metrics=read("metrics"), files=files), read("snapshot")
 
 
 async def once(timeout=None):
-    timeout = timeout or float(os.getenv("OIP_TIMEOUT", "120"))
+    timeout = timeout or float(os.getenv("OIP_TIMEOUT", "900"))
     pair = await claim(timeout)
     if not pair:
         return False
     job, version = pair
-    result = snapshot = error = None
+    result = error = None
+    snapshot = job.snapshot
     try:
         result, snapshot = await execute(job, version, timeout)
     except TimeoutError:

@@ -177,9 +177,14 @@ components:
       properties:
         id: {type: string}
         version_id: {type: string}
+        revision: {type: integer}
+        kind: {type: string, nullable: true, enum: [time, cross, null]}
+        edit_regions: {type: array, items: {type: array, items: {type: integer}}}
         source_id: {type: string, nullable: true}
         name: {type: string}
         official: {type: boolean}
+        benchmark: {type: string}
+        synthetic: {type: boolean}
         pool: {type: array, items: {type: string}}
         params: {type: object}
         limits: {type: object}
@@ -206,11 +211,16 @@ components:
       nullable: true
       properties:
         synthetic: {type: boolean}
+        names: {type: object, additionalProperties: {type: string}}
+        missing_symbols: {type: array, items: {type: string}}
+        empty_symbols: {type: array, items: {type: string}}
+        engine: {type: object}
+        file_count: {type: integer}
         start: {type: string, format: date}
         end: {type: string, format: date}
         benchmark: {type: string}
         sha256: {type: string}
-        market_sha256: {type: string, description: Benchmark and daily files without strategy-specific calendars}
+        market_sha256: {type: string, description: Benchmark calendar and file identity}
     Metrics:
       type: object
       required: [nav, cumulative, excess, max_drawdown, sharpe, trades]
