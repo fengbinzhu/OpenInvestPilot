@@ -101,10 +101,12 @@ paths:
               schema:
                 type: object
                 properties:
-                  metrics: {type: object}
-                  curve: {type: array, items: {type: object}}
-                  positions: {type: array, items: {type: object}}
-                  trades: {type: array, items: {type: object}}
+                  metrics: {$ref: '#/components/schemas/Metrics'}
+                  snapshot: {$ref: '#/components/schemas/Snapshot'}
+                  curve: {type: array, items: {$ref: '#/components/schemas/Point'}}
+                  positions: {type: array, items: {$ref: '#/components/schemas/Position'}}
+                  trades: {type: array, items: {$ref: '#/components/schemas/Trade'}}
+        '503': {description: Result files unavailable}
         '409': {description: Job has no result yet}
         '404': {description: Job or day not found}
 components:
@@ -170,3 +172,50 @@ components:
         status: {type: string, enum: [queued, running, succeeded, failed]}
         error: {type: string, nullable: true}
         inputs: {type: object}
+        snapshot: {$ref: '#/components/schemas/Snapshot'}
+    Snapshot:
+      type: object
+      nullable: true
+      properties:
+        synthetic: {type: boolean}
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        benchmark: {type: string}
+        sha256: {type: string}
+    Metrics:
+      type: object
+      required: [nav, cumulative, excess, max_drawdown, sharpe, trades]
+      properties:
+        nav: {type: number}
+        cumulative: {type: number}
+        excess: {type: number}
+        max_drawdown: {type: number, maximum: 0}
+        sharpe: {type: number, nullable: true}
+        trades: {type: integer}
+        initial_cash: {type: number}
+        fees: {type: object}
+    Point:
+      type: object
+      properties:
+        date: {type: string, format: date}
+        nav: {type: number}
+        benchmark: {type: number}
+        excess: {type: number}
+        drawdown: {type: number}
+    Position:
+      type: object
+      properties:
+        symbol: {type: string}
+        quantity: {type: number}
+        close: {type: number}
+        weight: {type: number}
+    Trade:
+      type: object
+      properties:
+        date: {type: string, format: date}
+        symbol: {type: string}
+        side: {type: string, enum: [buy, sell]}
+        quantity: {type: number}
+        lots: {type: number}
+        price: {type: number}
+        fee: {type: number}
