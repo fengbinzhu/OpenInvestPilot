@@ -1,11 +1,21 @@
-from oip.strategy import Strategy
+"""Public example: a one-lot filter on a single stock."""
+
+from akquant import Strategy
 
 
-class Pilot(Strategy):
-    """Hold one lot above the rolling mean, otherwise stay in cash."""
+class Trend(Strategy):
+    def on_start(self):
+        self.subscribe("target_symbol")
 
-    def on_bar(self, day, closes):
-        code, history = next(iter(closes.items()))
-        n = self.params["window"]
-        if len(history) >= n:
-            return {code: int(history[-1] > sum(history[-n:]) / n)}
+    def on_bar(self, bar):
+        ### EDIT START
+        window = self.params["window"]
+        prices = self.get_history(symbol=bar.symbol, field="close", count=window)
+        if len(prices) < window:
+            return
+        shares = self.get_position(bar.symbol)
+        if not shares and prices[-1] > prices.mean():
+            self.buy(symbol=bar.symbol, quantity=100)
+        elif shares and prices[-1] <= prices.mean():
+            self.sell(symbol=bar.symbol, quantity=shares)
+        ### EDIT END
