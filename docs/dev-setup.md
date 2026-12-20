@@ -1,5 +1,7 @@
 # Windows 本地启动
 
+第二批的标准回测、盘后回放、管理员设置和模拟账户见[盘后流程](daily.md)。首次 seed 后先完成一次盘后更新，访客才能看到共享结果。
+
 用 64 位 Python 3.11+，本次验证为 3.12。以下 PowerShell 命令均从仓库根目录执行。无需激活虚拟环境。先确认没有指向现有数据库和行情目录的同名系统环境变量，环境变量优先于根目录 .env。请用空目录生成样例。
 
 ## 安装、建库和初始化
@@ -15,6 +17,7 @@ if (!(Test-Path .env)) {
 & $python -m oip.data.synthetic
 & $python -m alembic -c backend/alembic.ini upgrade head
 & $python scripts/seed_official.py
+& $python -m oip.daily run
 & $python -m uvicorn oip.app:app --host 127.0.0.1 --port 8000
 ```
 
