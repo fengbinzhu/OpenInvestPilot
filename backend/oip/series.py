@@ -1,0 +1,126 @@
+"""One engine run per immutable input tuple, shared across daily consumers."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from uuid import uuid4
+
+from filelock import FileLock
+
+from oip.config import defaults, strategy_dir
+from oip.metrics import summarize
+
+
+def key(*values):
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def prepare(version, start, cash, end, stamp):
+    options, benchmark = defaults(start, end)
+    options["initial_cash"] = float(cash)
+    digest = key("daily-v2", version.id, version.digest, options, benchmark, stamp)
+    root = strategy_dir() / version.code_ref
+    runs = root / "runs"
+    runs.mkdir(exist_ok=True)
+    folder = runs / digest
+    timeout = float(os.getenv("OIP_TIMEOUT", "900"))
+    with FileLock(str(folder) + ".lock", timeout=timeout + 30):
+        if not folder.exists():
+            tmp = uuid4().hex
+            args = {
+                "path": str(root),
+                "start": start,
+                "end": end,
+                "daily": True,
+                "job_id": tmp,
+                "initial_cash": float(cash),
+                "digest": version.digest,
+                "params": version.params,
+            }
+            subprocess.run(
+                [sys.executable, "-m", "oip.worker", "--child"],
+                env={**os.environ, "PYTHONHASHSEED": "0"},
+                check=True,
+                timeout=timeout,
+                input=json.dumps(args).encode(),
+                stdout=subprocess.DEVNULL,
+            )
+            (runs / tmp).rename(folder)
+    return str(folder.relative_to(strategy_dir()).as_posix())
+
+
+def read(ref, name):
+    return json.loads((strategy_dir() / ref / (name + ".json")).read_text("utf8"))
+
+
+class Series:
+    def __init__(self, ref):
+        self.ref = ref
+        self.curve = read(ref, "curve")
+        self.trades = read(ref, "trades")
+        self.snapshot = read(ref, "snapshot")
+        self.ledger = read(ref, "ledger")
+
+    def close(self, version, day):
+        from oip.db import Close
+
+        boundary = version.oos_start.isoformat() if version.oos_start else None
+        stamp = day.isoformat()
+        curve = [x for x in self.curve if x["date"] <= stamp]
+        trades = [x for x in self.trades if x["date"] <= stamp]
+        ledger = self.ledger[stamp]
+        engine = dict(self.snapshot["engine"], end_time=stamp)
+        fees = {k: engine[k] for k in ("commission_rate", "stamp_tax_rate")}
+        metrics = summarize(
+            curve,
+            trades,
+            engine["initial_cash"],
+            fees,
+            engine["slippage"]["value"] * 10000,
+            boundary,
+        )
+        snapshot = dict(self.snapshot, end=stamp, engine=engine)
+        names = snapshot.pop("names")
+        signal = dict(
+            ledger["signal"],
+            items=[
+                dict(r, name=names.get(r["symbol"], ""))
+                for r in ledger["signal"]["items"]
+            ],
+        )
+        return Close(
+            id=key(self.ref, stamp, boundary),
+            version_id=version.id,
+            day=day,
+            series_ref=self.ref,
+            cash=ledger["cash"],
+            metrics=metrics,
+            snapshot=snapshot,
+            signal=signal,
+        )
+
+
+def payload(close, day=None):
+    ref = close.series_ref
+    last = close.day.isoformat()
+    if day:
+        if day > last:
+            return None
+        positions = read(ref, "positions")
+        if day not in positions:
+            return None
+        return {
+            "positions": positions[day],
+            "trades": [t for t in read(ref, "trades") if t["date"] == day],
+            "cash": read(ref, "ledger").get(day, {}).get("cash"),
+        }
+    snapshot = dict(close.snapshot, names=read(ref, "snapshot")["names"])
+    return {
+        "curve": [p for p in read(ref, "curve") if p["date"] <= last],
+        "metrics": close.metrics,
+        "signal": close.signal,
+        "snapshot": snapshot,
+        "cash": close.cash,
+    }
