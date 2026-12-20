@@ -71,6 +71,7 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
         _, meta, _ = validate_strategy(source)
         profile = source / "profile.json"
         fields = json.loads(profile.read_text("utf-8")) if profile.exists() else {}
+        fields.pop("name", None)
         if fields.get("oos_start"):
             fields["oos_start"] = date.fromisoformat(fields["oos_start"])
         fields.update(kind=meta["kind"], edit_regions=meta["edit_regions"])
@@ -120,6 +121,13 @@ def stage(directory, temp):
         target = temp / ("native-" + hashlib.sha256(identity.encode()).hexdigest()[:24])
         target.mkdir()
         shutil.copyfile(file, target / "strategy.py")
+        profiles = os.getenv("OIP_PROFILE_DIR")
+        if profiles:
+            profile = (Path(profiles) / (file.stem + ".json")).resolve()
+            if profile.is_relative_to(ROOT):
+                raise ValueError("Keep external profiles outside the repository")
+            if profile.is_file():
+                shutil.copyfile(profile, target / "profile.json")
         if file.name == "strategy.py":
             for name in ("version.json", "params.json", "profile.json"):
                 if (file.parent / name).is_file():
@@ -147,7 +155,7 @@ async def seed(source=None):
         async with Session.begin() as session:
             for path in sources:
                 _, meta, params = validate_strategy(path)
-                await create(
+                project, version = await create(
                     session,
                     path,
                     meta.get("name", path.name),
@@ -155,4 +163,30 @@ async def seed(source=None):
                     params,
                     meta["limits"],
                 )
+                profile = path / "profile.json"
+                if (
+                    source
+                    and profile.is_file()
+                    and project.name == meta.get("name", path.name)
+                ):
+                    fields = json.loads(profile.read_text("utf8"))
+                    if (
+                        not version.summary
+                        or version.profile_draft
+                        and project.name == meta.get("name")
+                    ):
+                        project.name = fields.get("name", project.name)
+                        for field in (
+                            "summary",
+                            "how_it_works",
+                            "highlights",
+                            "tags",
+                            "rebalance_frequency",
+                            "rebalance_threshold",
+                            "profile_draft",
+                        ):
+                            if field in fields:
+                                setattr(version, field, fields[field])
+                        if fields.get("oos_start"):
+                            version.oos_start = date.fromisoformat(fields["oos_start"])
         return len(sources)

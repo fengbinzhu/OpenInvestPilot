@@ -14,7 +14,19 @@ from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
 from oip.config import benchmark_code, defaults, secret, slippage, strategy_dir
-from oip.db import DeviceSession, Job, Project, Result, Session, User, Version, now
+from oip.db import (
+    Close,
+    DeviceSession,
+    Follow,
+    Job,
+    Project,
+    Result,
+    Session,
+    Shared,
+    User,
+    Version,
+    now,
+)
 from oip.projects import create
 from oip.strategy import check_params
 
@@ -139,6 +151,24 @@ def summary(job):
 
 async def describe(session, user, project, version):
     latest = None
+    public = None
+    following = False
+    if project.official:
+        close = await session.scalar(
+            select(Close)
+            .join(Shared, Shared.close_id == Close.id)
+            .where(Shared.version_id == version.id)
+        )
+        if close:
+            public = {
+                "status": "succeeded",
+                "asof": close.day.isoformat(),
+                "snapshot": close.snapshot,
+                "metrics": close.metrics,
+                "signal": close.signal,
+            }
+        if user:
+            following = bool(await session.get(Follow, (user, project.id)))
     if user:
         job = await session.scalar(
             select(Job)
@@ -167,6 +197,9 @@ async def describe(session, user, project, version):
         "params": version.params,
         "limits": version.limits,
         "latest": latest,
+        "shared": public,
+        "following": following,
+        "profile_draft": version.profile_draft,
         "tags": version.tags or [],
         "oos_start": version.oos_start.isoformat() if version.oos_start else None,
         "summary": version.summary or "",
