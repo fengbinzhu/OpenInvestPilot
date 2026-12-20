@@ -130,14 +130,21 @@ def bars(path, start, end, columns, cache, index=False, depth=0):
     temp = cache / (uuid4().hex + ".tmp")
     try:
         frame.to_feather(temp)
-        temp.replace(cached)
+        # Another Windows worker may already be reading the identical completed file.
+        try:
+            temp.replace(cached)
+        except PermissionError:
+            if not cached.is_file():
+                raise
     finally:
         temp.unlink(missing_ok=True)
     return frame, key
 
 
-def load(pool, start, end, cross, benchmark, depth=0):
-    if date.fromisoformat(start) >= date.fromisoformat(end):
+def load(pool, start, end, cross, benchmark, depth=0, daily=False):
+    if date.fromisoformat(start) > date.fromisoformat(end) or (
+        start == end and not daily
+    ):
         raise ValueError("Start must precede end")
     root = Path(os.environ["OIP_DATA_DIR"]).resolve()
     cache = Path(os.environ["OIP_CACHE_DIR"]).resolve()
@@ -152,7 +159,7 @@ def load(pool, start, end, cross, benchmark, depth=0):
         raise ValueError(f"Missing benchmark {bench_file.name}")
     index, market_key = bars(bench_file, start, end, columns, cache, True, depth)
     active = index[index.date >= start] if len(index) else index
-    if len(active) < 2:
+    if len(active) < (1 if daily else 2):
         raise ValueError("Need at least two benchmark days in range")
     days = active.date.dt.strftime("%Y-%m-%d").tolist()
     base = dict(zip(days, (active.close / active.close.iloc[0]).tolist()))

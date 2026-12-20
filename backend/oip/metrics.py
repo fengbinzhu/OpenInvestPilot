@@ -69,6 +69,16 @@ def period(points):
 
 def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
     full = period(curve)
+    if len(curve) == 1:
+        full = {
+            "start": curve[0]["date"],
+            "end": curve[0]["date"],
+            "observations": 0,
+            "cumulative": 0.0,
+            "excess": 0.0,
+            "max_drawdown": 0.0,
+            "sharpe": None,
+        }
     oos = None
     if oos_start:
         # The last close on or before finalization is only a base, not an OOS return.
