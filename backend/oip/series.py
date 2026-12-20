@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from filelock import FileLock
@@ -42,14 +43,16 @@ def prepare(version, start, cash, end, stamp):
                 "digest": version.digest,
                 "params": version.params,
             }
-            subprocess.run(
-                [sys.executable, "-m", "oip.worker", "--child"],
-                env=environment(),
-                check=True,
-                timeout=timeout,
-                input=json.dumps(args).encode(),
-                stdout=subprocess.DEVNULL,
-            )
+            with TemporaryDirectory(prefix="oip-job-") as cwd:
+                subprocess.run(
+                    [sys.executable, "-m", "oip.worker", "--child"],
+                    cwd=cwd,
+                    env=environment(),
+                    check=True,
+                    timeout=timeout,
+                    input=json.dumps(args).encode(),
+                    stdout=subprocess.DEVNULL,
+                )
             (runs / tmp).rename(folder)
     return str(folder.relative_to(strategy_dir()).as_posix())
 

@@ -59,6 +59,78 @@ BLOCKED = {
 LOOKUPS = {"getattr", "hasattr"}
 
 
+# Exact leaf paths only. In particular, never grant a whole submodule.
+ALLOWED = {
+    "numpy": frozenset(
+        [
+            "abs",
+            "arange",
+            "argsort",
+            "array",
+            "clip",
+            "corrcoef",
+            "cov",
+            "diff",
+            "divide",
+            "exp",
+            "isnan",
+            "log",
+            "log1p",
+            "max",
+            "maximum",
+            "mean",
+            "median",
+            "min",
+            "nan",
+            "nanmax",
+            "nanmean",
+            "nanmedian",
+            "nanmin",
+            "nanstd",
+            "nansum",
+            "nanvar",
+            "ones",
+            "ones_like",
+            "polyfit",
+            "sqrt",
+            "std",
+            "sum",
+            "var",
+            "where",
+            "zeros",
+            "zeros_like",
+        ]
+    ),
+    "pandas": {"DataFrame", "Series", "concat"},
+    "math": {"sqrt", "log", "log1p", "exp", "isfinite", "isnan", "pi", "e", "nan"},
+}
+
+
+def imports(tree):
+    names = {"np": "numpy", "pd": "pandas", "aq": "akquant", "math": "math"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                names[item.asname or item.name.split(".")[0]] = item.name
+        if isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                names[item.asname or item.name] = f"{node.module}.{item.name}"
+    return names
+
+
+def check_module(node, parents, module):
+    # A module cannot escape via aliases, containers, call arguments or getattr.
+    leaf = node
+    parts = []
+    while isinstance(parents.get(leaf), ast.Attribute):
+        leaf = parents[leaf]
+        parts.append(leaf.attr)
+    if not isinstance(leaf.ctx, ast.Load) or ".".join(parts) not in ALLOWED.get(
+        module, ()
+    ):
+        fail(node.lineno, "Module attribute outside numerical allowlist")
+
+
 def fail(line, message):
     raise ValueError(f"Line {line}: {message}")
 
@@ -114,6 +186,7 @@ def validate_edit(original, proposed):
     for left, right in zip_longest(fixed(original, old), fixed(proposed, regions)):
         if not left or not right or left[1] != right[1]:
             fail((right or left)[0], "Read-only content outside EDIT changed")
+    modules = imports(tree)
     parents = {child: n for n in ast.walk(tree) for child in ast.iter_child_nodes(n)}
     for node in ast.walk(tree):
         line = getattr(node, "lineno", 0)
@@ -138,6 +211,8 @@ def validate_edit(original, proposed):
         if not isinstance(node, ast.Name):
             continue
         name = node.id
+        if name in modules:
+            check_module(node, parents, modules[name])
         if name.startswith("__") or name in BLOCKED:
             fail(line, f"Forbidden name {name}")
         if name in LOOKUPS:

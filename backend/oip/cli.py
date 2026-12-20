@@ -94,15 +94,25 @@ def backtest(
 
 
 def main():
+    from tempfile import TemporaryDirectory
+
     from oip.isolation import environment
 
-    raise SystemExit(
-        subprocess.call(
-            [sys.executable, "-m", "oip.worker", "--cli", *sys.argv[1:]],
-            env=environment(),
-            timeout=float(os.getenv("OIP_TIMEOUT", "900")),
+    argv = sys.argv[1:]
+    for i, part in enumerate(argv):
+        if part == "--strategy" and i + 1 < len(argv):
+            argv[i + 1] = str(Path(argv[i + 1]).resolve())
+        elif part.startswith("--strategy="):
+            argv[i] = "--strategy=" + str(Path(part.partition("=")[2]).resolve())
+    with TemporaryDirectory(prefix="oip-job-") as cwd:
+        raise SystemExit(
+            subprocess.call(
+                [sys.executable, "-m", "oip.worker", "--cli", *argv],
+                cwd=cwd,
+                env=environment(),
+                timeout=float(os.getenv("OIP_TIMEOUT", "900")),
+            )
         )
-    )
 
 
 def run_cli(argv):

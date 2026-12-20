@@ -5,12 +5,14 @@ import json
 import os
 import sys
 from datetime import timedelta
+from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
+from oip.errors import clean, public_error
 from oip.isolation import constrain, environment
 
 
@@ -64,12 +66,26 @@ async def execute(job, version, timeout):
     args.setdefault(
         "oos_start", version.oos_start.isoformat() if version.oos_start else None
     )
+    with TemporaryDirectory(prefix="oip-job-") as cwd:
+        err, returncode = await launch(args, timeout, cwd)
+    run = folder / "runs" / job.id
+    if returncode:
+        print(err.decode(errors="replace")[-12000:], file=sys.stderr)
+        error = run / "error.txt"
+        raise ValueError(
+            clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
+        )
+    return collect(job, version)
+
+
+async def launch(args, timeout, cwd):
     child = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "oip.worker",
         "--child",
         env=environment(),
+        cwd=cwd,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
@@ -82,12 +98,10 @@ async def execute(job, version, timeout):
         if child.returncode is None:
             child.kill()
             await child.wait()
-    run = folder / "runs" / job.id
-    if child.returncode:
-        print(err.decode(errors="replace")[-1500:], file=sys.stderr)
-        if (run / "error.txt").exists():
-            raise ValueError((run / "error.txt").read_text("utf-8"))
-        raise ValueError("Engine process failed. Check worker logs.")
+    return err, child.returncode
+
+
+def collect(job, version):
     files = {
         key: f"{version.code_ref}/runs/{job.id}/{key}.json"
         for key in ("curve", "trades", "positions", "metrics", "snapshot", "inputs")
@@ -146,7 +160,11 @@ async def once(timeout=None):
             "Generation timed out" if job.kind == "generate" else "Backtest timed out"
         )
     except ValueError as exc:
-        error = str(exc)[:500]
+        error = (
+            clean(str(exc))
+            if job.kind == "backtest"
+            else "Generation failed validation"
+        )
     except Exception:  # noqa: BLE001 - record failure and keep polling
         import traceback
 
@@ -213,10 +231,10 @@ def child():
     args = json.load(sys.stdin)
     try:
         backtest(**args)
-    except ValueError as exc:
+    except Exception as exc:
         folder = strategy_dir() / args["path"] / "runs" / args["job_id"]
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "error.txt").write_text(str(exc)[:500], encoding="utf-8")
+        (folder / "error.txt").write_text(public_error(exc), encoding="utf-8")
         raise
 
 
@@ -225,7 +243,10 @@ if __name__ == "__main__":
         constrain()
         from oip.cli import run_cli
 
-        run_cli(sys.argv[2:])
+        try:
+            run_cli(sys.argv[2:])
+        except Exception as exc:  # noqa: BLE001 - sanitize the CLI boundary
+            raise SystemExit(public_error(exc)) from None
     elif "--child" in sys.argv:
         child()
     else:

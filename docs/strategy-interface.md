@@ -26,6 +26,18 @@
 
 这些静态检查和本机资源限制无法隔离恶意 Python。只在受控本机环境中使用。上线前须为每个任务建立独立执行容器，参见[开发指南](dev-setup.md)。
 
+### 数值模块白名单
+
+EDIT 内按导入来源和完整属性路径检查。只允许下列叶节点，未列出的子模块、链式模块访问、动态查找、传递模块对象或为模块另起变量名均拒绝。aq 和其他未列出的模块没有允许项。对象（含 self）仍执行上文属性规则。返回的数值、序列和表格可继续使用原对象方法。静态规则不能替代进程隔离。
+
+| 模块 | 允许项 |
+| --- | --- |
+| numpy | abs、arange、argsort、array、clip、corrcoef、cov、diff、divide、exp、isnan、log、log1p、max、maximum、mean、median、min、nan、nanmax、nanmean、nanmedian、nanmin、nanstd、nansum、nanvar、ones、ones_like、polyfit、sqrt、std、sum、var、where、zeros、zeros_like |
+| pandas | DataFrame、Series、concat |
+| math | sqrt、log、log1p、exp、isfinite、isnan、pi、e、nan |
+
+回测子进程在每任务独立的空临时工作目录运行，结束后清理。策略异常对外仅显示安全类型和可识别的行号，原始异常只用于受限日志。上线时计算容器禁止网络，禁止挂载 .env、仓库或数据库。只读输入仅包含行情和当前策略，写入独立临时目录，交由调度端收取结果。
+
 ## 生成器约定
 
 先执行内置 seed。默认使用公开模板、固定参数与所选股票池，始终标记“占位生成器，非 AI 结果”，不根据描述优化参数。择时选一只，截面可选多只。股票池限定为沪深 300 历史成分股。生成完成日作为样本外分界，再自动排入一个独立的个人标准回测。生成成功与回测状态分别查询。

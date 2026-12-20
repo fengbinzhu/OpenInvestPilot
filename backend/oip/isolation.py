@@ -28,6 +28,11 @@ def environment():
     }
     return {
         **{k: v for k, v in os.environ.items() if k.upper() in keys},
+        **{
+            k: os.path.abspath(os.environ[k])
+            for k in ("OIP_DATA_DIR", "OIP_CACHE_DIR", "OIP_STRATEGY_DIR")
+            if os.getenv(k)
+        },
         "PYTHONUTF8": "1",
         "OIP_CHILD": "1",
         "PYTHONHASHSEED": "0",

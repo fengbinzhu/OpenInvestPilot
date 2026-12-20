@@ -35,8 +35,14 @@ async def build(job):
         or not all(isinstance(x, str) for x in argv)
     ):
         raise ValueError("OIP_GENERATOR_CMD must be a JSON argument array")
+    with TemporaryDirectory(prefix="oip-job-") as cwd:
+        return await invoke(argv, job, code, cwd)
+
+
+async def invoke(argv, job, code, cwd):
     proc = await asyncio.create_subprocess_exec(
         *argv,
+        cwd=cwd,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
