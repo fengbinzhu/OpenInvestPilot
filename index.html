@@ -12,6 +12,7 @@ nav button,.link,.planname{color:var(--ink);background:transparent}#themeToggle{
 .steps article,.panel,.job,.chat,.card,.directory,.study,dialog,.sample{background:var(--surface);color:var(--ink);border-color:var(--line)}.principles,.principles.philosophy,.community,.members{color:var(--ink)}.philosophy,.principles.philosophy{background:var(--bg)}.steps{gap:clamp(12px,1.4vw,28px)}.steps article{border-top:3px solid var(--teal);padding:clamp(18px,2vw,34px)}.steps h3{font-size:clamp(18px,1.4vw,25px)}.steps p,.principles>p,.intro,.muted,.eyebrow,small,th,footer,.risk-note{color:var(--secondary)}.badge,.symbol,.bubble,.bubble.user{background:var(--soft);color:var(--ink)}.community{background:var(--soft)}.up,.pos{color:var(--teal)}.neg{color:var(--bad)}.directory td,.stats,.code,pre{font-variant-numeric:tabular-nums}.directory td:not(:first-child),.stats b,small,th,.eyebrow{font-family:"IBM Plex Mono",Consolas,monospace}.directory tr:hover{background:var(--soft)}td,th,.pick,.tabs,.composer,footer,.risk-note{border-color:var(--line)}.mark{color:#183346;background:white}.editor{background:#102432;color:#e4eff6;border-color:var(--line)}.editor textarea{background:#091b27;border-color:#315262;color:#d8f9ef}.editor small{color:#adcad5}.chart polyline:last-child{stroke:var(--chart)}.chart path{stroke:var(--line)}#notice{color:var(--on);background:var(--action)}.thread{min-width:0}.bench>*{min-width:0}
 @media(max-width:850px){header{flex-wrap:wrap;padding-block:10px;gap:8px}nav{width:100%;order:3}.utilities{margin-left:auto}.launch p{max-width:65%}}
 @media(max-width:620px){.launch p{max-width:100%}.launch canvas{opacity:.16}.launch h1{max-width:none}.utilities{flex-wrap:wrap}.utilities select,.utilities button{font-size:12px;padding:6px}.wordmark{font-size:18px}.wordmark i{font-size:10px}.logo{width:30px}.brand{gap:4px}.steps{grid-template-columns:minmax(0,1fr)}header{height:auto}.directory{min-width:680px}.launch{margin-top:0}.bar input{max-width:100%}}
+.live{max-width:1340px;margin:auto;padding:24px 0}.live h2{margin:12px 0 24px}.live .bar{margin:16px 0}.live .bar input{max-width:340px}.live td small{display:block}.runform,.tiles,.report{display:grid;gap:16px}.runform{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end}.runform input{display:block;width:100%;margin-top:8px}.tiles{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:24px 0}.tiles strong{display:block;font-size:clamp(16px,1.4vw,23px);font-variant-numeric:tabular-nums}.report{grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr)}#dayPicker{width:100%;accent-color:var(--teal)}#dayInfo p{font-size:14px}#navPlot{margin:20px 0}#jobState{overflow-wrap:anywhere}.live .directory{width:100%}@media(max-width:850px){.report{grid-template-columns:1fr}}
 </style><header><button class="brand" onclick="go('Home')"><span class="logo"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="M5 34 26 4l17 9-21 31-3-16z" fill="#29d3bf"/><path d="m10 34 27-20-16 25-2-12z" fill="#10375b"/><path d="m5 34 14-7 18-13-13 5z" fill="#b7f8e9"/></svg></span><span class="wordmark">OpenInvestPilot<i>AI-native investing pilot for everyone</i></span></button><nav id="nav"></nav><div class="utilities"><button id="themeToggle" type="button" onclick="toggleTheme()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></g><path class="moon" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4 8.8 8.8 0 1 0 20.6 14.2Z"/></svg></button><select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">English</option><option value="zh-CN">简体中文</option></select><button id="account" onclick="auth()"></button></div></header><main id="app"></main><footer><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</footer><dialog id="modal"></dialog><div id="notice" hidden role="status"></div><script>
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),markets=['US Equities','China A-Shares','Crypto'];
@@ -28,9 +29,12 @@ const storage={getItem(k){try{return localStorage.getItem(k)}catch{return null}}
 let db=JSON.parse(storage.getItem('oip_demo_v1')||'{"users":{},"plans":[],"comments":{},"user":""}'),page='Home',market='All markets',query='',kind='All types',selected=base[0],tab='Overview',rankMarket=markets[0],seriesMode='Backtest',period='Full history',studio=null,afterLogin=null;
 const save=()=>storage.setItem('oip_demo_v1',JSON.stringify(db)),me=()=>db.users[db.user],all=()=>[...base,...db.plans.filter(p=>p.public||p.owner===db.user)],publicPlans=()=>all().filter(p=>p.owner==='Official'||p.public);
 function toast(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('notice').hidden=true,2600)}
-function need(fn){if(me())fn();else{afterLogin=fn;auth()}}
-function go(n){building=false;page=n;render();scrollTo(0,0)}
-function startStudio(p){need(()=>{studio={source:p,market:p.market,assets:[...p.assets],name:p.name+' Remix',code:pythonSource(p.rule),result:null,history:[],mode:'Edit code'};go('Studio')})}
+function need(fn){if(me())fn();else backendAction(()=>go('Studio'))}
+function go(n){
+ if(!me()&&!account&&['Studio','My Pilot'].includes(n))return backendAction(()=>go(n));
+ if(!me()&&!['A-Shares','Studio'].includes(n))pilot=null;
+ building=false;page=n;render();scrollTo(0,0)}
+function startStudio(p){if(!me())return auth();need(()=>{studio={source:p,market:p.market,assets:[...p.assets],name:p.name+' Remix',code:pythonSource(p.rule),result:null,history:[],mode:'Edit code'};go('Studio')})}
 function openPlan(id){selected=all().find(p=>p.id===id)||base[0];tab='Overview';period='Full history';go('Plan')}
 const demoEmail='alex@openinvestpilot.demo',drafts={};
 const oldDemo='avery@openinvestpilot.demo';
@@ -41,7 +45,7 @@ if(db.users[oldDemo]&&!db.users[demoEmail]){
  Object.values(db.comments).flat().forEach(c=>{if(c.by==='avery')c.by='Alex'});save()
 }
 function displayName(){return db.user===demoEmail?'Alex':db.user.split('@')[0]}
-function loginDemo(){
+function loginDemo(){afterLogin=null;page='My Pilot';
  if(!db.users[demoEmail]){
    db.users[demoEmail]={digest:'35.164.111.30.120.167.218.171.94.143.85.59.163.245.32.60.80.1.190.182.16.119.100.251.55.104.27.18.129.140.111.53',follow:[base[0].id,base[7].id],paper:{[base[0].id]:{start:new Date().toISOString().slice(0,10),version:1}}};
    db.plans.push({...base[0],id:'demo-alex-private',name:'My Nasdaq defensive remix',owner:demoEmail,public:false,parent:base[0].id,version:2,rule:{...base[0].rule,maxExposure:.60},note:'Reduced maximum exposure to 60%.'});
@@ -52,8 +56,8 @@ function switchTab(next,button){
  tab=next;document.querySelectorAll('.tabs button').forEach(b=>b.className=b===button?'on':'link');
  $('detailBody').innerHTML=detail(selected)
 }
-function auth(create=false){const d=$('modal');if(me()){d.innerHTML='<h2>My account</h2><p>'+esc(db.user)+'</p><button onclick="logout()">Log out</button> <button onclick="modal.close()">Close</button>'}else{d.innerHTML='<div class="bar"><h2>'+(create?'Create account':'Log in')+'</h2><button onclick="modal.close()">×</button></div><div class="panel"><small>Demo account</small><h3>Alex · Advanced pilot</h3><p>Explore a paper portfolio, remix code and publish a strategy.</p><button class="dark" onclick="loginDemo()">Continue as Alex →</button></div><p class="muted">Local prototype. Use a demo email and password.</p><form id="loginForm"><label>Email<input id="email" type="email" required></label><label>Demo password<input id="pass" type="password" minlength="6" required></label><button class="dark">'+(create?'Create account':'Log in')+'</button> <button type="button" onclick="auth('+!create+')">'+(create?'Log in instead':'Register')+'</button><p id="authErr"></p></form>'; $('loginForm').onsubmit=async e=>{e.preventDefault();const key=$('email').value.trim().toLowerCase(),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key+'|'+$('pass').value)))).join('.');if(create&&db.users[key]||!create&&db.users[key]?.digest!==digest){$('authErr').textContent=create?'Account already exists.':'Check your email and password.';return}if(create)db.users[key]={digest,follow:[],paper:{}};db.user=key;save();d.close();render();const fn=afterLogin;afterLogin=null;if(fn)fn()}}if(!d.open)d.showModal()}
-$('modal').addEventListener('close',()=>{if(!me())afterLogin=null});function logout(){db.user='';studio=null;save();$('modal').close();go('Explore')}
+
+$('modal').addEventListener('close',()=>{if(!account&&!me())afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 function assetSeries(a){let x=hash(a)||1,px=100;return Array.from({length:310},(_,i)=>{x=(Math.imul(x,1664525)+1013904223)>>>0;px*=1+.0007+.0025*Math.sin(i/17+hash(a)%9)+(x/4294967296-.5)*.037;return px})}
 function mean(a,i,n){return a.slice(i-n,i).reduce((x,y)=>x+y,0)/n}
@@ -87,7 +91,7 @@ const seals={'Tsinghua University':'https://upload.wikimedia.org/wikipedia/commo
 const leadingInstitutions=['National University of Singapore','Nanyang Technological University','Singapore Management University'];institutions.sort(([a],[b])=>(leadingInstitutions.includes(a)?leadingInstitutions.indexOf(a):3)-(leadingInstitutions.includes(b)?leadingInstitutions.indexOf(b):3));
 function planTypes(){return market==='Crypto'?['Index','Coin','Basket']:market==='All markets'?['Index','Industry','Sector','Stock','Coin','Basket']:['Index','Industry','Sector','Stock']}
 let sortMetric='Cumulative return',sortDir='Descending';const metricNames=['Cumulative return','Excess return','Max drawdown','Sharpe'];function metric(p,r){return [r.ret,r.ret-r.bench,r.dd,Number(sharpe(r,p))][metricNames.indexOf(sortMetric)]}
-function discover(){return `<div class="exploreTitle"><small>Strategy directory</small><h2>Explore Strategies</h2><p>Compare historical simulations across markets and open a strategy to inspect its code and holdings.</p></div><div class="tools"><select aria-label="Market" onchange="market=this.value;kind='All types';render()">${opts(['All markets',...markets],market)}</select><select aria-label="Strategy category" onchange="kind=this.value;cards()">${opts(['All types',...planTypes()],kind)}</select><input placeholder="Search name or ticker…" aria-label="Search strategies" value="${esc(query)}" oninput="query=this.value;cards()"><select aria-label="Sort by" onchange="sortMetric=this.value;cards()">${opts(metricNames,sortMetric)}</select><select aria-label="Sort direction" onchange="sortDir=this.value;cards()">${opts(['Descending','Ascending'],sortDir)}</select><small id="count"></small></div><div id="cards" class="scroll"></div><p class="muted">Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.</p>`}
+function discover(){return `<div class="exploreTitle"><small>Strategy directory</small><h2>Explore Strategies</h2><p>Compare historical simulations across markets and open a strategy to inspect its code and holdings.</p></div><div class="tools"><select aria-label="Market" onchange="market=this.value;kind='All types';render()">${opts(me()?['All markets',...markets]:markets,market)}</select><select aria-label="Strategy category" onchange="kind=this.value;cards()">${opts(['All types',...planTypes()],kind)}</select><input placeholder="Search name or ticker…" aria-label="Search strategies" value="${esc(query)}" oninput="query=this.value;cards()"><select aria-label="Sort by" onchange="sortMetric=this.value;cards()">${opts(metricNames,sortMetric)}</select><select aria-label="Sort direction" onchange="sortDir=this.value;cards()">${opts(['Descending','Ascending'],sortDir)}</select><small id="count"></small></div><div id="cards" class="scroll"></div><p class="muted">Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.</p>`}
 function sharpe(r,p){const v=r.rows.map(x=>x.daily),m=v.reduce((a,b)=>a+b,0)/v.length,sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/(v.length-1));return sd?(m/sd*Math.sqrt(p.market==='Crypto'?365:252)).toFixed(2):'—'}
 function cards(){const ps=publicPlans().filter(p=>(market==='All markets'||p.market===market)&&(kind==='All types'||kind===p.kind)&&(p.name+p.sym+p.assets.join(' ')).toLowerCase().includes(query.toLowerCase())).map(p=>[p,sim(p)]).sort((a,b)=>{const x=metric(...a),y=metric(...b);return Number.isNaN(x)?Number.isNaN(y)?0:1:Number.isNaN(y)?-1:(sortDir==='Descending'?y-x:x-y)});$('cards').innerHTML=ps.length?`<table class="directory"><thead><tr><th>Strategy</th>${metricNames.map(n=>'<th>'+n+(n===sortMetric?(sortDir==='Descending'?' ↓':' ↑'):'')+'</th>').join('')}</tr></thead><tbody>${ps.map(([p,r])=>`<tr onclick="openPlan('${p.id}')"><td><button class="planname" onclick="event.stopPropagation();openPlan('${p.id}')">${esc(p.name)}</button><small>${esc(p.sym)} · ${p.market} · ${p.kind} · ${p.owner==='Official'?'Official':'Community'}</small></td>${[r.ret,r.ret-r.bench,r.dd].map(n=>`<td class="${n>0?'pos':n<0?'neg':''}">${pct(n)}</td>`).join('')}<td>${sharpe(r,p)}</td></tr>`).join('')}</tbody></table>`:'<p>No matching Strategies.</p>';$('count').textContent=ps.length+' strategies'}
 function terrain(){
@@ -101,8 +105,8 @@ function terrain(){
  for(let j=0;j<=20;j++){const pts=[];for(let i=0;i<=60;i++)pts.push(project((i/60-.5)*Math.PI,j*Math.PI/20));path(pts,.23)}
  for(let k=0;k<2;k++){g.save();g.translate(X,Y);g.rotate(k?-.6:.32);g.beginPath();g.ellipse(0,0,R*(1.45+k*.17),R*(.5+k*.04),0,0,Math.PI*2);g.strokeStyle='rgba('+ink+',.45)';g.stroke();for(const a of [.2,2.9,4.7]){g.beginPath();g.arc(Math.cos(a)*R*(1.45+k*.17),Math.sin(a)*R*(.5+k*.04),3,0,7);g.fillStyle='rgb('+ink+')';g.fill()}g.restore()}
 }
-function follow(){need(()=>{let f=me().follow,i=f.indexOf(selected.id);i<0?f.push(selected.id):f.splice(i,1);save();render()})}
-function paper(p){need(()=>{if(!me().paper[p.id])me().paper[p.id]={start:new Date().toISOString().slice(0,10),version:p.version};save();toast('Added to My Pilot · paper tracking');render()})}
+function follow(){if(!me())return auth();need(()=>{let f=me().follow,i=f.indexOf(selected.id);i<0?f.push(selected.id):f.splice(i,1);save();render()})}
+function paper(p){if(!me())return auth();need(()=>{if(!me().paper[p.id])me().paper[p.id]={start:new Date().toISOString().slice(0,10),version:p.version};save();toast('Added to My Pilot · paper tracking');render()})}
 function plan(){let p=selected;return '<button class="link" onclick="go(\'Explore\')">← Explore</button><div class="panel"><small>'+p.market+' / '+p.kind+' / v'+p.version+'</small><h2>'+esc(p.name)+'</h2>'+visibilityBar(p)+'<p>Adjust exposure to '+esc(p.assets.join(', '))+' using a '+p.rule.lookback+(p.rule.fast?'-bar slow moving average and a '+p.rule.fast+'-bar fast average.':'-bar momentum signal. Unallocated capital stays in cash.')+'</p><div class="row"><button class="dark" onclick="paper(selected)">'+(me()?.paper[p.id]?'Tracking in My Pilot':'Start paper trading')+'</button><button onclick="follow()">'+(me()?.follow.includes(p.id)?'Following ✓':'Follow')+'</button><button onclick="startStudio(selected)">Open in Studio ↗</button></div></div><div class="row tabs">'+['Overview','Backtest','Paper Trading','Holdings'].map(t=>'<button class="'+(t===tab?'on':'link')+'" data-tab="'+t+'" onclick="switchTab(this.dataset.tab,this)">'+t+'</button>').join('')+'</div><section id="detailBody" class="panel">'+detail(p)+'</section><section class="panel" id="discussion">'+discussion(p)+'</section>'}
 function discussion(p){return '<h3>Discussion · v'+p.version+'</h3>'+((db.comments[p.id]||[]).map(c=>'<p><b>'+esc(c.by)+'</b> <small>'+esc(c.date)+'</small><br>'+esc(c.text)+'</p>').join('')||'<p>No comments yet. Ask about the allocation or a specific signal.</p>')+'<textarea id="comment" oninput="drafts[selected.id]=this.value" maxlength="1500" placeholder="Discuss this strategy…">'+esc(drafts[p.id]||'')+'</textarea><button onclick="post()">Post comment</button>'}
 function detail(p){let mode=tab==='Paper Trading'?'Paper Trading':tab==='Holdings'?seriesMode:'Backtest',r=sim(p,mode,tab==='Backtest'&&period==='Last 60 bars');if(tab==='Overview'&&p.id.startsWith('portfolio-')){const row=sim(p,'Paper Trading').rows.at(-1);return '<h3>Your Pilot’s suggested allocation</h3><p>For the latest simulated session on '+date(row.i)+', your Strategy suggests the following portfolio.</p>'+holdTable(p,row)+'<small>Synthetic paper-trading data</small>'+performanceChart(p)}if(tab==='Holdings')return '<h3>Allocation history</h3><select onchange="seriesMode=this.value;render()">'+opts(['Backtest','Paper Trading'],mode)+'</select> <select aria-label="Holding date" onchange="holding(+this.value)">'+r.rows.slice().reverse().map(x=>'<option value="'+x.i+'">'+date(x.i)+'</option>').join('')+'</select><div id="holding">'+holdTable(p,r.rows.at(-1))+'</div>';const group=publicPlans().filter(x=>x.market===p.market).sort((a,b)=>sim(b,mode).ret-sim(a,mode).ret),idx=group.findIndex(x=>x.id===p.id);return '<div class="bar"><h3>'+(tab==='Overview'?'Strategy overview':tab)+'</h3><span class="badge">'+(tab==='Overview'?'Synthetic data':'Synthetic '+mode.toLowerCase())+'</span></div>'+(tab==='Backtest'?'<select onchange="period=this.value;render()">'+opts(['Full history','Last 60 bars'],period)+'</select>':'')+(tab==='Overview'?performanceChart(p):stats(r,p)+graph(r))+(tab==='Overview'?'':'<div class="bar"><small>'+date(r.rows[0].i)+' — '+date(r.rows.at(-1).i)+'</small><small>Green · Strategy　 Gray · Equal-weight benchmark</small></div>')+'<p>Universe: '+esc(p.assets.join(', '))+' · Cash allowed · Cost: 5 bps per unit of turnover.</p>'+(tab==='Overview'&&idx>=0?'<p>Market rank <b>#'+(idx+1)+' / '+group.length+'</b> by full-history backtest return.</p>':'')+(tab==='Paper Trading'?'<p>60 forward demo bars, following the historical test. Your personal tracking start date appears in My Pilot.</p>':'')}
@@ -208,7 +212,218 @@ function segment(rows){let v=1,peak=1,dd=0;for(const x of rows){v*=1+x.daily;pea
 function run(evolve){let s=studio;try{if(!s.assets.length)throw Error('Choose at least one asset.');let r=rule(),p={assets:s.assets,rule:r},initial=sim(p),best=segment(initial.rows.slice(100,155)),bestRule=r;let h=[];if(evolve){const train=segment(initial.rows.slice(0,100)),hyp=train.dd<-.04?'Drawdown in training suggests testing a lower exposure cap.':'Test a longer signal window to reduce frequent switches.';for(const alt of [{...r,maxExposure:Math.max(.05,r.maxExposure*.75)},{...r,lookback:Math.min(39,r.lookback+5)}]){let score=segment(sim({...p,rule:alt}).rows.slice(100,155));h.push('Candidate '+(h.length+1)+': lookback '+alt.lookback+', cap '+weight(alt.maxExposure)+' · validation return '+pct(score.ret)+', drawdown '+pct(score.dd));if(score.score>best.score){best=score;bestRule=alt}}h.unshift(hyp);h.push(bestRule===r?'Retained original rules.':'Selected candidate by validation return minus drawdown magnitude.')}if(bestRule!==r)s.code=pythonSource(bestRule);persistThread();s.result=sim({...p,rule:bestRule});s.history=h;s.before=segment(initial.rows.slice(155));render();$('results').scrollIntoView({behavior:'smooth'})}catch(e){$('error').textContent=e.message}}
 function resultPanel(){const s=studio;if(!s?.result)return '';const test=segment(s.result.rows.slice(155));return '<section class="panel"><small>Synthetic historical test</small><h2>Backtest results</h2>'+stats(s.result)+graph(s.result)+(s.history.length?'<h3>Evolution report</h3><p>Local simulation of diagnosis → candidate edits → validation selection.</p><ol>'+s.history.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ol><p>Held-out final 55 bars · original return '+pct(s.before.ret)+' / selected '+pct(test.ret)+' · original drawdown '+pct(s.before.dd)+' / selected '+pct(test.dd)+'</p>':'')+'<div class="row"><button onclick="commit(false,false)">Save private</button><button onclick="commit(false,true)">Use in paper trading</button><button class="dark" onclick="commit(true,false)">Publish strategy</button></div></section>'}
 function commit(pub,track){const s=studio;if(!s.result)return;if(!s.name.trim()){toast('Enter a strategy name');return}const p={id:'u'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)),name:s.name.trim(),market:s.market,sym:s.assets.length===1?s.assets[0]:'Basket',assets:[...s.assets],kind:s.source?.kind||'Basket',owner:db.user,public:pub,version:(s.source?.version||0)+1,parent:s.source?.id,rule:rule(),note:s.history.join(' ')||'Saved from the Studio editor.'};db.plans.push(p);if(track)me().paper[p.id]={start:new Date().toISOString().slice(0,10),version:p.version};save();studio=null;openPlan(p.id);toast(pub?'Published to this browser’s demo community':'Private strategy saved')}
-function render(){settle();const pages=['Home','Explore','Studio','My Pilot'];$('nav').innerHTML=pages.map(n=>'<button class="'+(n===page?'on':'')+'" onclick="go(\''+n+'\')">'+n+'</button>').join('');$('account').textContent=me()?displayName():'Try demo / Log in';$('app').innerHTML=page==='Home'?landing():page==='Explore'?discover():page==='Plan'?plan():page==='Studio'?studioPage():workspace();if(page==='Explore')cards();if(page==='Home')terrain()}
+// Account sessions and A-share runs are served by the API. Only Alex uses the prototype.
+let account=null, pilot=null, pilotCatalog=[], activeRun=null, pollTimer, viewSerial=0, requestDay=0;
+const tr=(en,zh)=>currentLang==='en'?en:zh;
+const percent=n=>(n*100).toFixed(3)+'%';
+const stateLabel=s=>({queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
+
+async function api(path,body){
+  const r=await fetch('/api'+path,body===undefined?{cache:'no-store'}:{
+    method:'POST',headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
+    body:body===null?undefined:JSON.stringify(body)
+  });
+  if(r.status===204)return;
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status});
+  return data;
+}
+function auth(create=false){
+  const d=$('modal');
+  if(account||me()){
+    d.innerHTML='<h2>'+esc(account?.username||'Alex · Demo')+'</h2><button onclick="logout()">Log out</button> <button onclick="modal.close()">Close</button>';
+  }else{
+    d.innerHTML=`<div class="bar"><h2>${create?'Create account':'Log in'}</h2><button onclick="modal.close()">×</button></div>
+    <form id="loginForm"><label>${tr('Username','用户名')}<input id="username" autocomplete="username" required pattern="[A-Za-z0-9_]{2,32}" placeholder="2–32 · A–Z, 0–9, _"></label>
+    <label>${tr('Password · 8+ characters','密码 · 至少 8 位')}<input id="pass" type="password" required minlength="8" maxlength="128" autocomplete="${create?'new':'current'}-password"></label>
+    <button class="dark">${create?'Create account':'Log in'}</button> <button type="button" onclick="auth(${!create})">${create?'Log in instead':'Register'}</button><p role="alert" id="authErr"></p></form>
+    <div class="panel"><small>${tr('Local demo · synthetic data only','本地演示 · 仅合成数据')}</small><br><button onclick="loginDemo()">Continue as Alex →</button></div>`;
+    $('loginForm').onsubmit=async e=>{
+      e.preventDefault();
+      try{
+        account=await api('/auth/'+(create?'register':'login'),{username:$('username').value,password:$('pass').value});
+        const next=afterLogin; afterLogin=null; d.close();
+        if(next)next();else go('Explore');
+      }catch(err){$('authErr').textContent=err.message}
+    };
+  }
+  if(!d.open)d.showModal();
+}
+async function logout(){
+  try{if(account)await api('/auth/logout',null)}
+  catch(e){if(e.status!==401)return toast(e.message)}
+  account=pilot=studio=activeRun=afterLogin=null; pilotCatalog=[];db.user='';save();
+  $('modal').close();market='All markets';go('Explore');
+}
+function backendAction(fn){
+  if(account)return fn();
+  afterLogin=fn;auth();
+}
+function showPilot(id,edit=false){
+  pilot=id;go(edit?'Studio':'A-Shares');
+}
+async function copyPilot(id){
+  try{const v=await api('/strategies/'+id+'/copy',null);showPilot(v.id,true)}
+  catch(e){toast(e.message)}
+}
+function marketNav(){
+  return `<div class="row"><button class="on">China A-Shares</button>
+    <button onclick="market=markets[0];go('Explore')">US · Demo</button>
+    <button onclick="market=markets[2];go('Explore')">Crypto · Demo</button></div>`;
+}
+function pilotList(){
+  const mine=page==='My Pilot';
+  return `<section class="live"><small>AKQuant · ${tr('Daily bars','日线')}</small><h2>${mine?tr('My strategies','我的策略'):tr('A-share strategies','A 股策略')}</h2>
+    ${page==='Explore'?marketNav():''}
+    <div class="bar"><input id="pilotSearch" placeholder="${tr('Search name or ticker','搜索名称或代码')}" oninput="filterPilots()">
+    <small>${tr('Your latest backtest per strategy','每条策略显示你最近一次回测')}</small></div>
+    <div class="scroll"><table class="directory"><thead><tr><th>Strategy</th><th>${tr('Status','状态')}</th><th>${tr('Return','累计收益')}</th><th>${tr('Excess','超额收益')}</th><th>${tr('Max drawdown','最大回撤')}</th><th>${tr('Sharpe','夏普比率')}</th></tr></thead>
+    <tbody id="pilotRows"></tbody></table></div></section>`;
+}
+function filterPilots(){
+  const q=$('pilotSearch').value.toLowerCase();
+  $('pilotRows').innerHTML=pilotCatalog.filter(v=>(page!=='My Pilot'||!v.official||v.latest)&&(v.name+v.pool.join()).toLowerCase().includes(q)).map(v=>{
+    const j=v.latest,m=j?.metrics;
+    return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${esc(v.name)}</button>
+      <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')}</small></td>
+      <td>${j?stateLabel(j.status):tr('Not run','尚未回测')}${j?.snapshot?.synthetic?' · '+tr('Synthetic','合成数据'):''}</td>
+      ${[m?.cumulative,m?.excess,m?.max_drawdown].map(n=>'<td>'+(n==null?'—':percent(n))+'</td>').join('')}
+      <td>${m?.sharpe?.toFixed(2)??'—'}</td></tr>`;
+  }).join('')||'<tr><td colspan="6">'+tr('No strategies here yet','暂无策略')+'</td></tr>';
+}
+function liveDetail(v){
+  const inputs=v.latest?.inputs, params=inputs?.params||v.params;
+  return `<section class="live"><div class="bar"><button onclick="market=markets[1];go('Explore')">← Explore</button>
+    <button onclick="backendAction(()=>copyPilot('${v.id}'))">${tr('Make private copy','复制为私有策略')}</button></div>
+    <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${v.pool.join(' / ')} · AKQuant</small>
+    <h2>${esc(v.name)}</h2>
+    ${page==='Studio'?`<form id="paramsForm" class="panel runform">
+    ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
+    <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||'2025-03-03'}"></label>
+    <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||'2025-03-28'}"></label>
+    <button class="dark">Run backtest</button></form>`:`<button class="dark" onclick="backendAction(()=>showPilot('${v.id}',true))">Open in Studio</button>`}
+    <p id="jobState" role="status"></p><div id="runOutput"></div></section>`;
+}
+async function runForm(e,v,serial){
+  e.preventDefault();
+  const fields=new FormData(e.target);
+  const params=Object.fromEntries(Object.keys(v.params).map(k=>[k,Number(fields.get(k))]));
+  const body={params,start:fields.get('start'),end:fields.get('end'),version_id:v.version_id};
+  e.submitter.disabled=true;
+  try{
+    const job=await api('/backtests',body);
+    if(serial===viewSerial){$('runOutput').innerHTML='';watch(job,serial)}
+  }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;e.submitter.disabled=false}}
+}
+async function watch(job,serial){
+  if(serial!==viewSerial)return;
+  const busy=['queued','running'].includes(job.status);
+  const button=document.querySelector('#paramsForm button');
+  if(button)button.disabled=busy;
+  $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+' · '+JSON.stringify(job.inputs.params)+(job.error?' · '+job.error:'');
+  try{
+    if(busy){
+      pollTimer=setTimeout(async()=>{
+        try{watch(await api('/backtests/'+job.id),serial)}catch(e){showError(e,serial)}
+      },600);
+    }else if(job.status==='succeeded'){
+      const result=await api('/backtests/'+job.id+'/result');
+      if(serial===viewSerial)paintResult(job.id,result);
+    }
+  }catch(e){showError(e,serial)}
+}
+function paintResult(id,{metrics:m,curve,snapshot:s}){
+  activeRun={id,curve};
+  let lo=1,hi=1;
+  for(const p of curve){lo=Math.min(lo,p.nav,p.benchmark);hi=Math.max(hi,p.nav,p.benchmark)}
+  const x=i=>72+i*708/(curve.length-1), y=n=>224-(n-lo)*200/(hi-lo||1);
+  const line=k=>curve.map((p,i)=>x(i)+','+y(p[k])).join(' ');
+  const tiles=[[tr('Final NAV','期末净值'),m.nav.toFixed(10)],[tr('Return','累计收益'),percent(m.cumulative)],
+    [tr('Excess','超额收益'),percent(m.excess)],[tr('Max drawdown','最大回撤'),percent(m.max_drawdown)],
+    [tr('Sharpe','夏普比率'),m.sharpe?.toFixed(2)??'—'],[tr('Trades','成交笔数'),m.trades]];
+  $('runOutput').innerHTML=`<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
+    <div class="report"><div class="panel">
+    <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${esc(s.benchmark)}</strong>
+    <small>${s.synthetic?tr('Synthetic data','合成数据'):tr('Historical CSV','历史 CSV')}</small></div>
+    <svg id="navPlot" viewBox="0 0 800 265" style="width:100%;cursor:crosshair;display:block">
+    ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${224-200*r}H780"/><text fill="currentColor" x="0" y="${229-200*r}">${(lo+(hi-lo)*r).toFixed(4)}</text>`).join('')}
+    <polyline fill="none" stroke="#a277e3" stroke-width="3" stroke-dasharray="7 5" points="${line('benchmark')}"/>
+    <polyline fill="none" stroke="var(--teal)" stroke-width="3" points="${line('nav')}"/>
+    <path id="cursorDay" stroke="currentColor" stroke-dasharray="3 5"/>
+    <text x="72" y="255" fill="currentColor">${s.start}</text><text text-anchor="end" x="780" y="255" fill="currentColor">${s.end}</text></svg>
+    <small>${tr('Select a day on the chart','点击曲线选择交易日')}</small>
+    <input type="range" aria-label="Trading day" id="dayPicker" min="0" max="${curve.length-1}" value="${curve.length-1}">
+    </div><div id="dayInfo" class="panel"></div></div>`;
+  $('navPlot').onclick=e=>{
+    const box=e.currentTarget.getBoundingClientRect();
+    const ratio=((e.clientX-box.left)*800/box.width-72)/708;
+    selectDay(Math.round(Math.max(0,Math.min(1,ratio))*(curve.length-1)));
+  };
+  $('dayPicker').oninput=e=>selectDay(+e.target.value);
+  selectDay(curve.length-1);
+}
+async function selectDay(i){
+  const {id,curve}=activeRun,point=curve[i], serial=++requestDay;
+  $('dayPicker').value=i;
+  $('cursorDay').setAttribute('d','M'+(72+i*708/(curve.length-1))+' 18V228');
+  const panel=$('dayInfo');
+  panel.innerHTML=`<strong>${point.date}</strong><p>${tr('Return to date','截至当日收益')} ${percent(point.nav-1)} · ${tr('Excess','超额')} ${percent(point.excess)}</p>`;
+  try{
+    const d=await api('/backtests/'+id+'/result?day='+point.date);
+    if(serial!==requestDay)return;
+    panel.innerHTML+='<h3>'+tr('Holdings','持仓')+'</h3>'+(d.positions.map(p=>`<p>${esc(p.symbol)} · ${p.quantity} ${tr('shares','股')} · ${percent(p.weight)}</p>`).join('')||'—')
+      +'<h3>'+tr('Executions','当日成交')+'</h3>'+(d.trades.map(t=>`<p>${esc(t.symbol)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.lots} ${tr('lots','手')} @ ${t.price} · ${tr('Fee','费用')} ${t.fee.toFixed(4)}</p>`).join('')||'—');
+  }catch(e){if(serial===requestDay)panel.append(e.message)}
+}
+function showError(e,serial){
+  if(serial!==viewSerial)return;
+  if(e.status===401){account=null;pilotCatalog=[];pilot=null;$('account').textContent='Log in'}
+  $('app').innerHTML='<div class="panel"><p>'+esc(e.message)+'</p><button onclick="render()">'+tr('Retry','重试')+'</button></div>';
+}
+async function livePage(serial){
+  $('app').textContent=tr('Loading…','加载中…');
+  try{
+    if(pilot&&['Studio','A-Shares'].includes(page)){
+      const v=await api('/strategies/'+pilot);
+      if(serial!==viewSerial)return;
+      $('app').innerHTML=liveDetail(v);
+      if($('paramsForm'))$('paramsForm').onsubmit=e=>runForm(e,v,serial);
+      if(v.latest)watch(v.latest,serial);
+      else $('jobState').textContent=tr('No backtest yet. Run one in Studio.','尚无回测，请前往工作台运行。');
+    }else{
+      const list=await api('/strategies');
+      if(serial!==viewSerial)return;
+      pilotCatalog=list;
+      $('app').innerHTML=pilotList(); filterPilots();
+    }
+  }catch(e){showError(e,serial)}
+}
+function render(){
+  clearTimeout(pollTimer);
+  const serial=++viewSerial;
+  const demo=!!me();
+  if(demo)settle();
+  $('nav').innerHTML=['Home','Explore','Studio','My Pilot'].map(n=>`<button class="${n===page?'on':''}" onclick="go('${n}')">${n}</button>`).join('');
+  $('account').textContent=account?.username||(demo?'Alex · Demo':'Try demo / Log in');
+  const remote=!demo&&(['A-Shares','Studio','My Pilot'].includes(page)||(page==='Explore'&&!([markets[0],markets[2]].includes(market))));
+  history.replaceState(null,'',remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio'].includes(page)?'/'+pilot:''):location.pathname+location.search);
+  if(remote)return livePage(serial);
+  const label=`<p class="panel">${tr('Demo · synthetic data only','演示 · 仅合成数据')}${demo?' · Alex':' · <button onclick="market=markets[1];go(\'Explore\')">China A-Shares</button>'}</p>`;
+  $('app').innerHTML=(demo||page!=='Home'?label:'')+(page==='Home'?landing():page==='Explore'?discover():page==='Plan'?plan():page==='Studio'?studioPage():workspace());
+  if(page==='Explore')cards();
+  if(page==='Home')terrain();
+}
+async function boot(){
+  try{account=await api('/me')}catch(e){if(e.status!==401)toast(e.message)}
+  if(account||db.user!==demoEmail)db.user='';
+  const route=location.hash.slice(1).split('/');
+  if(!me()&&['Explore','Studio','My-Pilot','A-Shares'].includes(route[0])){
+    page=route[0]==='My-Pilot'?'My Pilot':route[0];
+    if(/^[a-z0-9]{1,36}$/.test(route[1]||''))pilot=route[1];
+  }
+  render();
+}
+
 
 const zh={"Home": "首页", "Explore": "探索", "Studio": "工作室", "My Pilot": "我的领航员", "Try demo / Log in": "体验演示 / 登录", "Your personal": "你的专属", "AI investing pilot.": "AI 投资领航员。", "AI-native investing pilot for everyone": "每个人的 AI 原生投资领航员", "Follow a community investment strategy or choose the stocks you care about and let your Pilot build one for you.": "直接使用社区的投资策略，或选出你关注的股票，让领航员为你生成专属方案。", "Explore Strategies": "探索投资策略", "Build your Strategy": "创建投资策略", "How to use OpenInvestPilot": "如何使用 OpenInvestPilot", "Use a community strategy": "使用社区策略", "Find a Strategy for the stocks or coins you follow. See what it holds, then add it to My Pilot to track its decisions in paper trading.": "找到你关注的股票或币种，查看策略持仓，将策略加入「我的领航员」，用模拟交易跟踪其决策。", "Browse Strategies": "浏览投资策略", "Create your own strategy": "创建专属策略", "Pick a market and select your stocks or coins. Your Pilot builds and tests a private portfolio strategy around your choices.": "选择一个市场，勾选关注的股票或币种。领航员会围绕这些资产生成并测试私有组合方案。", "Choose assets": "选择资产", "Share your strategy": "分享投资策略", "Keep your Strategy private or publish it when you’re ready. Other members can try it, discuss its decisions, and build their own versions.": "你可以将策略保留为私有，也可以发布到社区，让其他成员试用、讨论或创建自己的版本。", "View my strategies": "查看我的策略", "Our members come from": "成员来自以下机构", "National University of Singapore": "新加坡国立大学", "Nanyang Technological University": "南洋理工大学", "Singapore Management University": "新加坡管理大学", "Tsinghua University": "清华大学", "Renmin University of China": "中国人民大学", "Peking University": "北京大学", "Fudan University": "复旦大学", "The University of Hong Kong": "香港大学", "Hefei University of Technology": "合肥工业大学", "University of Science and Technology of China": "中国科学技术大学", "Asian Institute of Digital Finance": "亚洲数字金融研究所", "Strategy directory": "策略目录", "Compare historical simulations across markets and open a strategy to inspect its code and holdings.": "比较各市场的历史模拟表现，打开策略即可查看代码和持仓。", "All markets": "全部市场", "All types": "全部类别", "US Equities": "美股", "China A-Shares": "中国 A 股", "Crypto": "加密货币", "Industry": "行业", "Sector": "板块", "Stock": "个股", "Index": "指数", "Coin": "币种", "Basket": "组合", "Ascending": "升序", "Descending": "降序", "Cumulative return": "累计收益", "Excess return": "超额收益", "Max drawdown": "最大回撤", "Sharpe": "夏普比率", "Strategy": "投资策略", "Search name or ticker…": "搜索名称或代码…", "Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.": "合成行情回测，共 210 个日度周期。超额收益为累计收益减去等权资产基准收益。夏普比率按日净收益和零无风险利率计算，股票以 252 日、加密资产以 365 日年化。", "No matching Strategies.": "没有匹配的投资策略。", "My account": "我的账户", "Demo account": "演示账户", "Continue as Alex": "以 Alex 身份体验", "Alex · Advanced pilot": "Alex · 演示领航员", "Explore a paper portfolio, remix code and publish a strategy.": "查看模拟组合，修改代码并发布投资策略。", "Local prototype. Use a demo email and password.": "本地演示原型，请使用演示邮箱和密码。", "Email": "邮箱", "Demo password": "演示密码", "Register": "注册", "Log in": "登录", "Log out": "退出登录", "Close": "关闭", "Create account": "创建账户", "Log in instead": "改为登录", "Account already exists.": "该账户已存在。", "Check your email and password.": "请检查邮箱和密码。", "Start paper trading": "开始模拟跟踪", "Tracking in My Pilot": "已加入模拟跟踪", "Follow": "关注", "Following": "已关注", "Open in Studio": "在工作室中打开", "Overview": "概览", "Backtest": "历史回测", "Paper Trading": "模拟交易", "Holdings": "持仓", "Evolution": "进化记录", "Discussion": "讨论", "No comments yet. Ask about the allocation or a specific signal.": "暂无评论。欢迎讨论配置或某个具体信号。", "Discuss this strategy…": "讨论这份投资策略…", "Post comment": "发表评论", "Strategy overview": "策略概览", "Strategy return": "策略收益", "Benchmark": "基准", "Full history": "完整区间", "Last 60 bars": "最近 60 个周期", "Allocation history": "历史持仓", "Holding": "持仓资产", "Weight": "权重", "Cash": "现金", "Version history": "版本记录", "View parent plan": "查看原始策略", "Personal workspace": "个人空间", "Open a followed strategy to inspect holdings, or build your own basket in Studio.": "打开已关注的策略查看持仓，或在工作室创建自己的组合。", "Build in Studio": "前往工作室创建", "Compare strategies": "比较投资策略", "Paper tracking": "模拟跟踪", "My strategies": "我的投资策略", "Private": "私有", "Community": "社区", "Official": "官方", "No strategies here yet.": "这里暂时没有策略。", "Log in / Register": "登录 / 注册", "Log in to follow strategies and track your paper portfolio.": "登录后即可关注策略并跟踪模拟组合。", "My Studio": "我的工作室", "Add Strategy": "添加投资策略", "Create your Pilot": "创建领航员", "Choose the stocks or coins you follow. Your Pilot will prepare a private Strategy for this portfolio.": "选择你关注的股票或币种，领航员将为组合生成私有投资策略。", "Market": "市场", "Choose a market": "选择市场", "Search stocks or coins": "搜索股票或币种", "Ticker or name": "代码或名称", "Portfolio name": "组合名称", "My portfolio": "我的组合", "Choose at least two assets. Iterative generation takes an estimated six hours. Your completed Strategy starts private.": "至少选择两个资产。迭代生成预计需要六小时，完成的策略默认为私有。", "Create my Pilot": "创建我的领航员", "Portfolio evolution": "组合进化任务", "Evolving…": "正在进化…", "Ready": "已完成", "Open Strategy": "打开投资策略", "Local prototype · scheduled evolution preview": "本地原型 · 定时进化预览", "Fast-forward demo": "快进演示", "Publish to community": "发布到社区", "Make private": "设为私有", "Private · only you": "私有 · 仅自己可见", "Published to community": "已发布到社区", "Your Pilot’s suggested allocation": "领航员建议配置", "Historical backtest": "历史回测", "Synthetic paper-trading data": "合成模拟交易数据", "Asset universe": "资产范围", "Run backtest": "运行回测", "Evolve strategy": "进化策略", "Coding assistant": "代码助手", "Pilot assistant": "领航助手", "Local demo": "本地演示", "Explain code": "解释代码", "Set cap to 60%": "设置 60% 仓位上限", "Ask about strategy.py or request an edit…": "询问策略逻辑或描述修改要求…", "Shift + Enter for newline": "Shift + Enter 换行", "Send": "发送", "Ask me to explain the signal, adjust exposure, or change the moving-average windows.": "可以让我解释信号、调整仓位或修改均线窗口。", "Backtest results": "回测结果", "Evolution report": "进化报告", "Synthetic historical test": "合成行情历史测试", "Save private": "私有保存", "Use in paper trading": "用于模拟交易", "Publish strategy": "发布投资策略", "Try Studio": "体验工作室", "Open the Python editor and coding assistant with a demo account.": "使用演示账户即可打开 Python 编辑器和代码助手。", "Build from assets": "从资产生成", "Private until published": "发布前仅自己可见", "No matching assets.": "未找到匹配资产。", "Synthetic backtest": "合成行情回测", "Synthetic paper trading": "合成模拟交易", "Estimated completion": "预计完成时间", "Green · Strategy　 Gray · Equal-weight benchmark": "绿色：投资策略　灰色：等权基准"};
 let currentLang=storage.getItem('oip-language')==='zh-CN'?'zh-CN':'en';
@@ -242,7 +457,7 @@ function localize(){
  const val=currentLang==='en'?src:localized(src);if(n.data!==val)n.data=val}
  for(const el of document.querySelectorAll('[placeholder]')){if(!fields.has(el))fields.set(el,el.placeholder);el.placeholder=currentLang==='en'?fields.get(el):localized(fields.get(el))}
 }
-function setLanguage(lang){currentLang=lang;document.documentElement.lang=lang;storage.setItem('oip-language',lang);localize()}
+function setLanguage(lang){currentLang=lang;document.documentElement.lang=lang;storage.setItem('oip-language',lang);localize();if(viewSerial&&!me()&&['Explore','Studio','My Pilot','A-Shares'].includes(page))render()}
 $('language').value=currentLang;setLanguage(currentLang);
 new MutationObserver(localize).observe(document.body,{childList:true,subtree:true});
 
@@ -251,5 +466,5 @@ let themePreference=storage.getItem('oip-theme');
 function syncTheme(){const night=themePreference?themePreference==='dark':themeMedia.matches;document.documentElement.dataset.theme=night?'dark':'light';const b=$('themeToggle'),cn=document.documentElement.lang==='zh-CN';b.title=cn?(night?'切换到日间模式':'切换到夜间模式'):(night?'Switch to day mode':'Switch to night mode');b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(night));terrain()}
 function toggleTheme(){themePreference=document.documentElement.dataset.theme==='dark'?'light':'dark';storage.setItem('oip-theme',themePreference);syncTheme()}
 $('language').addEventListener('change',syncTheme);themeMedia.addEventListener('change',syncTheme);syncTheme();
-render();window.addEventListener('resize',terrain);
+boot();window.addEventListener('resize',terrain);
 </script></html>
