@@ -1,7 +1,8 @@
 """Official results and owner-scoped paper accounts have separate access paths."""
 
 import asyncio
-from datetime import date
+import os
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import delete, select
@@ -19,6 +20,7 @@ from oip.db import (
     Version,
 )
 from oip.market import Market
+from oip.metrics import present
 from oip.series import Series, payload
 
 
@@ -37,6 +39,9 @@ async def daily_status(user=None):
         "first": market.first,
         "available": market.last,
         "admin": admin,
+        "can_replay": admin and os.getenv("OIP_REPLAY") == "1",
+        "cost_threshold": float(os.getenv("OIP_COST_THRESHOLD", "0.05")),
+        "signal_threshold": float(os.getenv("OIP_SIGNAL_THRESHOLD", "0.01")),
         "synthetic": market.synthetic,
     }
 
@@ -66,7 +71,11 @@ async def shared(id, day=None, **kwargs):
 async def follow(id, user, body, **kwargs):
     async with Session.begin() as db:
         project = await db.get(Project, id)
-        if not project or not project.official:
+        if (
+            not project
+            or project.withdrawn
+            or not (project.official or project.community)
+        ):
             return missing
         if body["following"]:
             await db.merge(Follow(user_id=user, strategy_id=id))
@@ -85,17 +94,28 @@ async def profile(id, user, body, **kwargs):
         if not pair:
             return missing
         project, version = pair
+        if not project.official:
+            return missing
         previous = version.oos_start
+        old_range = version.standard_start, version.standard_end
+        start = body.get("standard_start", iso(version.standard_start))
+        end = body.get("standard_end", iso(version.standard_end))
+        if start and end and start > end:
+            return {"detail": "Invalid standard interval"}, 400
         if "name" in body and not body["name"].strip():
             return {"detail": "Name required"}, 400
         for field, value in body.items():
             if field == "name":
                 project.name = value.strip()
-            elif field == "oos_start":
-                version.oos_start = date.fromisoformat(value) if value else None
+            elif field in {"hidden", "code_public"}:
+                setattr(project, field, value)
+            elif field in {"oos_start", "standard_start", "standard_end"}:
+                setattr(version, field, date.fromisoformat(value) if value else None)
             else:
                 setattr(version, field, value)
-        if previous != version.oos_start:
+        if old_range != (version.standard_start, version.standard_end):
+            await db.execute(delete(Shared).where(Shared.version_id == version.id))
+        elif previous != version.oos_start:
             pointer = await db.get(Shared, version.id)
             if pointer:
                 current = await db.get(Close, pointer.close_id)
@@ -116,7 +136,9 @@ def summary(p, project, version, close):
         "name": project.name,
         "version_id": p.version_id,
         "revision": version.revision,
-        "start": iso(p.start),
+        "start": None if p.pending_start else iso(p.start),
+        "replay": p.replay,
+        "frozen": p.frozen,
         "initial_cash": float(p.initial_cash),
         "error": p.error,
         "strategy_id": project.id,
@@ -127,7 +149,7 @@ def summary(p, project, version, close):
             asof=iso(close.day),
             cash=close.cash,
             metrics=close.metrics,
-            signal=close.signal,
+            signal=present(close.signal),
         )
     return item
 
@@ -156,20 +178,45 @@ async def create_account(user, body, **kwargs):
         ).first()
         if not pair:
             return missing
+        # A concurrent withdrawal either wins here or freezes this new account.
+        project = await db.scalar(
+            select(Project)
+            .where(Project.id == pair[0].id, ~Project.withdrawn)
+            .with_for_update()
+        )
+        if not project:
+            return missing
         state = await db.get(DailyState, 1)
         market = await asyncio.to_thread(Market)
-        if (
-            not market.first
-            or not market.last
-            or not market.first <= body["start"] <= market.last
-        ):
-            return {"detail": "Start outside available data"}, 400
-        if state and state.asof and body["start"] > state.asof.isoformat():
-            return {"detail": "Start exceeds latest published date"}, 400
+        replay = "start" in body
+        pending = False
+        if replay:
+            if (
+                os.getenv("OIP_REPLAY") != "1"
+                or not (await db.get(User, user)).is_admin
+            ):
+                return {"detail": "Only replay administrators may specify start"}, 403
+            start = body["start"]
+            if (
+                not market.first
+                or not market.last
+                or not market.first
+                <= start
+                <= (iso(state.asof) if state and state.asof else market.last)
+            ):
+                return {"detail": "Start outside available data"}, 400
+        else:
+            if not state or not state.asof:
+                return {"detail": "Wait for the first published close"}, 409
+            start = min((d for d in market.dates if d > iso(state.asof)), default=None)
+            pending = not start
+            start = start or iso(state.asof + timedelta(days=1))
         account = Paper(
             owner=user,
             version_id=pair[1].id,
-            start=date.fromisoformat(body["start"]),
+            start=date.fromisoformat(start),
+            replay=replay,
+            pending_start=pending,
             initial_cash=amount,
         )
         db.add(account)

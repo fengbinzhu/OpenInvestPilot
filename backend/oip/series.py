@@ -10,7 +10,8 @@ from uuid import uuid4
 from filelock import FileLock
 
 from oip.config import defaults, strategy_dir, tolerance
-from oip.metrics import summarize
+from oip.isolation import environment
+from oip.metrics import present, summarize
 
 
 def key(*values):
@@ -43,7 +44,7 @@ def prepare(version, start, cash, end, stamp):
             }
             subprocess.run(
                 [sys.executable, "-m", "oip.worker", "--child"],
-                env={**os.environ, "PYTHONHASHSEED": "0"},
+                env=environment(),
                 check=True,
                 timeout=timeout,
                 input=json.dumps(args).encode(),
@@ -122,7 +123,7 @@ def payload(close, day=None):
     return {
         "curve": [p for p in read(ref, "curve") if p["date"] <= last],
         "metrics": close.metrics,
-        "signal": close.signal,
+        "signal": present(close.signal),
         "snapshot": snapshot,
         "cash": close.cash,
     }

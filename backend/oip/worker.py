@@ -9,8 +9,9 @@ from datetime import timedelta
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from oip.config import strategy_dir
+from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
+from oip.isolation import constrain, environment
 
 
 async def claim(timeout):
@@ -50,6 +51,8 @@ async def claim(timeout):
             return
         if changed.rowcount:
             job = await session.get(Job, candidate)
+            if job.kind == "generate":
+                job.deadline = now() + timedelta(seconds=generation_timeout() + 10)
             version = await session.get(Version, job.version_id)
             return job, version
 
@@ -66,7 +69,7 @@ async def execute(job, version, timeout):
         "-m",
         "oip.worker",
         "--child",
-        env={**os.environ, "PYTHONHASHSEED": "0"},
+        env=environment(),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
@@ -97,6 +100,34 @@ async def execute(job, version, timeout):
     return Result(job_id=job.id, metrics=read("metrics"), files=files), read("snapshot")
 
 
+async def generate(job):
+    from oip.generate import build, save
+
+    task = asyncio.create_task(build(job))
+    try:
+        async with asyncio.timeout(generation_timeout()):
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.25)
+                async with Session() as db:
+                    if (await db.get(Job, job.id)).status != "running":
+                        return
+            result = task.result()
+            async with Session.begin() as db:
+                change = await db.execute(
+                    update(Job)
+                    .where(Job.id == job.id, Job.status == "running")
+                    .values(status="succeeded", slot=None, finished=now())
+                )
+                if change.rowcount:
+                    snapshot = await save(db, job, result)
+                    await db.execute(
+                        update(Job).where(Job.id == job.id).values(snapshot=snapshot)
+                    )
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 async def once(timeout=None):
     timeout = timeout or float(os.getenv("OIP_TIMEOUT", "900"))
     pair = await claim(timeout)
@@ -106,9 +137,14 @@ async def once(timeout=None):
     result = error = None
     snapshot = job.snapshot
     try:
+        if job.kind == "generate":
+            await generate(job)
+            return True
         result, snapshot = await execute(job, version, timeout)
     except TimeoutError:
-        error = "Backtest timed out"
+        error = (
+            "Generation timed out" if job.kind == "generate" else "Backtest timed out"
+        )
     except ValueError as exc:
         error = str(exc)[:500]
     except Exception:  # noqa: BLE001 - record failure and keep polling
@@ -135,12 +171,18 @@ async def once(timeout=None):
 
 async def initialize_accounts():
     from oip.daily import process
-    from oip.db import Paper
+    from oip.db import DailyState, Paper
 
     async with Session() as db:
         pending = await db.scalar(
             select(Paper.id)
-            .where(Paper.close_id.is_(None), Paper.error.is_(None))
+            .where(
+                ~Paper.frozen,
+                Paper.start
+                <= select(DailyState.asof).where(DailyState.id == 1).scalar_subquery(),
+                Paper.close_id.is_(None),
+                Paper.error.is_(None),
+            )
             .limit(1)
         )
     if pending:
@@ -165,6 +207,7 @@ async def poll():
 
 
 def child():
+    constrain()
     from oip.cli import backtest
 
     args = json.load(sys.stdin)
@@ -178,7 +221,12 @@ def child():
 
 
 if __name__ == "__main__":
-    if "--child" in sys.argv:
+    if sys.argv[1:2] == ["--cli"]:
+        constrain()
+        from oip.cli import run_cli
+
+        run_cli(sys.argv[2:])
+    elif "--child" in sys.argv:
         child()
     else:
         asyncio.run(poll())

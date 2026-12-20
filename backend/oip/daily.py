@@ -17,6 +17,8 @@ from oip.series import Series, prepare
 
 
 def standard_start(version):
+    if version.standard_start:
+        return version.standard_start.isoformat()
     start = os.getenv("OIP_STANDARD_START") or "2020-01-01"
     if version.kind == "time":
         return os.getenv("OIP_TIME_START") or start
@@ -28,7 +30,9 @@ async def plans(only_accounts):
         official = [] if only_accounts else (await db.execute(visible(None))).all()
         accounts = (
             await db.execute(
-                select(Paper, Version).join(Version, Paper.version_id == Version.id)
+                select(Paper, Version)
+                .join(Version, Paper.version_id == Version.id)
+                .where(~Paper.frozen)
             )
         ).all()
         state = await db.get(DailyState, 1) or DailyState(id=1)
@@ -55,16 +59,21 @@ class Batch:
     async def project(self, plans, day, closes, links):
         async def get(k, v):
             async with self.limit:
-                ref = await asyncio.to_thread(
-                    prepare, v, k[1], k[2], self.end, self.stamp
-                )
+                ref = await asyncio.to_thread(prepare, v, k[1], k[2], k[3], self.stamp)
                 self.series[k] = await asyncio.to_thread(Series, ref)
 
         wanted = {}
         for v, start, cash, account in plans:
             if start > day.isoformat():
                 continue
-            k = (v.id, start, cash)
+            end = (
+                min(self.end, v.standard_end.isoformat())
+                if not account and v.standard_end
+                else self.end
+            )
+            if end < start:
+                continue
+            k = (v.id, start, cash, end)
             wanted[k] = v
             links.append((account, v.id, k))
         await asyncio.gather(
@@ -72,7 +81,9 @@ class Batch:
         )
         for k, v in wanted.items():
             if k not in closes:
-                closes[k] = self.series[k].close(v, day)
+                series = self.series[k]
+                asof = min(day, date.fromisoformat(series.curve[-1]["date"]))
+                closes[k] = series.close(v, asof)
 
 
 async def publish(day, closes, links, logs, only_accounts):
@@ -84,7 +95,12 @@ async def publish(day, closes, links, logs, only_accounts):
         for account, version, k in links:
             close_id = closes[k].id
             if account:
-                paper = await db.get(Paper, account)
+                paper = await db.get(Paper, account, with_for_update=True)
+                if paper.frozen:
+                    continue
+                if paper.pending_start:
+                    paper.start = date.fromisoformat(closes[k].snapshot["start"])
+                    paper.pending_start = False
                 paper.close_id = close_id
                 paper.error = None
             else:
@@ -128,7 +144,7 @@ async def run(day, batch, official, papers, problem, check_time, only_accounts):
             logs.finish(day)
         logs.start("signals")
         for close in closes.values():
-            if close.signal["asof"] != day.isoformat():
+            if close.signal["asof"] != close.day.isoformat():
                 raise ValueError("Missing signal on trading day")
         logs.finish(day)
         logs.start("publish")

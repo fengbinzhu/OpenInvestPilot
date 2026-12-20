@@ -9,7 +9,18 @@ paths:
       security: [{session: []}, {}]
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
-        '200': {description: code response}
+        '200':
+          description: Public or owned UTF-8 source with one-based inclusive editable ranges
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string}
+                  regions: {type: array, items: {type: array, items: {type: integer}}}
+                  editable: {type: boolean}
+                  base_id: {type: string}
+                  diff: {type: string}
         '404': {description: Resource not visible}
   /versions/{id}/edit:
     post:
@@ -27,7 +38,9 @@ paths:
                 code: {type: string, maxLength: 300000}
                 note: {type: string, minLength: 1, maxLength: 500}
       responses:
-        '201': {description: edit response}
+        '201': {$ref: '#/components/responses/Detail'}
+        '400': {description: Invalid edit with offending line}
+        '409': {description: Stale source version}
         '404': {description: Resource not visible}
   /versions/{id}/publish:
     post:
@@ -45,7 +58,8 @@ paths:
                 name: {type: string, minLength: 1, maxLength: 128}
                 code_public: {type: boolean}
       responses:
-        '201': {description: publish response}
+        '201': {$ref: '#/components/responses/Detail'}
+        '403': {description: Restricted code cannot be made public}
         '404': {description: Resource not visible}
   /strategies/{id}/withdraw:
     post:
@@ -60,7 +74,11 @@ paths:
       security: [{session: []}, {}]
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
-        '200': {description: comments response}
+        '200':
+          description: Version discussion
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Comment'}}
         '404': {description: Resource not visible}
     post:
       operationId: oip.api.studio.comment
@@ -77,7 +95,8 @@ paths:
                 text: {type: string, minLength: 1, maxLength: 1500}
                 parent_id: {type: string, maxLength: 36}
       responses:
-        '201': {description: comment response}
+        '201': {description: New comment identifier}
+        '429': {description: Five comments per minute per user}
         '404': {description: Resource not visible}
   /comments/{id}/delete:
     post:
@@ -90,7 +109,16 @@ paths:
     get:
       operationId: oip.api.studio.studio
       responses:
-        '200': {description: studio response}
+        '200':
+          description: Historical CSI300 members and recent owned generation tasks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pool: {type: array, items: {type: string}}
+                  placeholder: {type: boolean}
+                  jobs: {type: array, items: {$ref: '#/components/schemas/Generation'}}
         '404': {description: Resource not visible}
   /generations:
     post:
@@ -109,14 +137,14 @@ paths:
                 kind: {type: string, enum: [time, cross]}
                 constraints: {type: string, minLength: 1, maxLength: 3000}
       responses:
-        '202': {description: generate response}
+        '202': {$ref: '#/components/responses/Generation'}
         '404': {description: Resource not visible}
   /generations/{id}:
     get:
       operationId: oip.api.studio.generation
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
-        '200': {description: generation response}
+        '200': {$ref: '#/components/responses/Generation'}
         '404': {description: Resource not visible}
   /generations/{id}/cancel:
     post:
@@ -262,7 +290,7 @@ paths:
       operationId: oip.api.handlers.strategies
       responses:
         '200':
-          description: Official and own strategies
+          description: Visible official and community versions and own private drafts
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/Strategy'}}
@@ -379,6 +407,11 @@ components:
               username: {type: string, pattern: '^[a-zA-Z0-9_]{2,32}$'}
               password: {type: string, minLength: 8, maxLength: 128, writeOnly: true}
   responses:
+    Generation:
+      description: Generator state and resulting private version and automatic backtest IDs
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Generation'}
     Account:
       description: Authenticated account
       content:
@@ -395,11 +428,37 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Job'}
   schemas:
+    Generation:
+      type: object
+      required: [id, status, placeholder, position, limit]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [queued, running, cancelled, succeeded, failed]}
+        error: {type: string, nullable: true}
+        position: {type: integer, nullable: true, description: One-based queue position}
+        limit: {type: number, description: Generation time limit in seconds}
+        placeholder: {type: boolean}
+        project_id: {type: string}
+        version_id: {type: string}
+        backtest_id: {type: string}
+    Comment:
+      type: object
+      properties:
+        id: {type: string}
+        parent_id: {type: string, nullable: true}
+        text: {type: string, nullable: true, description: Plain text or null after deletion}
+        author: {type: string}
+        created: {type: string, format: date-time}
+        can_delete: {type: boolean}
     Strategy:
       type: object
       properties:
         id: {type: string}
         version_id: {type: string}
+        mine: {type: boolean}
+        readable: {type: boolean}
+        note: {type: string, nullable: true}
+        history: {type: array, description: Private publication previews for the author, items: {type: object}}
         revision: {type: integer}
         kind: {type: string, nullable: true, enum: [time, cross, null]}
         edit_regions: {type: array, items: {type: array, items: {type: integer}}}

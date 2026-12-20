@@ -27,6 +27,7 @@ from oip.db import (
     Version,
     now,
 )
+from oip.metrics import present
 from oip.projects import create
 from oip.strategy import check_params
 
@@ -118,6 +119,25 @@ async def me(user):
         return {"username": (await session.get(User, user)).username}
 
 
+def access(user):
+    public = or_(Project.official, Project.community)
+    return ~Project.withdrawn & (or_(public, Project.owner == user) if user else public)
+
+
+def versions(user):
+    return (
+        select(Project, Version)
+        .join(Version, Version.strategy_id == Project.id)
+        .where(access(user))
+    )
+
+
+def readable(project, version):
+    return not version.restricted and (
+        project.code_public or not (project.official or project.community)
+    )
+
+
 def visible(user):
     candidate = aliased(Version)
     latest = (
@@ -129,13 +149,7 @@ def visible(user):
         .scalar_subquery()
     )
     return (
-        select(Project, Version)
-        .join(Version, Version.id == latest)
-        .where(
-            or_(Project.official.is_(True), Project.owner == user)
-            if user
-            else Project.official.is_(True)
-        )
+        select(Project, Version).join(Version, Version.id == latest).where(access(user))
     )
 
 
@@ -153,7 +167,7 @@ async def describe(session, user, project, version):
     latest = None
     public = None
     following = False
-    if project.official:
+    if project.official or project.community:
         close = await session.scalar(
             select(Close)
             .join(Shared, Shared.close_id == Close.id)
@@ -165,14 +179,16 @@ async def describe(session, user, project, version):
                 "asof": close.day.isoformat(),
                 "snapshot": close.snapshot,
                 "metrics": close.metrics,
-                "signal": close.signal,
+                "signal": present(close.signal),
             }
         if user:
             following = bool(await session.get(Follow, (user, project.id)))
     if user:
         job = await session.scalar(
             select(Job)
-            .where(Job.owner == user, Job.version_id == version.id)
+            .where(
+                Job.owner == user, Job.kind == "backtest", Job.version_id == version.id
+            )
             .order_by(Job.created.desc(), Job.id.desc())
             .limit(1)
         )
@@ -184,6 +200,19 @@ async def describe(session, user, project, version):
         "id": project.id,
         "name": project.name,
         "official": project.official,
+        "mine": bool(user and project.owner == user),
+        "community": project.community,
+        "hidden": project.hidden,
+        "code_public": project.code_public,
+        "readable": readable(project, version),
+        "placeholder": version.placeholder,
+        "note": version.note if not project.community else None,
+        "standard_start": version.standard_start.isoformat()
+        if version.standard_start
+        else None,
+        "standard_end": version.standard_end.isoformat()
+        if version.standard_end
+        else None,
         "benchmark": benchmark_code(),
         "synthetic": await asyncio.to_thread(
             (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file
@@ -215,10 +244,11 @@ missing = ({"detail": "Not found"}, 404)
 
 async def strategies(user=None):
     async with Session() as session:
+        query = visible(user)
+        if not user or not (await session.get(User, user)).is_admin:
+            query = query.where(~Project.hidden)
         pairs = (
-            await session.execute(
-                visible(user).order_by(Project.official.desc(), Project.name)
-            )
+            await session.execute(query.order_by(Project.official.desc(), Project.name))
         ).all()
         return [await describe(session, user, *pair) for pair in pairs]
 
@@ -226,14 +256,49 @@ async def strategies(user=None):
 async def detail(id, user=None):
     async with Session() as session:
         pair = (await session.execute(visible(user).where(Project.id == id))).first()
-        return await describe(session, user, *pair) if pair else missing
+        if not pair:
+            return missing
+        item = await describe(session, user, *pair)
+        if item["mine"] and not item["community"]:
+            history = []
+            for version in await session.scalars(
+                select(Version)
+                .where(Version.strategy_id == id)
+                .order_by(Version.revision.desc())
+            ):
+                metrics = await session.scalar(
+                    select(Result.metrics)
+                    .join(Job)
+                    .where(Job.owner == user, Job.version_id == version.id)
+                    .order_by(Job.id.desc())
+                    .limit(1)
+                )
+                history.append(
+                    {
+                        "version_id": version.id,
+                        "note": version.note,
+                        "revision": version.revision,
+                        "source_id": version.source_id,
+                        "summary": version.summary,
+                        "highlights": version.highlights,
+                        "how_it_works": version.how_it_works,
+                        "pool": version.pool,
+                        "kind": version.kind,
+                        "metrics": metrics,
+                        "readable": readable(pair[0], version),
+                    }
+                )
+            item["history"] = history
+        return item
 
 
 async def edit_description(id, user, body, **kwargs):
     async with Session.begin() as session:
         pair = (
             await session.execute(
-                visible(user).where(Project.id == id, Project.owner == user)
+                visible(user).where(
+                    Project.id == id, Project.owner == user, ~Project.community
+                )
             )
         ).first()
         if not pair:
@@ -260,13 +325,16 @@ async def copy_strategy(id, user, **kwargs):
             user,
             version,
         )
+        clone[1].restricted = not readable(project, version)
         return await describe(session, user, *clone), 201
 
 
 async def submit(body, user, **kwargs):
     async with Session.begin() as session:
         pair = (
-            await session.execute(visible(user).where(Version.id == body["version_id"]))
+            await session.execute(
+                versions(user).where(Version.id == body["version_id"])
+            )
         ).first()
         if not pair:
             return missing
@@ -302,7 +370,9 @@ async def submit(body, user, **kwargs):
 
 
 async def owned(session, id, user):
-    return await session.scalar(select(Job).where(Job.id == id, Job.owner == user))
+    return await session.scalar(
+        select(Job).where(Job.id == id, Job.kind == "backtest", Job.owner == user)
+    )
 
 
 async def status(id, user):
@@ -323,7 +393,11 @@ def read_result(result, day, snapshot):
             "positions": positions[day],
             "trades": [t for t in read("trades") if t["date"] == day],
         }
-    return {"metrics": result.metrics, "curve": read("curve"), "snapshot": snapshot}
+    return {
+        "metrics": read("metrics") if "metrics" in result.files else result.metrics,
+        "curve": read("curve"),
+        "snapshot": snapshot,
+    }
 
 
 async def result(id, user, day=None):

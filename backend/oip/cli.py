@@ -94,14 +94,18 @@ def backtest(
 
 
 def main():
-    # A fresh interpreter is needed for deterministic set iteration in native code.
-    if os.getenv("PYTHONHASHSEED") != "0":
-        raise SystemExit(
-            subprocess.call(
-                [sys.executable, "-m", "oip.cli", *sys.argv[1:]],
-                env={**os.environ, "PYTHONHASHSEED": "0"},
-            )
+    from oip.isolation import environment
+
+    raise SystemExit(
+        subprocess.call(
+            [sys.executable, "-m", "oip.worker", "--cli", *sys.argv[1:]],
+            env=environment(),
+            timeout=float(os.getenv("OIP_TIMEOUT", "900")),
         )
+    )
+
+
+def run_cli(argv):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(required=True)
     bt = sub.add_parser("backtest")
@@ -110,7 +114,7 @@ def main():
     bt.add_argument("--end", required=True)
     bt.add_argument("--params", type=json.loads)
     bt.add_argument("--slippage-bps", type=float)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     folder, result = backtest(
         args.strategy, args.start, args.end, args.params, slippage_bps=args.slippage_bps
     )

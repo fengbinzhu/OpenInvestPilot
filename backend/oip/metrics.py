@@ -11,6 +11,29 @@ YEAR = 252
 MIN_OOS = 60
 
 
+def classify(item):
+    import os
+
+    delta = item["weight_change"]
+    if not delta:
+        return "hold"
+    if not item["current_weight"]:
+        return "entry"
+    if abs(item["target_weight"]) < 1e-10:
+        return "exit"
+    return (
+        "minor"
+        if abs(delta) < float(os.getenv("OIP_SIGNAL_THRESHOLD", "0.01"))
+        else "major"
+    )
+
+
+def present(signal):
+    return dict(
+        signal, items=[dict(item, level=classify(item)) for item in signal["items"]]
+    )
+
+
 def trailing(points, months):
     end = date.fromisoformat(points[-1]["date"])
     year, month = divmod(end.year * 12 + end.month - 1 - months, 12)
