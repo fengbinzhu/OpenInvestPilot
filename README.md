@@ -1,19 +1,45 @@
 # OpenInvestPilot
 
-This repository contains a static frontend snapshot of [OpenInvestPilot](https://openinvestpilot.ai/) from 2026-12-16. The page includes its CSS and JavaScript in `index.html`. The production Cloudflare analytics script has been omitted.
+[在线演示](https://openinvestpilot.ai/) · [网站整体设计](docs/website-design.md) · [V1 内测技术方案与工作计划](docs/v1-plan.md)
 
-## Run locally
+OpenInvestPilot 是面向普通投资者的量化策略社区原型。你可以在策略广场挑选一条策略，查看它在不同交易日的持仓，复制到工作台调整参数，再比较回测结果。
 
-From the repository root, run the following with Python 3.
+> **当前仓库提供静态演示。** 行情由浏览器生成，回测和模拟交易使用合成数据。账号、评论和策略只保存在当前浏览器中。请使用演示账号，不要输入真实密码。演示结果不代表真实投资业绩。
+
+## 本地运行
+
+在仓库根目录使用 Python 3 启动静态服务器，无需安装项目依赖或构建前端。
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) and select **Try demo / Log in** → **Continue as Alex**. No build step is required.
+打开 [http://127.0.0.1:8000/](http://127.0.0.1:8000/)，选择 **Try demo / Log in** → **Continue as Alex**。右上角可切换语言和主题。部分机构标识依赖外部网络，离线时可能不显示。
 
-## Demo scope
+## 试用一条策略
 
-- Accounts, saved strategies and comments are stored in the current browser. Use demo credentials only.
-- Backtests and paper trading use synthetic data. This snapshot contains no trading backend, live data feed or model service.
-- Some institution logos are loaded from external sites and may be unavailable offline.
+1. 在 **Explore** 将市场切换至 **China A-Shares**，选择一条策略。
+2. 打开 **Backtest** 查看收益与回撤，再到 **Holdings** 选择日期，查看股票和现金的权重。
+3. 选择 **Open in Studio**，调整策略参数并点击 **Run backtest**，比较结果变化。
+4. 在策略详情点击 **Follow** 或 **Start paper trading**，到 **My Pilot** 查看关注列表和模拟跟踪记录。
+
+## 当前实现与 V1 目标
+
+| 能力 | 当前静态演示 | V1 内测目标 |
+| --- | --- | --- |
+| 账户与策略 | 浏览器本地保存 | 受邀用户登录、私有副本和组内分享 |
+| 回测 | JavaScript 在合成行情上计算 | 使用 A 股日线数据，由后台运行审核过的策略模板 |
+| 持仓与跟踪 | 查看模拟持仓和收益 | 核对调仓日成交，按交易日更新模拟账户 |
+| 工作台 | 本地规则编辑与参数搜索 | 修改模板参数，保存并查询可复核的回测结果 |
+
+AI 自动生成与进化、任意 Python 代码执行和实盘交易不在 V1 内测范围内。
+
+## 仓库内容
+
+| 文件 | 内容 |
+| --- | --- |
+| [index.html](index.html) | 前端页面、样式和交互逻辑。取自 2026 年 12 月 16 日的官网页面，已移除线上统计脚本。 |
+| [网站整体设计方案](docs/website-design.md) | 用户场景、导航、权限、策略版本、持仓与数据架构。 |
+| [V1 内测技术方案与工作计划](docs/v1-plan.md) | 功能范围、界面提案、技术选型、建议排期与上线条件。 |
+
+公开仓库仅收录可以公开的代码、文档和示例。请勿提交原始行情、内部策略、账户信息或密钥。
