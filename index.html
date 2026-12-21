@@ -648,6 +648,18 @@ to{stroke-dashoffset:0}
 #sourceEditor .editor label,.bench .editor small{color:#a2bcdf}
 
 #sourceEditor .editor textarea[readonly]{border-left-color:#627797}
+.sourceBlocks pre.hl{color:#d4d4d4;opacity:.82}
+.codeWrap{position:relative;background:#162b49;border-radius:6px;overflow:hidden;margin-top:4px}
+.codeWrap .hlLayer{position:absolute;inset:0;margin:0;padding:9px 12px;border:1px solid transparent;border-left-width:3px;white-space:pre;overflow:hidden;pointer-events:none;color:#d4d4d4;font:13px/1.7 Consolas,monospace}
+.codeWrap .hlLayer code{display:block;font:inherit}
+#sourceEditor .editor .codeWrap textarea{position:relative;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;margin:0}
+.codeWrap textarea::selection{background:#264f78}
+.tk-com{color:#6a9955}.tk-str{color:#ce9178}.tk-num{color:#b5cea8}.tk-fn{color:#dcdcaa}.tk-cls{color:#4ec9b0}.tk-ctl{color:#c586c0}.tk-kw{color:#569cd6}.tk-const{color:#4fc1ff}.tk-var{color:#9cdcfe}
+.runProgress{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px}
+.runProgress progress{width:100%;height:6px;accent-color:var(--blue)}
+.runProgress.succeeded{border-color:var(--pos)}
+.runProgress.failed,.runProgress.cancelled{border-color:var(--neg)}
+#paramsForm .runProgress .link{justify-self:start;width:auto}
 
 #saveCode input{background:#13253e;color:#dceaff;border-color:#405274}
 
@@ -1645,6 +1657,30 @@ async function generationForm(serial){
   paintJobs();
 }
 
+// Python highlighting with VS Code Dark+ token colours. Display only: code text is never modified.
+const pyControl=new Set('if elif else for while return import from as try except finally raise with break continue pass yield await assert del global nonlocal async'.split(' '));
+const pyStorage=new Set('def class lambda and or not in is True False None self cls'.split(' '));
+function highlightPy(code){
+  const re=/(#[^\n]*)|([rRbBfFuU]{0,2}(?:"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?))|(@[\w.]+)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_]\w*)/g;
+  let out='',last=0,prev='',m;
+  while((m=re.exec(code))){
+    if(!m[0]){re.lastIndex++;continue}
+    out+=esc(code.slice(last,m.index));last=re.lastIndex;
+    const t=m[0],span=c=>'<span class="tk-'+c+'">'+esc(t)+'</span>';
+    if(m[1])out+=span('com');else if(m[2])out+=span('str');else if(m[3])out+=span('fn');else if(m[4])out+=span('num');
+    else{
+      const call=/^\s*\(/.test(code.slice(last,last+40)),attr=code[m.index-1]==='.';
+      out+=prev==='def'?span('fn'):prev==='class'?span('cls'):!attr&&pyControl.has(t)?span('ctl'):!attr&&pyStorage.has(t)?span('kw'):call?span('fn'):/^[A-Z]/.test(t)&&!/^[A-Z0-9_]+$/.test(t)?span('cls'):/^[A-Z0-9_]+$/.test(t)&&t.length>1?span('const'):span('var');
+    }
+    prev=m[5]?t:'';
+  }
+  return out+esc(code.slice(last));
+}
+function paintCode(area){
+  const layer=area.previousElementSibling.firstElementChild;
+  layer.innerHTML=highlightPy(area.value)+'\n';
+  layer.style.transform=`translate(${-area.scrollLeft}px,${-area.scrollTop}px)`;
+}
 async function editor(v,serial){
   strategyRail(v);
   if(!v.readable){
@@ -1655,11 +1691,11 @@ async function editor(v,serial){
   const lines=src.code.split('\n'),parts=[];
   let from=0;
   for(const [a,b] of src.regions){
-    parts.push(`<pre>${esc(lines.slice(from,a-1).join('\n'))}</pre>`);
-    parts.push(`<label>EDIT · ${a}–${b}<textarea spellcheck="false" wrap="off" rows="${Math.min(25,b-a+2)}" ${src.editable?'':'readonly'}></textarea></label>`);
+    parts.push(`<pre class="hl">${highlightPy(lines.slice(from,a-1).join('\n'))}</pre>`);
+    parts.push(`<label>EDIT · ${a}–${b}<div class="codeWrap"><pre class="hlLayer" aria-hidden="true"><code></code></pre><textarea spellcheck="false" wrap="off" rows="${Math.min(25,b-a+2)}" ${src.editable?'':'readonly'}></textarea></div></label>`);
     from=b;
   }
-  parts.push(`<pre>${esc(lines.slice(from).join('\n'))}</pre>`);
+  parts.push(`<pre class="hl">${highlightPy(lines.slice(from).join('\n'))}</pre>`);
   $('sourceEditor').innerHTML=`<div class="workspace" data-version="${v.version_id}"><div class="panel editor"><h3>${ic("work")} strategy.py · v${v.revision}</h3>
     <div class="sourceBlocks">${parts.join('')}</div>
     ${src.editable?`<form id="saveCode"><label>${tr('Change summary','变更摘要')}<input required maxlength="500" name="note"></label><button class="dark">${tr('Save new private version','保存为新私有版本')}</button><p role="alert"></p></form>`:tr('Copy first to edit','复制为私有策略后才可编辑')}
@@ -1672,6 +1708,7 @@ async function editor(v,serial){
     if($('saveCode'))$('saveCode').elements.note.value=pending.note;
     editingSnapshot=null;
   }
+  edits.forEach(area=>{paintCode(area);area.addEventListener('input',()=>paintCode(area));area.addEventListener('scroll',()=>paintCode(area))});
   if(src.editable)$('saveCode').onsubmit=async e=>{
     e.preventDefault();e.submitter.disabled=true;
     const copy=[...lines];
@@ -1978,7 +2015,7 @@ function liveDetail(v){
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01')}"></label>
     <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available)}"></label>
-    <button class="dark">${ic('play')}${tr('Run backtest','运行回测')}</button></form></div>`:''}
+    <button class="dark">${ic('play')}${tr('Run backtest','运行回测')}</button><div id="runProgress" role="status" hidden></div></form></div>`:''}
     <div class="detailLayout">
       <section><h3>${label}</h3><p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div></section>
       <aside><div class="panel">${plainProfile(v)}</div>${adminForm(v)}${editing?'':signalPanel(v.shared?.signal)}</aside>
@@ -1993,10 +2030,22 @@ async function runForm(e,v,serial){
   const params=Object.fromEntries(Object.keys(v.params).map(k=>[k,Number(fields.get(k))]));
   const body={params,start:fields.get('start'),end:fields.get('end'),version_id:v.version_id};
   e.submitter.disabled=true;
+  runStarted=Date.now();followRun='pending';runProgress({id:'pending',status:'queued'});
   try{
     const job=await api('/backtests',body);
-    if(serial===viewSerial){$('runOutput').innerHTML='';watch(job,serial)}
-  }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;e.submitter.disabled=false}}
+    if(serial===viewSerial){$('runOutput').innerHTML='';followRun=job.id;watch(job,serial)}
+  }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;runProgress({status:'failed',error:error.message});e.submitter.disabled=false}}
+}
+// Visible progress next to the Run button. The API reports status only, so the bar is indeterminate.
+let followRun=null,runStarted=0;
+function runProgress(job){
+  const box=$('runProgress');if(!box)return;
+  const secs=Math.round((Date.now()-runStarted)/1000);
+  const busy=['queued','running'].includes(job.status);
+  box.hidden=false;box.className='runProgress '+job.status;
+  box.innerHTML=busy?`<div class="bar"><strong>${stateLabel(job.status)}</strong><small>${tr('Elapsed','已用时')} ${secs}s</small></div><progress></progress><small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running AKQuant backtest…','AKQuant 回测计算中…')}</small>`
+   :job.status==='succeeded'?`<div class="bar"><strong>${ic('check')}${tr('Done','已完成')}</strong><small>${tr('Took','用时')} ${secs}s</small></div><button type="button" class="link" onclick="$('runOutput').scrollIntoView({behavior:'smooth',block:'start'})">${tr('View result','查看结果')} ${ic('arrow')}</button>`
+   :`<div class="bar"><strong>${stateLabel(job.status)}</strong></div><small>${esc(job.error||'')}</small>`;
 }
 async function watch(job,serial){
   if(serial!==viewSerial)return;
@@ -2004,6 +2053,7 @@ async function watch(job,serial){
   const button=document.querySelector('#paramsForm button');
   if(button)button.disabled=busy;
   $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+' · '+JSON.stringify(job.inputs.params)+(job.error?' · '+job.error:'');
+  if(job.id===followRun)runProgress(job);
   try{
     if(busy){
       pollTimer=setTimeout(async()=>{
@@ -2011,7 +2061,7 @@ async function watch(job,serial){
       },600);
     }else if(job.status==='succeeded'){
       const result=await api('/backtests/'+job.id+'/result');
-      if(serial===viewSerial)paintResult(job.id,result);
+      if(serial===viewSerial){paintResult(job.id,result);if(job.id===followRun){followRun=null;$('runOutput').scrollIntoView({behavior:'smooth',block:'start'})}}
     }
   }catch(e){showError(e,serial)}
 }
