@@ -11,6 +11,29 @@ YEAR = 252
 MIN_OOS = 60
 
 
+def classify(item):
+    import os
+
+    delta = item["weight_change"]
+    if not delta:
+        return "hold"
+    if not item["current_weight"]:
+        return "entry"
+    if abs(item["target_weight"]) < 1e-10:
+        return "exit"
+    return (
+        "minor"
+        if abs(delta) < float(os.getenv("OIP_SIGNAL_THRESHOLD", "0.01"))
+        else "major"
+    )
+
+
+def present(signal):
+    return dict(
+        signal, items=[dict(item, level=classify(item)) for item in signal["items"]]
+    )
+
+
 def trailing(points, months):
     end = date.fromisoformat(points[-1]["date"])
     year, month = divmod(end.year * 12 + end.month - 1 - months, 12)
@@ -84,7 +107,17 @@ def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
         # The last close on or before finalization is only a base, not an OOS return.
         index = bisect_right([p["date"] for p in curve], oos_start)
         oos = period(curve[max(0, index - 1) :])
+    average = mean(p["nav"] for p in curve) * cash
+    cost = sum(t["fee"] + t["slippage"] for t in trades)
+    volume = sum(abs(t.get("quantity", 0) * t.get("price", 0)) for t in trades)
+    scale = YEAR / len(curve)
     return {
+        "accounting_version": "fills-v1",
+        "annual_turnover": volume * scale / (2 * average),
+        "annual_trades": len(trades) * scale,
+        "total_cost": cost,
+        "cost_initial": cost / cash,
+        "cost_average": cost / average,
         "nav": curve[-1]["nav"],
         "initial_cash": cash,
         "fees": fees,

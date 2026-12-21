@@ -13,6 +13,12 @@ x-service: &service
     OIP_WATCH_SECONDS: ${OIP_WATCH_SECONDS:-60}
     OIP_DAILY_WORKERS: ${OIP_DAILY_WORKERS:-2}
     OIP_TIMEOUT: ${OIP_TIMEOUT:-900}
+    OIP_REPLAY: ${OIP_REPLAY:-0}
+    OIP_COST_THRESHOLD: ${OIP_COST_THRESHOLD:-0.05}
+    OIP_SIGNAL_THRESHOLD: ${OIP_SIGNAL_THRESHOLD:-0.01}
+    OIP_EQUITY_TOLERANCE: ${OIP_EQUITY_TOLERANCE:-0.01}
+    OIP_GENERATION_TIMEOUT: ${OIP_GENERATION_TIMEOUT:-21600}
+    OIP_GENERATOR_CMD: ${OIP_GENERATOR_CMD:-}
     OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
     OIP_COLUMNS: ${OIP_COLUMNS:-}
     OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
@@ -59,6 +65,32 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
     command: ["python","-m","oip.worker"]
+  # Draft child sandbox. The database poller must stay outside this boundary.
+  # Requires a trusted launcher to stage one task and collect only its outputs.
+  worker-sandbox:
+    profiles: ["isolation-draft"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["python","-m","oip.worker","--child"]
+    network_mode: none
+    read_only: true
+    user: "65534:65534"
+    mem_limit: 4g
+    pids_limit: 64
+    cpus: 2
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, /cache, /task/runs]
+    volumes:
+      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
+    environment:
+      PYTHONHASHSEED: "0"
+      OIP_CHILD: "1"
+      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+      OIP_DATA_DIR: /market
+      OIP_STRATEGY_DIR: /task
+      OIP_CACHE_DIR: /cache
   daily:
     <<: *service
     volumes:

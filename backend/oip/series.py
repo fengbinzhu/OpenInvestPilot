@@ -5,12 +5,14 @@ import json
 import os
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from filelock import FileLock
 
-from oip.config import defaults, strategy_dir
-from oip.metrics import summarize
+from oip.config import defaults, strategy_dir, tolerance
+from oip.isolation import environment
+from oip.metrics import present, summarize
 
 
 def key(*values):
@@ -20,7 +22,9 @@ def key(*values):
 def prepare(version, start, cash, end, stamp):
     options, benchmark = defaults(start, end)
     options["initial_cash"] = float(cash)
-    digest = key("daily-v2", version.id, version.digest, options, benchmark, stamp)
+    digest = key(
+        "fills-v1", tolerance(), version.id, version.digest, options, benchmark, stamp
+    )
     root = strategy_dir() / version.code_ref
     runs = root / "runs"
     runs.mkdir(exist_ok=True)
@@ -39,14 +43,16 @@ def prepare(version, start, cash, end, stamp):
                 "digest": version.digest,
                 "params": version.params,
             }
-            subprocess.run(
-                [sys.executable, "-m", "oip.worker", "--child"],
-                env={**os.environ, "PYTHONHASHSEED": "0"},
-                check=True,
-                timeout=timeout,
-                input=json.dumps(args).encode(),
-                stdout=subprocess.DEVNULL,
-            )
+            with TemporaryDirectory(prefix="oip-job-") as cwd:
+                subprocess.run(
+                    [sys.executable, "-m", "oip.worker", "--child"],
+                    cwd=cwd,
+                    env=environment(),
+                    check=True,
+                    timeout=timeout,
+                    input=json.dumps(args).encode(),
+                    stdout=subprocess.DEVNULL,
+                )
             (runs / tmp).rename(folder)
     return str(folder.relative_to(strategy_dir()).as_posix())
 
@@ -120,7 +126,7 @@ def payload(close, day=None):
     return {
         "curve": [p for p in read(ref, "curve") if p["date"] <= last],
         "metrics": close.metrics,
-        "signal": close.signal,
+        "signal": present(close.signal),
         "snapshot": snapshot,
         "cash": close.cash,
     }

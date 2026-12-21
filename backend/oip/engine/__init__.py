@@ -1,6 +1,9 @@
 # Run the installed source unchanged and export the engine's own tables.
+import math
+
 import akquant as aq
 
+from oip.config import tolerance
 from oip.metrics import summarize
 
 
@@ -80,8 +83,12 @@ def run(
             )
     for items in positions.values():
         items.sort(key=lambda item: item["symbol"])
-    if daily:
-        balances = settle(curve, positions, trades, cash, nav)
+    balances = settle(curve, positions, trades, cash, nav)
+    final = float(result.equity_curve.iloc[-1])
+    if not math.isclose(curve[-1]["nav"] * cash, final, rel_tol=0, abs_tol=tolerance()):
+        raise ValueError(
+            "Settled terminal equity differs from AKQuant beyond OIP_EQUITY_TOLERANCE"
+        )
     fees = {k: options[k] for k in ("commission_rate", "stamp_tax_rate")}
     metrics = summarize(
         curve, trades, cash, fees, options["slippage"]["value"] * 10000, oos_start
@@ -106,7 +113,6 @@ def run(
 def settle(curve, positions, trades, initial, nav):
     """Settle all fills before marking positions. A multi-symbol AKQuant
     cash_curve sample can precede later executions with the same timestamp.
-    Only the daily publisher uses this accounting view.
     """
     from collections import defaultdict
     from math import fsum

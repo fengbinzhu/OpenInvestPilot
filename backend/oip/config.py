@@ -4,7 +4,21 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(ROOT / ".env")
+if not os.getenv("OIP_CHILD"):
+    load_dotenv(ROOT / ".env")
+
+
+def tolerance():
+    from math import isfinite
+
+    value = float(os.getenv("OIP_EQUITY_TOLERANCE", "0.01"))
+    if not isfinite(value) or value < 0:
+        raise ValueError("Invalid OIP_EQUITY_TOLERANCE")
+    return value
+
+
+def generation_timeout():
+    return float(os.getenv("OIP_GENERATION_TIMEOUT", "21600"))
 
 
 def strategy_dir():

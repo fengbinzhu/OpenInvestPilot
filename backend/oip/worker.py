@@ -5,12 +5,15 @@ import json
 import os
 import sys
 from datetime import timedelta
+from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from oip.config import strategy_dir
+from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
+from oip.errors import clean, public_error
+from oip.isolation import constrain, environment
 
 
 async def claim(timeout):
@@ -50,6 +53,8 @@ async def claim(timeout):
             return
         if changed.rowcount:
             job = await session.get(Job, candidate)
+            if job.kind == "generate":
+                job.deadline = now() + timedelta(seconds=generation_timeout() + 10)
             version = await session.get(Version, job.version_id)
             return job, version
 
@@ -61,12 +66,26 @@ async def execute(job, version, timeout):
     args.setdefault(
         "oos_start", version.oos_start.isoformat() if version.oos_start else None
     )
+    with TemporaryDirectory(prefix="oip-job-") as cwd:
+        err, returncode = await launch(args, timeout, cwd)
+    run = folder / "runs" / job.id
+    if returncode:
+        print(err.decode(errors="replace")[-12000:], file=sys.stderr)
+        error = run / "error.txt"
+        raise ValueError(
+            clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
+        )
+    return collect(job, version)
+
+
+async def launch(args, timeout, cwd):
     child = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "oip.worker",
         "--child",
-        env={**os.environ, "PYTHONHASHSEED": "0"},
+        env=environment(),
+        cwd=cwd,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
@@ -79,12 +98,10 @@ async def execute(job, version, timeout):
         if child.returncode is None:
             child.kill()
             await child.wait()
-    run = folder / "runs" / job.id
-    if child.returncode:
-        print(err.decode(errors="replace")[-1500:], file=sys.stderr)
-        if (run / "error.txt").exists():
-            raise ValueError((run / "error.txt").read_text("utf-8"))
-        raise ValueError("Engine process failed. Check worker logs.")
+    return err, child.returncode
+
+
+def collect(job, version):
     files = {
         key: f"{version.code_ref}/runs/{job.id}/{key}.json"
         for key in ("curve", "trades", "positions", "metrics", "snapshot", "inputs")
@@ -97,6 +114,34 @@ async def execute(job, version, timeout):
     return Result(job_id=job.id, metrics=read("metrics"), files=files), read("snapshot")
 
 
+async def generate(job):
+    from oip.generate import build, save
+
+    task = asyncio.create_task(build(job))
+    try:
+        async with asyncio.timeout(generation_timeout()):
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.25)
+                async with Session() as db:
+                    if (await db.get(Job, job.id)).status != "running":
+                        return
+            result = task.result()
+            async with Session.begin() as db:
+                change = await db.execute(
+                    update(Job)
+                    .where(Job.id == job.id, Job.status == "running")
+                    .values(status="succeeded", slot=None, finished=now())
+                )
+                if change.rowcount:
+                    snapshot = await save(db, job, result)
+                    await db.execute(
+                        update(Job).where(Job.id == job.id).values(snapshot=snapshot)
+                    )
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 async def once(timeout=None):
     timeout = timeout or float(os.getenv("OIP_TIMEOUT", "900"))
     pair = await claim(timeout)
@@ -106,11 +151,20 @@ async def once(timeout=None):
     result = error = None
     snapshot = job.snapshot
     try:
+        if job.kind == "generate":
+            await generate(job)
+            return True
         result, snapshot = await execute(job, version, timeout)
     except TimeoutError:
-        error = "Backtest timed out"
+        error = (
+            "Generation timed out" if job.kind == "generate" else "Backtest timed out"
+        )
     except ValueError as exc:
-        error = str(exc)[:500]
+        error = (
+            clean(str(exc))
+            if job.kind == "backtest"
+            else "Generation failed validation"
+        )
     except Exception:  # noqa: BLE001 - record failure and keep polling
         import traceback
 
@@ -135,12 +189,18 @@ async def once(timeout=None):
 
 async def initialize_accounts():
     from oip.daily import process
-    from oip.db import Paper
+    from oip.db import DailyState, Paper
 
     async with Session() as db:
         pending = await db.scalar(
             select(Paper.id)
-            .where(Paper.close_id.is_(None), Paper.error.is_(None))
+            .where(
+                ~Paper.frozen,
+                Paper.start
+                <= select(DailyState.asof).where(DailyState.id == 1).scalar_subquery(),
+                Paper.close_id.is_(None),
+                Paper.error.is_(None),
+            )
             .limit(1)
         )
     if pending:
@@ -165,20 +225,29 @@ async def poll():
 
 
 def child():
+    constrain()
     from oip.cli import backtest
 
     args = json.load(sys.stdin)
     try:
         backtest(**args)
-    except ValueError as exc:
+    except Exception as exc:
         folder = strategy_dir() / args["path"] / "runs" / args["job_id"]
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "error.txt").write_text(str(exc)[:500], encoding="utf-8")
+        (folder / "error.txt").write_text(public_error(exc), encoding="utf-8")
         raise
 
 
 if __name__ == "__main__":
-    if "--child" in sys.argv:
+    if sys.argv[1:2] == ["--cli"]:
+        constrain()
+        from oip.cli import run_cli
+
+        try:
+            run_cli(sys.argv[2:])
+        except Exception as exc:  # noqa: BLE001 - sanitize the CLI boundary
+            raise SystemExit(public_error(exc)) from None
+    elif "--child" in sys.argv:
         child()
     else:
         asyncio.run(poll())

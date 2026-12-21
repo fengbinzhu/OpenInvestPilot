@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from oip import data
-from oip.config import ROOT, defaults, strategy_dir
+from oip.config import ROOT, defaults, strategy_dir, tolerance
 from oip.strategy import check_params, fingerprint, validate_strategy
 
 
@@ -58,6 +58,8 @@ def backtest(
     folder = parent / "runs" / (job_id or uuid4().hex)
     folder.mkdir(parents=True)
     snapshot.update(
+        accounting_version="fills-v1",
+        equity_tolerance=tolerance(),
         pythonhashseed=os.getenv("PYTHONHASHSEED"),
         engine=options,
         edit_regions=meta["edit_regions"],
@@ -92,14 +94,28 @@ def backtest(
 
 
 def main():
-    # A fresh interpreter is needed for deterministic set iteration in native code.
-    if os.getenv("PYTHONHASHSEED") != "0":
+    from tempfile import TemporaryDirectory
+
+    from oip.isolation import environment
+
+    argv = sys.argv[1:]
+    for i, part in enumerate(argv):
+        if part == "--strategy" and i + 1 < len(argv):
+            argv[i + 1] = str(Path(argv[i + 1]).resolve())
+        elif part.startswith("--strategy="):
+            argv[i] = "--strategy=" + str(Path(part.partition("=")[2]).resolve())
+    with TemporaryDirectory(prefix="oip-job-") as cwd:
         raise SystemExit(
             subprocess.call(
-                [sys.executable, "-m", "oip.cli", *sys.argv[1:]],
-                env={**os.environ, "PYTHONHASHSEED": "0"},
+                [sys.executable, "-m", "oip.worker", "--cli", *argv],
+                cwd=cwd,
+                env=environment(),
+                timeout=float(os.getenv("OIP_TIMEOUT", "900")),
             )
         )
+
+
+def run_cli(argv):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(required=True)
     bt = sub.add_parser("backtest")
@@ -108,7 +124,7 @@ def main():
     bt.add_argument("--end", required=True)
     bt.add_argument("--params", type=json.loads)
     bt.add_argument("--slippage-bps", type=float)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     folder, result = backtest(
         args.strategy, args.start, args.end, args.params, slippage_bps=args.slippage_bps
     )

@@ -15,6 +15,15 @@ nav button,.link,.planname{color:var(--ink);background:transparent}#themeToggle{
 .live{max-width:1340px;margin:auto;padding:24px 0}.live h2{margin:12px 0 24px}.live .bar{margin:16px 0}.live .bar input{max-width:340px}.live td small{display:block}.runform,.tiles,.report{display:grid;gap:16px}.runform{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end}.runform input{display:block;width:100%;margin-top:8px}.tiles{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:24px 0}.tiles strong{display:block;font-size:clamp(16px,1.4vw,23px);font-variant-numeric:tabular-nums}.report{grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr)}#dayPicker{width:100%;accent-color:var(--teal)}#dayInfo p{font-size:14px}#navPlot{margin:20px 0}#jobState{overflow-wrap:anywhere}.live .directory{width:100%}@media(max-width:850px){.report{grid-template-columns:1fr}}
 .profileGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.profileGrid>div{border-top:2px solid var(--teal);padding:14px 0}.profileGrid p{margin:8px 0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}.editor{margin:16px 0}.editor summary{cursor:pointer;color:var(--teal)}.editor textarea{width:100%;display:block}.presets{margin:12px 0;gap:6px;flex-wrap:wrap}.presets button,.live th button{font-size:13px;padding:6px 9px}.live .cohort td{background:var(--soft);color:var(--teal);text-align:left;font-size:13px}.live .directory td,.live .directory th{white-space:nowrap;padding:12px 8px}.periodTable{margin-top:18px}.periodTable table{width:100%;font-variant-numeric:tabular-nums}.periodTable td,.periodTable th{white-space:normal;text-align:right;padding:9px}.periodTable td:first-child,.periodTable th:first-child{text-align:left}@media(max-width:760px){.profileGrid{grid-template-columns:1fr;gap:0}.periodTable{padding:8px}.periodTable td,.periodTable th{padding:6px;font-size:12px}}
 .runform[hidden]{display:none!important}.live .signals{margin:16px 0;padding:16px}.signals summary,.editor summary{cursor:pointer;font-weight:650}.signals .scroll{max-height:285px}.signals small{display:block;margin:9px 0}.signals th,.signals td{text-align:left;padding:9px;white-space:nowrap}.accountgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px}.accountgrid article{min-width:0}.asof{margin:16px 0;color:var(--teal);font-size:14px}.live .actions{margin:20px 0;gap:12px;flex-wrap:wrap}.actions button:not(.dark){border:1px solid var(--line);border-radius:12px;padding:10px 18px}.signals .directory{min-width:520px}.live .editor input[type=checkbox]{width:auto}.live article+.panel{margin-top:14px}
+.live.workspace,.workspace{display:grid;grid-template-columns:minmax(0,3fr) minmax(180px,1fr);gap:20px;align-items:start;margin-block:20px}
+.workspace .editor{min-width:0}.workspace select,.editor input:not([type=checkbox]),.editor select,.editor textarea,.sourceBlocks pre,#discussion input{background:transparent;color:inherit;border:1px solid var(--line);border-radius:9px;padding:10px;width:100%;max-width:100%}
+.editor label,.editor select,.editor input:not([type=checkbox]){display:block;margin:10px 0}
+.sourceBlocks pre,.sourceBlocks textarea,.workspace pre{overflow:auto;font:13px/1.6 Consolas,monospace;white-space:pre}
+.sourceBlocks pre{opacity:.78;border:0}.sourceBlocks textarea:not([readonly]){border-color:var(--teal)}
+.warning{color:#c5782c;font-size:14px}.major{font-weight:700;color:var(--teal)}
+.replies{border-left:2px solid var(--line);padding-left:18px}#discussion form{display:flex;gap:8px;margin-block:14px}#discussion p{overflow-wrap:anywhere}
+#discussion article,#jobs article{padding:14px 0;border-top:1px solid var(--line)}
+@media(max-width:720px){.live.workspace,.workspace{grid-template-columns:minmax(0,1fr)}}
 </style><header><button class="brand" onclick="go('Home')"><span class="logo"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="M5 34 26 4l17 9-21 31-3-16z" fill="#29d3bf"/><path d="m10 34 27-20-16 25-2-12z" fill="#10375b"/><path d="m5 34 14-7 18-13-13 5z" fill="#b7f8e9"/></svg></span><span class="wordmark">OpenInvestPilot<i>AI-native investing pilot for everyone</i></span></button><nav id="nav"></nav><div class="utilities"><button id="themeToggle" type="button" onclick="toggleTheme()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></g><path class="moon" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4 8.8 8.8 0 1 0 20.6 14.2Z"/></svg></button><select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">English</option><option value="zh-CN">简体中文</option></select><button id="account" onclick="auth()"></button></div></header><main id="app"></main><footer><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</footer><dialog id="modal"></dialog><div id="notice" hidden role="status"></div><script>
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),markets=['US Equities','China A-Shares','Crypto'];
@@ -32,9 +41,9 @@ let db=JSON.parse(storage.getItem('oip_demo_v1')||'{"users":{},"plans":[],"comme
 const save=()=>storage.setItem('oip_demo_v1',JSON.stringify(db)),me=()=>db.users[db.user],all=()=>[...base,...db.plans.filter(p=>p.public||p.owner===db.user)],publicPlans=()=>all().filter(p=>p.owner==='Official'||p.public);
 function toast(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('notice').hidden=true,2600)}
 function need(fn){if(me())fn();else backendAction(()=>go('Studio'))}
-function go(n){
+function go(n,keepPilot=false){
  if(!me()&&!account&&['Studio','My Pilot'].includes(n))return backendAction(()=>go(n));
- if(!me()&&!['A-Shares','Studio'].includes(n))pilot=null;
+ if(!me()&&!keepPilot)pilot=null;
  building=false;page=n;render();scrollTo(0,0)}
 function startStudio(p){if(!me())return auth();need(()=>{studio={source:p,market:p.market,assets:[...p.assets],name:p.name+' Remix',code:pythonSource(p.rule),result:null,history:[],mode:'Edit code'};go('Studio')})}
 function openPlan(id){selected=all().find(p=>p.id===id)||base[0];tab='Overview';period='Full history';go('Plan')}
@@ -218,7 +227,7 @@ function commit(pub,track){const s=studio;if(!s.result)return;if(!s.name.trim())
 let account=null, pilot=null, pilotCatalog=[], activeRun=null, pollTimer, viewSerial=0, requestDay=0;
 const tr=(en,zh)=>currentLang==='en'?en:zh;
 const percent=n=>(n*100).toFixed(3)+'%';
-const stateLabel=s=>({queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
+const stateLabel=s=>({cancelled:tr('Cancelled','已取消'),queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
 
 async function api(path,body,method='POST'){
   const r=await fetch('/api'+path,body===undefined?{cache:'no-store'}:{
@@ -262,7 +271,7 @@ function backendAction(fn){
   afterLogin=fn;auth();
 }
 function showPilot(id,edit=false){
-  pilot=id;go(edit?'Studio':'A-Shares');
+  pilot=id;go(edit?'Studio':'A-Shares',true);
 }
 async function copyPilot(id){
   try{const v=await api('/strategies/'+id+'/copy',null);showPilot(v.id,true)}
@@ -283,11 +292,191 @@ function metricText(key,value){
   return ['beta','sharpe','calmar','r_squared'].includes(key)?value.toFixed(3):percent(value);
 }
 let pilotSort='sharpe',pilotDirection=-1;
-const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','return_1m','return_3m'];
+const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','annual_turnover','cost_initial','return_1m','return_3m'];
+const isPublic=v=>v.official||v.community;
+const sourceName=v=>v.official?tr('Official','官方'):v.community?tr('Community','社区'):tr('Private','私有');
+const placeholderTag=()=>`<b class="warning">${tr('Placeholder generator · not AI','占位生成器，非 AI 结果')}</b>`;
+const costTag=m=>m?.cost_initial>feed.cost_threshold?`<b class="warning">${tr('High cost','高成本')}</b>`:'';
+const frozenTag=p=>p.frozen?`<p class="warning">${tr('Strategy withdrawn by its author','策略已被作者撤回')}</p>`:'';
+const chatSpace=()=>`<aside class="panel"><small>STUDIO</small><h3>${tr('AI chat','AI 对话')}</h3>${tr('Reserved for a future service','接口预留，服务待组内确认')}</aside>`;
+
+async function generationForm(serial){
+  const data=await api('/studio');
+  if(serial!==viewSerial)return;
+  $('generator').innerHTML=`<section class="live workspace"><div class="panel editor">
+    <h3>${tr('Generate a private strategy','生成私有策略')}</h3>${data.placeholder?placeholderTag():''}
+    <form id="generateForm"><label>${tr('Strategy type','策略类型')}<select name="kind"><option value="time">${tr('Timing · one stock','择时 · 单只股票')}</option><option value="cross">${tr('Cross section','截面')}</option></select></label>
+    <label>${tr('Historical CSI 300 members · Ctrl to select multiple','沪深 300 历史成分股 · 按 Ctrl 多选')}<select multiple size="5" name="pool" required>${data.pool.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
+    <label>${tr('Constraints','约束说明')}<textarea required name="constraints" maxlength="3000"></textarea></label>
+    <button class="dark">${tr('Submit generation','提交生成任务')}</button></form><div id="jobs" aria-live="polite"></div></div>${chatSpace()}</section>`;
+  $('generateForm').onsubmit=async e=>{
+    e.preventDefault();
+    const f=new FormData(e.target);
+    e.submitter.disabled=true;
+    try{
+      const j=await api('/generations',{pool:f.getAll('pool'),kind:f.get('kind'),constraints:f.get('constraints')});
+      data.jobs.unshift(j);paintJobs();
+    }catch(e){toast(e.message)}finally{e.submitter.disabled=false}
+  };
+  let timer;
+  function paintJobs(){
+    clearTimeout(timer);
+    if(serial!==viewSerial)return;
+    const active=j=>['queued','running'].includes(j.status);
+    $('jobs').innerHTML=data.jobs.map(j=>`<article><strong>${stateLabel(j.status)}</strong> · #${j.id.slice(-6)} ${j.placeholder?placeholderTag():''}
+       ${active(j)?`<p>${j.position?tr('Queue position ','排队位置 ')+j.position+' · ':''}${tr('Estimated up to ','预计最长 ')}${j.limit/3600} h <button data-cancel="${j.id}">${tr('Cancel','取消任务')}</button></p>`:esc(j.error||'')}
+       ${j.project_id?`<button onclick="showPilot('${j.project_id}',true)">${tr('Open strategy & automatic backtest','查看策略和自动回测')}</button>`:''}</article>`).join('');
+    $('jobs').querySelectorAll('[data-cancel]').forEach(b=>b.onclick=async()=>{
+      try{await api('/generations/'+b.dataset.cancel+'/cancel',null);await refresh()}catch(e){toast(e.message)}
+    });
+    if(data.jobs.some(active))timer=setTimeout(refresh,1000);
+  }
+  async function refresh(){
+    if(serial!==viewSerial)return;
+    try{
+      for(const j of data.jobs)if(['queued','running'].includes(j.status))Object.assign(j,await api('/generations/'+j.id));
+      paintJobs();
+    }catch(e){toast(e.message)}
+  }
+  paintJobs();
+}
+
+async function editor(v,serial){
+  if(!v.readable){
+    $('sourceEditor').textContent=tr('Source code is private. Backtests remain available.','源码未公开，仍可运行回测。');return;
+  }
+  const src=await api('/versions/'+v.version_id+'/code');
+  if(serial!==viewSerial)return;
+  const lines=src.code.split('\n'),parts=[];
+  let from=0;
+  for(const [a,b] of src.regions){
+    parts.push(`<pre>${esc(lines.slice(from,a-1).join('\n'))}</pre>`);
+    parts.push(`<label>EDIT · ${a}–${b}<textarea spellcheck="false" wrap="off" rows="${Math.min(25,b-a+2)}" ${src.editable?'':'readonly'}></textarea></label>`);
+    from=b;
+  }
+  parts.push(`<pre>${esc(lines.slice(from).join('\n'))}</pre>`);
+  $('sourceEditor').innerHTML=`<div class="workspace"><div class="panel editor"><h3>strategy.py · v${v.revision}</h3>
+    <div class="sourceBlocks">${parts.join('')}</div>
+    ${src.editable?`<form id="saveCode"><label>${tr('Change summary','变更摘要')}<input required maxlength="500" name="note"></label><button class="dark">${tr('Save new private version','保存为新私有版本')}</button><p role="alert"></p></form>`:tr('Copy first to edit','复制为私有策略后才可编辑')}
+    ${src.base_id?`<details><summary>${tr('Compare source','与来源对比代码')} · ${esc(v.note||'')}</summary><pre>${esc(src.diff||tr('Identical','代码相同'))}</pre></details>`:''}</div>${chatSpace()}</div>`;
+  const edits=$('sourceEditor').querySelectorAll('textarea');
+  src.regions.forEach(([a,b],i)=>edits[i].value=lines.slice(a-1,b).join('\n').replace(/\r$/,''));
+  if(src.editable)$('saveCode').onsubmit=async e=>{
+    e.preventDefault();e.submitter.disabled=true;
+    const copy=[...lines];
+    src.regions.forEach(([a,b],i)=>{
+      const cr=lines[a-1].endsWith('\r')?'\r':'';
+      copy[a-1]=edits[i].value.split('\n').join(cr+'\n')+cr;
+      copy.fill(null,a,b);
+    });
+    try{
+      await api('/versions/'+v.version_id+'/edit',{note:new FormData(e.target).get('note'),code:copy.filter(x=>x!==null).join('\n')});
+      if(serial===viewSerial)render();
+    }catch(err){e.target.querySelector('p').textContent=err.message;e.submitter.disabled=false}
+  };
+  if(src.base_id){
+    const compare=document.createElement('button');
+    compare.type='button';compare.textContent=tr('Backtest both versions','同区间对比回测');
+    $('paramsForm').append(compare);
+    compare.onclick=async()=>{
+      if(!$('paramsForm').reportValidity())return;
+      const f=new FormData($('paramsForm'));
+      compare.disabled=true;
+      const box=$('comparison');
+      try{
+        const jobs=await Promise.all([src.base_id,v.version_id].map(version_id=>api('/backtests',{version_id,start:f.get('start'),end:f.get('end'),params:Object.fromEntries(Object.keys(v.params).map(k=>[k,Number(f.get(k))]))})));
+        while(serial===viewSerial){
+          const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
+          box.textContent=states.map(j=>stateLabel(j.status)).join(' / ');
+          for(const j of states)if(j.error)throw Error(j.error);
+          if(states.every(j=>j.status==='succeeded'))break;
+          await new Promise(r=>setTimeout(r,750));
+        }
+        if(serial!==viewSerial)return;
+        const [a,b]=await Promise.all(jobs.map(j=>api('/backtests/'+j.id+'/result')));
+        if(serial!==viewSerial)return;
+        box.innerHTML=`<table class="directory"><thead><tr><th>${f.get('start')} — ${f.get('end')}</th><th>${tr('Source','来源')}</th><th>v${v.revision}</th></tr></thead><tbody>${Object.entries(performanceFields()).map(([k,n])=>`<tr><td>${n}</td><td>${metricText(k,a.metrics.full[k])}</td><td>${metricText(k,b.metrics.full[k])}</td></tr>`).join('')}</tbody></table>`;
+        $('jobState').textContent=tr('Both backtests finished','两个版本均已完成回测');paintResult(jobs[1].id,b);
+      }catch(e){box.textContent=e.message}finally{compare.disabled=false}
+    };
+  }
+}
+
+async function discussion(v,serial){
+  const path='/versions/'+v.version_id+'/comments', rows=await api(path);
+  if(serial!==viewSerial)return;
+  const form=id=>account?`<form data-parent="${id}"><input aria-label="${tr('Comment','评论')}" required maxlength="1500"><button>${id?tr('Reply','回复'):tr('Post comment','发表评论')}</button></form>`:'';
+  const renderComment=c=>`<article><small>${esc(c.author)} · ${esc(c.created)}</small><p>${esc(c.text??tr('Deleted','已删除'))}</p>
+    ${c.can_delete?`<button data-remove="${c.id}">${tr('Delete','删除')}</button>`:''}
+    ${c.parent_id?'':`<div class="replies">${rows.filter(x=>x.parent_id===c.id).map(renderComment).join('')}${c.text?form(c.id):''}</div>`}</article>`;
+  const area=$('discussion');
+  area.innerHTML=`<h3>${tr('Discussion','讨论')} · v${v.revision}</h3>${form('')}${rows.filter(x=>!x.parent_id).map(renderComment).join('')||tr('No comments yet','暂无评论')}`;
+  area.querySelectorAll('form').forEach(f=>f.onsubmit=async e=>{
+    e.preventDefault();
+    try{await api(path,{text:f.querySelector('input').value,parent_id:f.dataset.parent||undefined});await discussion(v,serial)}catch(e){toast(e.message)}
+  });
+  area.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
+    try{await api('/comments/'+b.dataset.remove+'/delete',null);await discussion(v,serial)}catch(e){toast(e.message)}
+  });
+}
+function publication(v){
+  if(!v.mine)return '';
+  if(v.community)return `<button id="withdraw">${tr('Withdraw publication','撤回发布')}</button>`;
+  return `<details class="panel editor" id="preview"><summary>${tr('Preview publication','预览发布到社区')}</summary>
+    <form id="publish"><label>${tr('Name','名称')}<input name="name" required maxlength="128" value="${esc(v.name)}"></label>
+    <label>${tr('Version','版本')}<select id="publishVersion">${v.history.map(r=>`<option value="${r.version_id}">v${r.revision} · ${esc(r.note||'')}</option>`).join('')}</select></label>
+    <div id="previewBody"></div>
+    <label><input type="checkbox" name="code_public"> ${tr('Make code public','公开代码')}</label>
+    <small>${tr('Personal records remain private. Shared results update after close.','个人记录保持私有，盘后计算社区共享结果。')}</small>
+    <button class="dark">${tr('Publish this version','发布此版本')}</button></form></details>`;
+}
+function bindPublication(v){
+  if($('withdraw'))$('withdraw').onclick=async()=>{
+    if(!confirm(tr('Withdraw and freeze followers’ simulations?','确认撤回并冻结其他用户的关联模拟账户？')))return;
+    try{await api('/strategies/'+v.id+'/withdraw',null);go('My Pilot')}catch(e){toast(e.message)}
+  };
+  if(!$('publish'))return;
+  const choose=$('publishVersion'),check=$('publish').elements.code_public;
+  choose.onchange=()=>{
+    const r=v.history.find(x=>x.version_id===choose.value);
+    check.checked=false;check.disabled=!r.readable;
+    $('previewBody').innerHTML=`<p>${tr('Source version','来源版本')} · ${esc(r.source_id||'—')}</p><p>${universe(r)}</p>
+      <p>${esc(r.summary||'—')}</p><p>${esc(r.how_it_works||'—')}</p><p>${esc(r.highlights||'—')}</p>
+      ${r.metrics?periodTable(r.metrics):tr('No completed backtest','暂无已完成回测')}`;
+  };
+  choose.onchange();
+  $('preview').addEventListener('completed',e=>{
+    v.history[0].metrics=e.detail;
+    const share=check.checked;
+    choose.onchange();
+    check.checked=share&&!check.disabled;
+  });
+  $('preview').ontoggle=async()=>{
+    if(!$('preview')?.open)return;
+    try{
+      const fresh=await api('/strategies/'+v.id);
+      if(choose.isConnected&&fresh.version_id===v.version_id){
+        v.history=fresh.history;
+        const share=check.checked;
+        choose.onchange();
+        check.checked=share&&!check.disabled;
+      }
+    }catch(e){toast(e.message)}
+  };
+  $('publish').onsubmit=async e=>{
+    e.preventDefault();e.submitter.disabled=true;
+    try{
+      const pub=await api('/versions/'+choose.value+'/publish',{name:new FormData(e.target).get('name'),code_public:check.checked});
+      showPilot(pub.id);
+    }catch(err){toast(err.message);e.submitter.disabled=false}
+  };
+}
+
 function pilotList(){
   const mine=page==='My Pilot';
   return `<section class="live"><small>AKQuant · ${tr('Daily bars','日线')}</small><h2>${mine?tr('My strategies','我的策略'):tr('A-share strategies','A 股策略')}</h2>
     ${page==='Explore'?marketNav():''}
+    ${page==='Explore'?`<select id="sourceFilter" onchange="filterPilots()"><option value="">${tr('All sources','全部来源')}</option><option value="official">${tr('Official','官方')}</option><option value="community">${tr('Community','社区')}</option></select>`:''}
     <div class="bar"><input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()">
     <small>${tr('OOS ranking · Full period shown if no OOS data','样本外同口径排名 · 无样本外数据时展示全区间')}</small></div>
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
@@ -298,15 +487,17 @@ function sortPilots(key){
 }
 function filterPilots(){
   const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
+  fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');
   $('pilotHead').innerHTML='<tr>'+['name','status',...columns].map(key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${key===pilotSort?pilotDirection>0?' ↑':' ↓':''}</button></th>`).join('')+'</tr>';
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
-    if(page==='My Pilot'&&v.official&&!v.latest&&!v.following)continue;
+    if(page==='Explore'&&(v.hidden||!isPublic(v)||($('sourceFilter').value&&!v[$('sourceFilter').value])))continue;
+    if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
     if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
-    const j=v.official&&page!=='Studio'?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
-    const item={v,j,m,s,o:o||m?.full,name:v.name,status:j?.status||''};
-    if(!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
+    const j=isPublic(v)&&page!=='Studio'?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
+    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||''};
+    if(v.hidden||!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
     const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(item);
@@ -320,9 +511,9 @@ function filterPilots(){
     let note=j?stateLabel(j.status):tr('Awaiting update','等待更新');
     if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
     else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
-    else if(o&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
+    else if(m&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
     return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
-      <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small></td>
+      <small>${sourceName(v)} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small><small>${s?.start?s.start+' — '+s.end:''} ${costTag(m)} ${v.placeholder?placeholderTag():''} ${v.hidden?tr('Hidden','已隐藏'):''}</small></td>
       <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
       ${columns.map(k=>'<td>'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
@@ -334,8 +525,13 @@ function filterPilots(){
     html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
   }
   if(unranked.length){
-    unranked.sort(compare);
-    html+=heading(tr('Not ranked','暂不排名'))+unranked.map(v=>row(v,null)).join('');
+    const buckets=new Map();
+    for(const item of unranked){
+      const label=item.s?.start?item.s.start+' — '+item.s.end:'';
+      if(!buckets.has(label))buckets.set(label,[]);
+      buckets.get(label).push(item);
+    }
+    for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+label)+items.sort(compare).map(v=>row(v,null)).join('');
   }
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
 }
@@ -365,7 +561,7 @@ function plainProfile(v){
   const frequency={daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency||'—';
   return `<div class="profileGrid">${Object.entries(fields).map(([k,label])=>`<div><small>${label}</small><p>${esc(tr(v[k],exampleText[v[k]]||v[k])||'—')}</p></div>`).join('')}</div>
   <p>${esc(v.tags.join(' · '))}　${tr('Rebalance','调仓')} · ${esc(frequency)}　${tr('Threshold','再平衡阈值')} · ${v.rebalance_threshold==null?'—':percent(v.rebalance_threshold)}　${tr('OOS boundary','样本外分界')} · ${esc(v.oos_start||'—')}</p>
-  ${v.official?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
+  ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
     ${Object.entries(fields).map(([k,label],i)=>`<label>${label}<textarea rows="2" maxlength="${[500,3000,1500][i]}" name="${k}">${esc(v[k])}</textarea></label>`).join('')}
     <button class="dark">${tr('Save','保存')}</button></form></details>`}`;
 }
@@ -377,9 +573,10 @@ async function saveProfile(event,id){
   }catch(e){toast(e.message)}
 }
 function periodTable(m){
-  if(!m.full)return '<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
+  const legacy=m.accounting_version==='akquant-legacy'?'<p class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</p>':'';
+  if(!m.full)return legacy+'<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
   const fields=performanceFields();
-  return `<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
+  return legacy+`<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
     <th>${tr('Out of sample','样本外')} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
     <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${label}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
     <p class="muted">${tr('Returns after the boundary only. A dash means insufficient data or an undefined statistic.','样本外只计算分界日之后的收益。数据不足或指标无定义时显示短横线。')}</p></div>`;
@@ -399,17 +596,17 @@ function liveDetail(v){
   const inputs=v.latest?.inputs, params=inputs?.params||v.params;
   return `<section class="live"><div class="bar"><button onclick="market=markets[1];go('Explore')">← Explore</button>
     <button onclick="backendAction(()=>copyPilot('${v.id}'))">${tr('Make private copy','复制为私有策略')}</button></div>
-    <small>${v.official?tr('Official','官方'):tr('Private','私有')} · ${universe(v)} · AKQuant</small>
-    <h2>${esc(v.name)}</h2>${v.profile_draft?'<small>草稿 · 待组内确认</small>':''}${plainProfile(v)}${adminForm(v)}${toolsFor(v)}
+    <small>${sourceName(v)} · ${universe(v)} · AKQuant</small>
+    <h2>${esc(v.name)}</h2>${v.placeholder?placeholderTag():''}${v.profile_draft?'<small>草稿 · 待组内确认</small>':''}${plainProfile(v)}${adminForm(v)}${toolsFor(v)}${publication(v)}${page==='Studio'?'<div id="sourceEditor"></div>':''}
     ${page!=='Studio'?signalPanel(v.shared?.signal):''}
-    <h3>${page==='Studio'||!v.official?tr('Personal backtest','个人历史回测'):tr('Shared historical backtest','共享历史回测')}</h3>
+    <h3>${page==='Studio'||!isPublic(v)?tr('Personal backtest','个人历史回测'):tr('Shared historical backtest','共享历史回测')}</h3>
     ${page==='Studio'?`<form id="paramsForm" class="panel runform">
     ${Object.keys(v.limits).length?'':`<small>${tr('Read-only parameters. Choose a date range to run.','参数只读，可选择日期区间回测。')}</small>`}
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01')}"></label>
     <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available)}"></label>
     <button class="dark">${tr('Run backtest','运行回测')}</button></form>`:`<button class="dark" onclick="backendAction(()=>showPilot('${v.id}',true))">${tr('Open in Studio','在工作台打开')}</button>`}
-    <p id="jobState" role="status"></p><div id="runOutput"></div></section>`;
+    <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>${isPublic(v)?'<div id="discussion" class="panel"></div>':''}</section>`;
 }
 async function runForm(e,v,serial){
   e.preventDefault();
@@ -441,6 +638,10 @@ async function watch(job,serial){
 }
 function paintResult(id,result,range='All'){
   const {metrics:m,snapshot:s}=result;
+  if($('publish')&&!id.startsWith('/')){
+    const preview=$('preview');
+    if(preview)preview.dispatchEvent(new CustomEvent('completed',{detail:m}));
+  }
   const cutoff=windowStart(result.curve.at(-1).date,range);
   const curve=result.curve.filter(p=>p.date>=cutoff);
   activeRun={id,curve,result};
@@ -455,7 +656,8 @@ function paintResult(id,result,range='All'){
   const tiles=[[tr('Final NAV','期末净值'),m.nav.toFixed(10)],[tr('Initial cash','初始资金'),m.initial_cash],
     [tr('Final value','期末价值'),money(m.final_value)],[tr('Total fees','累计费用'),money(m.total_fees)],
     [tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',money(m.total_slippage)],[tr('Trades','成交笔数'),m.trades]];
-  $('runOutput').innerHTML=`${symbolList(s.names)}<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
+  if(m.accounting_version==='fills-v1')tiles.unshift([tr('Annual turnover','年化换手率'),percent(m.annual_turnover)],[tr('Trades / year','年均成交笔数'),money(m.annual_trades)],[tr('Total cost','成本合计'),money(m.total_cost)],[tr('Cost / capital','成本占初始资金'),percent(m.cost_initial)],[tr('Cost / avg. equity','成本占平均权益'),percent(m.cost_average)]);
+  $('runOutput').innerHTML=`<h3>${s.start} — ${s.end} ${costTag(m)}</h3>${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}${symbolList(s.names)}<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
     <div class="report"><div class="panel">
     <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${instrument(s.benchmark)}</strong>
     <small>${s.synthetic?tr('Synthetic data','合成数据'):tr('Historical CSV','历史 CSV')}</small></div>
@@ -505,43 +707,49 @@ function showError(e,serial){
 let feed={};
 function asOf(){
   const stamp=feed.asof?tr('Data through ','数据截至 ')+feed.asof:tr('Awaiting first close','等待首次盘后更新');
-  return `<div class="asof"><b>${stamp}</b> · ${feed.synthetic?tr('Synthetic','合成数据'):tr('Historical replay','历史回放')}${feed.pending?' · '+feed.pending+' '+tr('Data pending','数据待更新'):''}</div>`;
+  return `<div class="asof"><b>${stamp}</b> · ${feed.synthetic?tr('Synthetic','合成数据'):tr('Daily data','日线行情')}${feed.pending?' · '+feed.pending+' '+tr('Data pending','数据待更新'):''}</div>`;
 }
 function signalPanel(s){
   if(!s)return '';
-  const sides={buy:tr('Buy','买入'),sell:tr('Sell','卖出'),hold:tr('Hold','持有')};
-  return `<details class="panel signals" open><summary>${tr('Next session','次日信号')} · ${s.asof} ${tr('close','收盘')} · ${s.rebalance?tr('Rebalance','计划调仓'):tr('No rebalance','无调仓')}</summary>
-  <small>仅供参考，不构成投资建议，平台不执行实盘交易</small>
-  ${s.items.length?`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
-    <tbody>${s.items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.side]}</td><td>${percent(i.current_weight)}</td><td>${percent(i.target_weight)}</td><td>${percent(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`:''}
-  <small>${tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。')}</small></details>`;
+  const sides={buy:tr('Buy','买入'),sell:tr('Sell','卖出'),hold:tr('Hold','持有'),entry:tr('New buy','新买入'),exit:tr('Exit','清仓')};
+  const major=s.items.filter(i=>['entry','exit','major'].includes(i.level)).sort((a,b)=>Number(a.level==='major')-Number(b.level==='major')||Math.abs(b.weight_change)-Math.abs(a.weight_change));
+  const minor=s.items.filter(i=>i.level==='minor'),held=s.items.filter(i=>i.level==='hold');
+  const table=items=>`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
+    <tbody>${items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.level]||sides[i.side]}</td><td>${percent(i.current_weight)}</td><td>${percent(i.target_weight)}</td><td>${percent(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<details class="panel signals" open><summary>${tr('Next session','次日信号')} · ${s.asof} · ${major.length?tr('Rebalance','计划调仓'):minor.length?tr('Minor only','仅微调'):tr('No rebalance','无调仓')}</summary>
+    <small>仅供参考，不构成投资建议，平台不执行实盘交易</small>
+    ${major.length?'<div class="major">'+table(major)+'</div>':''}
+    ${minor.length?`<details><summary>${tr('Minor adjustments · ','仓位微调 ')}${minor.length}${tr('',' 只')}</summary>${table(minor)}</details>`:''}
+    ${held.length?`<details><summary>${tr('Hold','持有')} · ${held.length}</summary>${table(held)}</details>`:''}
+    <small>${tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。')}</small></details>`;
 }
 async function followPilot(id,following){
   try{await api('/strategies/'+id+'/follow',{following});render()}catch(e){toast(e.message)}
 }
 function toolsFor(v){
-  const end=feed.asof||feed.available||'', start=end&&end.slice(0,4)+'-01-01';
+  const end=feed.asof||feed.available||'';
   return `<div class="row actions">
-    ${v.official?`<button onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}</button>`:''}
+    ${isPublic(v)?`<button onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}</button>`:''}
     <button class="dark" onclick="backendAction(()=>$('paperForm').hidden=false)">${tr('Start simulation','开始模拟交易')}</button></div>
     <form class="panel runform" id="paperForm" hidden>
     <strong>${tr('Paper account','模拟账户')} · v${v.revision}</strong>
-    <label>${tr('Start','起始日期')}<input type="date" required name="start" min="${feed.first||''}" max="${end}" value="${start<feed.first?feed.first:start}"></label>
+    ${feed.can_replay?`<label>${tr('Replay start · leave empty for forward trading','回放起始日 · 留空为正式账户')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
     <label>${tr('Starting cash','初始资金')}<input type="number" required name="initial_cash" min="0.01" step="0.01" value="1000000"></label>
     <button class="dark">${tr('Confirm version and start','确认版本并开始')}</button></form>`;
 }
 function adminForm(v){
   if(!feed.admin||!v.official)return '';
-  const labels={name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点'};
+  const labels={name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点',standard_start:'标准起始日',standard_end:'标准结束日'};
   return `<details class="editor"><summary>${tr('Edit official profile','编辑官方资料')}</summary><form id="profileForm">
-    ${Object.entries(labels).map(([k,label])=>`<label>${label}${k==='oos_start'?`<input name="oos_start" type="date" value="${v[k]||''}">`:`<textarea name="${k}" rows="${['summary','how_it_works','highlights'].includes(k)?3:1}">${esc(v[k]??'')}</textarea>`}</label>`).join('')}
+    ${Object.entries(labels).map(([k,label])=>`<label>${label}${['standard_start','standard_end','oos_start'].includes(k)?`<input name="${k}" type="date" value="${v[k]||''}">`:`<textarea name="${k}" rows="${['summary','how_it_works','highlights'].includes(k)?3:1}">${esc(v[k]??'')}</textarea>`}</label>`).join('')}
+    <label><input type="checkbox" name="code_public" ${v.code_public?'checked':''}> 公开代码</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> 在探索和排名中隐藏</label>
     <label><input type="checkbox" name="profile_draft" ${v.profile_draft?'checked':''}> 草稿 · 待组内确认</label><button class="dark">${tr('Save','保存')}</button></form></details>`;
 }
 function bindTools(v){
   $('paperForm').onsubmit=async e=>{
     e.preventDefault();const form=new FormData(e.target);e.submitter.disabled=true;
     try{
-      await api('/papers',{version_id:v.version_id,start:form.get('start'),initial_cash:Number(form.get('initial_cash'))});
+      await api('/papers',{version_id:v.version_id,...(form.get('start')?{start:form.get('start')}:{}),initial_cash:Number(form.get('initial_cash'))});
       go('My Pilot');
     }catch(err){toast(err.message);e.submitter.disabled=false}
   };
@@ -549,6 +757,8 @@ function bindTools(v){
     e.preventDefault();const body=Object.fromEntries(new FormData(e.target));
     body.tags=body.tags.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
     body.profile_draft=!!body.profile_draft;
+    body.code_public=!!body.code_public;body.hidden=!!body.hidden;
+    body.standard_start=body.standard_start||null;body.standard_end=body.standard_end||null;
     body.oos_start=body.oos_start||null;
     body.rebalance_threshold=body.rebalance_threshold?Number(body.rebalance_threshold):null;
     try{await api('/strategies/'+v.id+'/profile',body,'PATCH');render()}catch(err){toast(err.message)}
@@ -558,10 +768,10 @@ function myAccounts(papers,list){
   const followed=list.filter(v=>v.following);
   return `<section class="live"><h2>${tr('Paper trading','模拟交易')}</h2>
     <div class="accountgrid">${papers.map(p=>`<article class="panel">
-      <small>v${p.revision} · ${p.start} → ${p.asof||'…'}</small><h3>${esc(p.name)}</h3>
+      ${frozenTag(p)}<small>${p.replay?tr('Replay account','回放账户'):tr('Forward account','正式账户')} · v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small><h3>${esc(p.name)}</h3>
       <p>${tr('Starting cash','初始资金')} ${p.initial_cash.toLocaleString()}</p>
       ${p.asof?`<p>${tr('Cash','现金')} ${p.cash.toFixed(2)} · ${tr('Return','累计收益')} ${percent(p.metrics.cumulative)}</p>
-      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${signalPanel(p.signal)}`:esc(p.error||tr('Waiting for settlement','等待盘后结算'))}</article>`).join('')||tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。')}</div>
+      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${p.frozen?'':signalPanel(p.signal)}`:esc(p.error||tr('Waiting for settlement','等待盘后结算'))}</article>`).join('')||tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。')}</div>
     <h2>${tr('Following','我的关注')}</h2>
     ${followed.map(v=>`<article class="panel"><div class="bar"><button class="planname" onclick="showPilot('${v.id}')">${esc(v.name)}</button>
       <button onclick="followPilot('${v.id}',false)">${tr('Unfollow','取消关注')}</button></div>
@@ -581,28 +791,31 @@ async function livePage(serial){
       $('app').innerHTML=asOf()+`<section class="live"><button onclick="go('My Pilot')">← My Pilot</button>
        <h2>${tr('Paper trading','模拟交易')} · ${esc(p.name)} · v${p.revision}</h2>
        <p>${tr('Available cash','可用现金')} ${result.cash.toFixed(2)} · ${p.start} → ${p.asof}</p>
-       ${signalPanel(result.signal)}<div id="runOutput"></div></section>`;
+       ${p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div>${isPublic(v)?'<div id="discussion" class="panel"></div>':''}</section>`;
       paintResult(path,result);
     }else if(pilot&&['Studio','A-Shares'].includes(page)){
       const v=await api('/strategies/'+pilot);
       if(serial!==viewSerial)return;
       $('app').innerHTML=asOf()+liveDetail(v);
-      bindTools(v);
+      bindTools(v);bindPublication(v);
+      if(page==='Studio')editor(v,serial).catch(e=>toast(e.message));
+      if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
       if($('paramsForm'))$('paramsForm').onsubmit=e=>runForm(e,v,serial);
-      if(v.official&&page!=='Studio'){
+      if(isPublic(v)&&page!=='Studio'){
         if(v.shared){
           const path='/strategies/'+pilot+'/shared';
           const result=await api(path);
           if(serial===viewSerial)paintResult(path,result);
-        }else $('jobState').textContent=tr('Awaiting official close','等待官方盘后更新');
+        }else $('jobState').textContent=tr('Awaiting close','等待盘后更新');
       }else if(v.latest)watch(v.latest,serial);
       else $('jobState').textContent=tr('No personal backtest yet. Run one in Studio.','尚无个人回测，请前往工作台运行。');
     }else{
       const [list,papers]=await Promise.all([api('/strategies'),page==='My Pilot'?api('/papers'):[]]);
       if(serial!==viewSerial)return;
       pilotCatalog=list;
-      $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+pilotList();filterPilots();
-      if(papers.some(p=>!p.asof&&!p.error))pollTimer=setTimeout(()=>livePage(serial),3000);
+      $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+(page==='Studio'?'<div id="generator"></div>':'')+pilotList();filterPilots();
+      if(page==='Studio')await generationForm(serial);
+      if(papers.some(p=>!p.frozen&&!p.asof&&!p.error&&p.start&&p.start<=feed.asof))pollTimer=setTimeout(()=>livePage(serial),3000);
     }
   }catch(e){showError(e,serial)}
 }
@@ -665,7 +878,7 @@ function localized(value){
 }
 function localize(){
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
- while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,#language,.bubble,.planname,#discussion p:has(b)'))continue;
+ while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,#language,.bubble,.planname,#discussion p'))continue;
  const src=originals.get(n)||n.data;if(!originals.has(n))originals.set(n,src);
  const val=currentLang==='en'?src:localized(src);if(n.data!==val)n.data=val}
  for(const el of document.querySelectorAll('[placeholder]')){if(!fields.has(el))fields.set(el,el.placeholder);el.placeholder=currentLang==='en'?fields.get(el):localized(fields.get(el))}
