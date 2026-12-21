@@ -3,6 +3,103 @@ info: {title: OpenInvestPilot, version: 0.1.0}
 servers: [{url: /api}]
 security: [{session: []}]
 paths:
+  /daily:
+    get:
+      operationId: oip.api.portfolios.daily_status
+      security: [{session: []}, {}]
+      responses:
+        '200': {description: Last published session and feed status}
+        '404': {description: Resource not visible}
+  /strategies/{id}/shared:
+    get:
+      operationId: oip.api.portfolios.shared
+      security: [{session: []}, {}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: day, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Public history or one trading day}
+        '404': {description: Resource not visible}
+  /strategies/{id}/follow:
+    post:
+      operationId: oip.api.portfolios.follow
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [following]
+              properties:
+                following: {type: boolean}
+      responses:
+        '200': {description: Set follow state}
+        '404': {description: Resource not visible}
+  /strategies/{id}/profile:
+    patch:
+      operationId: oip.api.portfolios.profile
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {type: string, minLength: 1, maxLength: 128}
+                tags: {type: array, maxItems: 20, items: {type: string, maxLength: 50}}
+                summary: {type: string, maxLength: 500}
+                how_it_works: {type: string, maxLength: 3000}
+                highlights: {type: string, maxLength: 1500}
+                rebalance_frequency: {type: string, maxLength: 64}
+                rebalance_threshold: {type: number, minimum: 0, maximum: 1, nullable: true}
+                oos_start: {type: string, format: date, nullable: true}
+                profile_draft: {type: boolean}
+      responses:
+        '200': {description: Update official display fields as administrator}
+        '404': {description: Resource not visible}
+  /papers:
+    get:
+      operationId: oip.api.portfolios.accounts
+      responses:
+        '200': {description: Current user paper accounts}
+        '404': {description: Resource not visible}
+    post:
+      operationId: oip.api.portfolios.create_account
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version_id,start,initial_cash]
+              properties:
+                version_id: {type: string, maxLength: 36}
+                start: {type: string, format: date}
+                initial_cash: {type: number, minimum: 0.01, maximum: 999999999999}
+      responses:
+        '201': {description: Start tracking a pinned version}
+        '404': {description: Resource not visible}
+  /papers/{id}:
+    get:
+      operationId: oip.api.portfolios.account
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: day, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Owner only paper result and signals}
+        '404': {description: Resource not visible}
   /auth/register:
     post:
       security: []
@@ -182,6 +279,9 @@ components:
         edit_regions: {type: array, items: {type: array, items: {type: integer}}}
         source_id: {type: string, nullable: true}
         name: {type: string}
+        profile_draft: {type: boolean}
+        following: {type: boolean}
+        shared: {type: object, nullable: true}
         official: {type: boolean}
         benchmark: {type: string}
         synthetic: {type: boolean}
@@ -215,6 +315,7 @@ components:
         missing_symbols: {type: array, items: {type: string}}
         empty_symbols: {type: array, items: {type: string}}
         engine: {type: object}
+        pythonhashseed: {type: string, nullable: true}
         file_count: {type: integer}
         start: {type: string, format: date}
         end: {type: string, format: date}

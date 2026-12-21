@@ -1,0 +1,254 @@
+"""Daily publisher. A single transaction makes each complete day visible."""
+
+import argparse
+import asyncio
+import os
+from datetime import date, timedelta
+from time import perf_counter
+
+from filelock import FileLock
+from sqlalchemy import select
+
+from oip.api.handlers import visible
+from oip.config import benchmark_code, strategy_dir
+from oip.db import Close, DailyLog, DailyState, Paper, Session, Shared, Version, engine
+from oip.market import Market
+from oip.series import Series, prepare
+
+
+def standard_start(version):
+    start = os.getenv("OIP_STANDARD_START") or "2020-01-01"
+    if version.kind == "time":
+        return os.getenv("OIP_TIME_START") or start
+    return start
+
+
+async def plans(only_accounts):
+    async with Session() as db:
+        official = [] if only_accounts else (await db.execute(visible(None))).all()
+        accounts = (
+            await db.execute(
+                select(Paper, Version).join(Version, Paper.version_id == Version.id)
+            )
+        ).all()
+        state = await db.get(DailyState, 1) or DailyState(id=1)
+    return (
+        state,
+        [(v, standard_start(v), 1_000_000.0, None) for _, v in official if v.kind],
+        [
+            (v, p.start.isoformat(), float(p.initial_cash), p.id)
+            for p, v in accounts
+            if not only_accounts or (not p.close_id and not p.error)
+        ],
+    )
+
+
+class Batch:
+    """Cache one full, causal series per version, start and capital for a replay."""
+
+    def __init__(self, end, stamp):
+        self.end = end
+        self.stamp = stamp
+        self.series = {}
+        self.limit = asyncio.Semaphore(max(1, int(os.getenv("OIP_DAILY_WORKERS", "2"))))
+
+    async def project(self, plans, day, closes, links):
+        async def get(k, v):
+            async with self.limit:
+                ref = await asyncio.to_thread(
+                    prepare, v, k[1], k[2], self.end, self.stamp
+                )
+                self.series[k] = await asyncio.to_thread(Series, ref)
+
+        wanted = {}
+        for v, start, cash, account in plans:
+            if start > day.isoformat():
+                continue
+            k = (v.id, start, cash)
+            wanted[k] = v
+            links.append((account, v.id, k))
+        await asyncio.gather(
+            *(get(k, v) for k, v in wanted.items() if k not in self.series)
+        )
+        for k, v in wanted.items():
+            if k not in closes:
+                closes[k] = self.series[k].close(v, day)
+
+
+async def publish(day, closes, links, logs, only_accounts):
+    async with Session.begin() as db:
+        for close in closes.values():
+            if not await db.get(Close, close.id):
+                db.add(close)
+        await db.flush()
+        for account, version, k in links:
+            close_id = closes[k].id
+            if account:
+                paper = await db.get(Paper, account)
+                paper.close_id = close_id
+                paper.error = None
+            else:
+                await db.merge(Shared(version_id=version, close_id=close_id))
+        if not only_accounts:
+            await db.merge(DailyState(id=1, asof=day, pending=None))
+        logs.append(log(day, "publish", perf_counter() - logs.timer))
+        db.add_all(logs)
+
+
+def log(day, step, seconds, status="succeeded", error=None):
+    return DailyLog(day=day, step=step, seconds=seconds, status=status, error=error)
+
+
+class Steps(list):
+    def start(self, step):
+        self.step = step
+        self.timer = perf_counter()
+
+    def finish(self, day):
+        self.append(log(day, self.step, perf_counter() - self.timer))
+
+
+async def run(day, batch, official, papers, problem, check_time, only_accounts):
+    logs = Steps()
+    if problem:
+        async with Session.begin() as db:
+            state = await db.get(DailyState, 1)
+            if not state:
+                state = DailyState(id=1)
+                db.add(state)
+            state.pending = day
+            db.add(log(day, "check", check_time, "pending", problem))
+        return False
+    logs.append(log(day, "check", check_time))
+    closes, links = {}, []
+    try:
+        for step, items in (("official", official), ("accounts", papers)):
+            logs.start(step)
+            await batch.project(items, day, closes, links)
+            logs.finish(day)
+        logs.start("signals")
+        for close in closes.values():
+            if close.signal["asof"] != day.isoformat():
+                raise ValueError("Missing signal on trading day")
+        logs.finish(day)
+        logs.start("publish")
+        await publish(day, closes, links, logs, only_accounts)
+        return True
+    except Exception as exc:
+        logs.append(
+            log(day, logs.step, perf_counter() - logs.timer, "failed", str(exc)[:500])
+        )
+        async with Session.begin() as db:
+            db.add_all(logs)
+            if only_accounts:
+                for _, _, _, account in papers:
+                    (
+                        await db.get(Paper, account)
+                    ).error = "Account initialization failed. Retry daily run."
+        raise
+
+
+async def process(
+    start=None, end=None, *, explicit=False, only_accounts=False, watch=False
+):
+    directory = strategy_dir()
+    directory.mkdir(exist_ok=True, parents=True)
+    lock = FileLock(str(directory / ".daily.lock"), thread_local=False)
+    await asyncio.to_thread(lock.acquire)
+    try:
+        return await replay(start, end, explicit, only_accounts, watch)
+    finally:
+        lock.release()
+
+
+async def replay(start, end, explicit, only_accounts, watch):
+    before = perf_counter()
+    state, official, papers = await plans(only_accounts)
+    if only_accounts and (not state.asof or not papers):
+        return 0
+    market = await asyncio.to_thread(Market)
+    end = state.asof.isoformat() if only_accounts else end or market.last
+    if not end or (market.cap and end > market.cap):
+        raise ValueError("Date is outside OIP_ASOF or benchmark is unavailable")
+    date.fromisoformat(end)
+    if start and date.fromisoformat(start) > date.fromisoformat(end):
+        raise ValueError("Invalid replay interval")
+    if state.asof and end < state.asof.isoformat():
+        return 0
+    low = start or end
+    if state.asof and end > state.asof.isoformat():
+        low = (state.asof + timedelta(days=1)).isoformat()
+    elif state.asof:
+        if watch and not state.pending:
+            return 0
+        low = end
+    if state.pending and not only_accounts:
+        if end < state.pending.isoformat() and watch:
+            return 0
+        low = min(low, state.pending.isoformat())
+    if only_accounts:
+        low = end
+    fixed = {s for v, _, _, _ in official + papers for s in v.pool}
+    fixed.discard(benchmark_code())
+    days, failures = await asyncio.to_thread(market.inspect, low, end, fixed)
+    if explicit and end not in market.dates:
+        failures[end] = "Missing benchmark session"
+        days = sorted(set(days) | {end})
+    if state.pending and low <= state.pending.isoformat() <= end and not only_accounts:
+        pending = state.pending.isoformat()
+        if pending not in days:
+            failures[pending] = "Missing benchmark session"
+            days = sorted([*days, pending])
+    if not days:
+        return 0
+    invalid = min(failures, default=None)
+    valid = [d for d in days if not invalid or d < invalid]
+    stamp = await asyncio.to_thread(market.identity, fixed)
+    batch = Batch(valid[-1] if valid else end, stamp)
+    elapsed = (perf_counter() - before) / len(days)
+    count = 0
+    for d in days:
+        if not await run(
+            date.fromisoformat(d),
+            batch,
+            official,
+            papers,
+            failures.get(d),
+            elapsed,
+            only_accounts,
+        ):
+            print(f"{d} pending", flush=True)
+            break
+        count += 1
+    return count
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("run").add_argument("--date")
+    replay_cmd = commands.add_parser("replay")
+    replay_cmd.add_argument("--from", dest="start", required=True)
+    replay_cmd.add_argument("--to", dest="end", required=True)
+    commands.add_parser("watch")
+    args = parser.parse_args()
+    try:
+        if args.action == "watch":
+            while True:
+                try:
+                    await process(watch=True)
+                except Exception:  # noqa: BLE001 - watch must keep polling
+                    import traceback
+
+                    traceback.print_exc()
+                await asyncio.sleep(float(os.getenv("OIP_WATCH_SECONDS", "60")))
+        elif args.action == "run":
+            print("Published days", await process(end=args.date, explicit=True))
+        else:
+            print("Published days", await process(args.start, args.end))
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

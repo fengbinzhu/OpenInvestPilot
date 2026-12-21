@@ -34,6 +34,9 @@ os.environ.update(
     OIP_BENCHMARK="sh.000300",
     OIP_CACHE_DIR=str(root / "cache"),
     OIP_OFFICIAL_DIR="",
+    OIP_PROFILE_DIR="",
+    OIP_ASOF="",
+    OIP_DAILY_WORKERS="2",
 )
 
 

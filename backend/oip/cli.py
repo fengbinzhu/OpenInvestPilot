@@ -21,6 +21,8 @@ def backtest(
     benchmark=None,
     slippage_bps=None,
     oos_start=None,
+    daily=False,
+    initial_cash=None,
 ):
     path = Path(path)
     if digest and fingerprint(path) != digest:
@@ -30,9 +32,17 @@ def backtest(
         params = declared
     check_params(meta["limits"], params)
     options, benchmark = defaults(start, end, benchmark, slippage_bps)
+    if initial_cash is not None:
+        options["initial_cash"] = initial_cash
     cross = meta["kind"] == "cross"
     frames, bases, context, snapshot = data.load(
-        meta["pool"], start, end, cross, benchmark, options["history_depth"]
+        meta["pool"],
+        start,
+        end,
+        cross,
+        benchmark,
+        options["history_depth"],
+        daily=daily,
     )
     profile = path / "profile.json"
     if not job_id and profile.is_file():
@@ -48,7 +58,10 @@ def backtest(
     folder = parent / "runs" / (job_id or uuid4().hex)
     folder.mkdir(parents=True)
     snapshot.update(
-        engine=options, edit_regions=meta["edit_regions"], code_digest=digest
+        pythonhashseed=os.getenv("PYTHONHASHSEED"),
+        engine=options,
+        edit_regions=meta["edit_regions"],
+        code_digest=digest,
     )
     output = run(
         source,
@@ -60,6 +73,7 @@ def backtest(
         oos_start,
         folder,
         meta["pool"] or [benchmark],
+        daily=daily,
     )
     output["snapshot"] = snapshot
     output["inputs"] = {

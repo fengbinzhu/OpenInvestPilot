@@ -1,12 +1,25 @@
+import json
 import os
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from time import time_ns
 from typing import ClassVar
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Double,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from oip import config  # noqa: F401 - load project environment
 
@@ -31,6 +44,7 @@ class Base(DeclarativeBase):
 class User(Base):
     __tablename__ = "users"
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    is_admin: Mapped[bool] = mapped_column(default=False, server_default="0")
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
 
@@ -63,6 +77,7 @@ class Version(Base):
     pool: Mapped[list]
     params: Mapped[dict]
     limits: Mapped[dict]
+    profile_draft: Mapped[bool] = mapped_column(default=False, server_default="0")
     oos_start: Mapped[date | None]
     tags: Mapped[list | None]
     summary: Mapped[str | None] = mapped_column(Text)
@@ -101,6 +116,85 @@ class Result(Base):
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
     metrics: Mapped[dict]
     files: Mapped[dict]
+
+
+class Follow(Base):
+    __tablename__ = "follows"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    strategy_id: Mapped[str] = mapped_column(
+        ForeignKey("strategies.id"), primary_key=True
+    )
+
+
+class ExactDocument(TypeDecorator):
+    """MySQL's native JSON renderer can shorten a double's final digit.
+    Preserve Python's round-trip representation for settlement comparisons.
+    """
+
+    impl = JSON
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(
+            LONGTEXT() if dialect.name == "mysql" else JSON()
+        )
+
+    def process_bind_param(self, value, dialect):
+        return json.dumps(value, allow_nan=False) if dialect.name == "mysql" else value
+
+    def process_result_value(self, value, dialect):
+        return json.loads(value) if dialect.name == "mysql" else value
+
+
+class Close(Base):
+    """Only the series prefix through day is visible to API readers."""
+
+    __tablename__ = "portfolio_closes"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    day: Mapped[date]
+    series_ref: Mapped[str] = mapped_column(String(300))
+    cash: Mapped[float] = mapped_column(Double)
+    metrics: Mapped[dict] = mapped_column(ExactDocument())
+    snapshot: Mapped[dict]
+    signal: Mapped[dict] = mapped_column(ExactDocument())
+
+
+class Shared(Base):
+    __tablename__ = "shared_results"
+    version_id: Mapped[str] = mapped_column(
+        ForeignKey("strategy_versions.id"), primary_key=True
+    )
+    close_id: Mapped[str] = mapped_column(ForeignKey("portfolio_closes.id"))
+
+
+class Paper(Base):
+    __tablename__ = "paper_accounts"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    start: Mapped[date]
+    initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    close_id: Mapped[str | None] = mapped_column(ForeignKey("portfolio_closes.id"))
+    error: Mapped[str | None] = mapped_column(String(512))
+
+
+class DailyState(Base):
+    __tablename__ = "daily_state"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    asof: Mapped[date | None]
+    pending: Mapped[date | None]
+
+
+class DailyLog(Base):
+    __tablename__ = "daily_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(index=True)
+    step: Mapped[str]
+    status: Mapped[str]
+    seconds: Mapped[float]
+    error: Mapped[str | None] = mapped_column(String(512))
+    created: Mapped[datetime] = mapped_column(default=now)
 
 
 engine = create_async_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)

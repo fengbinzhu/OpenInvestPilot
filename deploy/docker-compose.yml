@@ -7,6 +7,11 @@ x-service: &service
     OIP_STRATEGY_DIR: /strategies
     OIP_DATA_DIR: /market
     OIP_CACHE_DIR: /cache
+    OIP_ASOF: ${OIP_ASOF:-}
+    OIP_STANDARD_START: ${OIP_STANDARD_START:-2020-01-01}
+    OIP_TIME_START: ${OIP_TIME_START:-}
+    OIP_WATCH_SECONDS: ${OIP_WATCH_SECONDS:-60}
+    OIP_DAILY_WORKERS: ${OIP_DAILY_WORKERS:-2}
     OIP_TIMEOUT: ${OIP_TIMEOUT:-900}
     OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
     OIP_COLUMNS: ${OIP_COLUMNS:-}
@@ -54,6 +59,15 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
     command: ["python","-m","oip.worker"]
+  daily:
+    <<: *service
+    volumes:
+      - strategies:/strategies
+      - cache:/cache
+      - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    command: ["python","-m","oip.daily","watch"]
   nginx:
     image: nginx:alpine
     ports: ["127.0.0.1:8080:80"]

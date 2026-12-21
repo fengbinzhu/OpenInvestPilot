@@ -133,10 +133,30 @@ async def once(timeout=None):
     return True
 
 
+async def initialize_accounts():
+    from oip.daily import process
+    from oip.db import Paper
+
+    async with Session() as db:
+        pending = await db.scalar(
+            select(Paper.id)
+            .where(Paper.close_id.is_(None), Paper.error.is_(None))
+            .limit(1)
+        )
+    if pending:
+        await process(only_accounts=True)
+
+
 async def poll():
     while True:
         try:
             if not await once():
+                try:
+                    await initialize_accounts()
+                except Exception:  # noqa: BLE001 - log and retry polling
+                    import traceback
+
+                    traceback.print_exc()
                 await asyncio.sleep(1)
         except OperationalError:
             # Temporary disconnect or lock contention. Deadlines reclaim interrupted jobs.

@@ -19,6 +19,8 @@ dist/
 *.log
 *.feather
 /reports/
-/data-tmp4pilot/
+/profiles/
+/official/
+/data-*/
 /strategies/
 /cache/
