@@ -507,6 +507,10 @@ td small{display:block;font-size:12px}
 #pilotRows .spark{width:95px;height:38px}
 
 #pilotRows .miniCell{min-width:110px}
+#pilotRows .fullReturn{display:block;font-size:12px;margin-top:2px}
+#pilotHead .basis{display:block;font-size:10px;font-weight:400;color:var(--muted);letter-spacing:0}
+.spark .oosZone{fill:var(--muted);opacity:.08}
+.spark .oosMark{stroke:#cd8538;stroke-width:1;stroke-dasharray:3 2;fill:none}
 
 #pilotRows .identity{max-height:118px;overflow:auto;scrollbar-width:thin}
 
@@ -644,6 +648,18 @@ to{stroke-dashoffset:0}
 #sourceEditor .editor label,.bench .editor small{color:#a2bcdf}
 
 #sourceEditor .editor textarea[readonly]{border-left-color:#627797}
+.sourceBlocks pre.hl{color:#d4d4d4;opacity:.82}
+.codeWrap{position:relative;background:#162b49;border-radius:6px;overflow:hidden;margin-top:4px}
+.codeWrap .hlLayer{position:absolute;inset:0;margin:0;padding:9px 12px;border:1px solid transparent;border-left-width:3px;white-space:pre;overflow:hidden;pointer-events:none;color:#d4d4d4;font:13px/1.7 Consolas,monospace}
+.codeWrap .hlLayer code{display:block;font:inherit}
+#sourceEditor .editor .codeWrap textarea{position:relative;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;margin:0}
+.codeWrap textarea::selection{background:#264f78}
+.tk-com{color:#6a9955}.tk-str{color:#ce9178}.tk-num{color:#b5cea8}.tk-fn{color:#dcdcaa}.tk-cls{color:#4ec9b0}.tk-ctl{color:#c586c0}.tk-kw{color:#569cd6}.tk-const{color:#4fc1ff}.tk-var{color:#9cdcfe}
+.runProgress{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px}
+.runProgress progress{width:100%;height:6px;accent-color:var(--blue)}
+.runProgress.succeeded{border-color:var(--pos)}
+.runProgress.failed,.runProgress.cancelled{border-color:var(--neg)}
+#paramsForm .runProgress .link{justify-self:start;width:auto}
 
 #saveCode input{background:#13253e;color:#dceaff;border-color:#405274}
 
@@ -1145,9 +1161,9 @@ const marks=[
 function tile(i){return '<span class="tile" style="--c:'+colors[i]+'"><svg viewBox="0 0 33 34" fill="currentColor">'+marks[i]+'</svg></span>'}
 function rand(n){return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)}
 
-function spark(arr,c,fill=true){
+function spark(arr,c,fill=true,mark=null){
  let k='shade'+sparkId++,max=Math.max(...arr),min=Math.min(...arr),d=arr.map((v,i)=>(i?'L':'M')+(i/(arr.length-1)*160).toFixed(2)+' '+(47-42*(v-min)/(max-min||1)).toFixed(2)).join(' ');
- return '<svg class="spark" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".19"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(fill?'<path d="'+d+'V52H0Z" fill="url(#'+k+')"/>':'')+'<path d="'+d+'" stroke="'+c+'" fill="none" stroke-width="'+(fill?1.8:1.45)+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'
+ return '<svg class="spark" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".19"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(fill?'<path d="'+d+'V52H0Z" fill="url(#'+k+')"/>':'')+'<path d="'+d+'" stroke="'+c+'" fill="none" stroke-width="'+(fill?1.8:1.45)+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'+(mark>0&&mark<1?'<rect class="oosZone" x="'+(mark*160).toFixed(2)+'" y="0" width="'+((1-mark)*160).toFixed(2)+'" height="52"/><path class="oosMark" d="M'+(mark*160).toFixed(2)+' 0V52" vector-effect="non-scaling-stroke"/>':'')+'</svg>'
 }
 
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -1343,10 +1359,10 @@ function featureCard(v,metrics,graph){
   <small>${me()?tr('Alex · synthetic','Alex · 合成数据'):v.shared?esc(v.shared.snapshot.start)+' — '+esc(v.shared.snapshot.end):tr('Awaiting update','等待更新')}</small>
  </article>`;
 }
-function tinyCurve(values,k){
+function tinyCurve(values,k,mark=null){
  if(!values?.length)return '—';
  const stride=Math.max(1,Math.ceil(values.length/110));
- return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k]);
+ return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k],true,mark);
 }
 function marketStrip(result){
  const points=result.curve,s=result.snapshot;
@@ -1641,6 +1657,30 @@ async function generationForm(serial){
   paintJobs();
 }
 
+// Python highlighting with VS Code Dark+ token colours. Display only: code text is never modified.
+const pyControl=new Set('if elif else for while return import from as try except finally raise with break continue pass yield await assert del global nonlocal async'.split(' '));
+const pyStorage=new Set('def class lambda and or not in is True False None self cls'.split(' '));
+function highlightPy(code){
+  const re=/(#[^\n]*)|([rRbBfFuU]{0,2}(?:"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?))|(@[\w.]+)|(\b\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_]\w*)/g;
+  let out='',last=0,prev='',m;
+  while((m=re.exec(code))){
+    if(!m[0]){re.lastIndex++;continue}
+    out+=esc(code.slice(last,m.index));last=re.lastIndex;
+    const t=m[0],span=c=>'<span class="tk-'+c+'">'+esc(t)+'</span>';
+    if(m[1])out+=span('com');else if(m[2])out+=span('str');else if(m[3])out+=span('fn');else if(m[4])out+=span('num');
+    else{
+      const call=/^\s*\(/.test(code.slice(last,last+40)),attr=code[m.index-1]==='.';
+      out+=prev==='def'?span('fn'):prev==='class'?span('cls'):!attr&&pyControl.has(t)?span('ctl'):!attr&&pyStorage.has(t)?span('kw'):call?span('fn'):/^[A-Z]/.test(t)&&!/^[A-Z0-9_]+$/.test(t)?span('cls'):/^[A-Z0-9_]+$/.test(t)&&t.length>1?span('const'):span('var');
+    }
+    prev=m[5]?t:'';
+  }
+  return out+esc(code.slice(last));
+}
+function paintCode(area){
+  const layer=area.previousElementSibling.firstElementChild;
+  layer.innerHTML=highlightPy(area.value)+'\n';
+  layer.style.transform=`translate(${-area.scrollLeft}px,${-area.scrollTop}px)`;
+}
 async function editor(v,serial){
   strategyRail(v);
   if(!v.readable){
@@ -1651,11 +1691,11 @@ async function editor(v,serial){
   const lines=src.code.split('\n'),parts=[];
   let from=0;
   for(const [a,b] of src.regions){
-    parts.push(`<pre>${esc(lines.slice(from,a-1).join('\n'))}</pre>`);
-    parts.push(`<label>EDIT · ${a}–${b}<textarea spellcheck="false" wrap="off" rows="${Math.min(25,b-a+2)}" ${src.editable?'':'readonly'}></textarea></label>`);
+    parts.push(`<pre class="hl">${highlightPy(lines.slice(from,a-1).join('\n'))}</pre>`);
+    parts.push(`<label>EDIT · ${a}–${b}<div class="codeWrap"><pre class="hlLayer" aria-hidden="true"><code></code></pre><textarea spellcheck="false" wrap="off" rows="${Math.min(25,b-a+2)}" ${src.editable?'':'readonly'}></textarea></div></label>`);
     from=b;
   }
-  parts.push(`<pre>${esc(lines.slice(from).join('\n'))}</pre>`);
+  parts.push(`<pre class="hl">${highlightPy(lines.slice(from).join('\n'))}</pre>`);
   $('sourceEditor').innerHTML=`<div class="workspace" data-version="${v.version_id}"><div class="panel editor"><h3>${ic("work")} strategy.py · v${v.revision}</h3>
     <div class="sourceBlocks">${parts.join('')}</div>
     ${src.editable?`<form id="saveCode"><label>${tr('Change summary','变更摘要')}<input required maxlength="500" name="note"></label><button class="dark">${tr('Save new private version','保存为新私有版本')}</button><p role="alert"></p></form>`:tr('Copy first to edit','复制为私有策略后才可编辑')}
@@ -1668,6 +1708,7 @@ async function editor(v,serial){
     if($('saveCode'))$('saveCode').elements.note.value=pending.note;
     editingSnapshot=null;
   }
+  edits.forEach(area=>{paintCode(area);area.addEventListener('input',()=>paintCode(area));area.addEventListener('scroll',()=>paintCode(area))});
   if(src.editable)$('saveCode').onsubmit=async e=>{
     e.preventDefault();e.submitter.disabled=true;
     const copy=[...lines];
@@ -1795,7 +1836,8 @@ function watchCurves(){
    pending++;
    api(path).then(result=>{
     if(serial!==viewSerial)return;
-    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color));
+    const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>=oos):-1;
+    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color),at>0?at/Math.max(1,result.curve.length-1):null);
     listCurves.set(path,svg);
     cell.innerHTML=svg;
    }).catch(()=>cell.textContent='—').finally(()=>{pending--;flush()});
@@ -1837,16 +1879,16 @@ function sortPilots(key){
 function filterPilots(){
   const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
-  fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');
+  fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
   const headingCell=key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
-  $('pilotHead').innerHTML='<tr>'+headingCell('name')+'<th>'+tr('Full NAV','全区间净值')+'</th>'+['status',...columns].map(headingCell).join('')+'</tr>';
+  const metricCell=key=>headingCell(key).replace('</button>','<small class="basis">'+tr('OOS','样本外')+'</small></button>');
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
     if(page==='Explore'&&(v.hidden||!isPublic(v)||($('sourceFilter').value&&!v[$('sourceFilter').value])))continue;
     if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
     if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
     const j=isPublic(v)&&page!=='Studio'?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
-    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||''};
+    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
     if(v.hidden||!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
     const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
     if(!groups.has(key))groups.set(key,[]);
@@ -1868,7 +1910,7 @@ function filterPilots(){
       <small class="universe" title="${universe(v)}">${sourceName(v)} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small>
       <small>${costTag(m)} ${v.placeholder?placeholderTag():''} ${v.hidden?tr('Hidden','已隐藏'):''}</small>
       </div>${isPublic(v)?followStar(v):''}</div></td>
-     <td class="miniCell">${miniature(v,j)}</td>
+     <td class="miniCell">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
      ${columns.map(k=>'<td class="'+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
@@ -1876,7 +1918,7 @@ function filterPilots(){
   let html='';
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
-    html+=heading(instrument(s.benchmark)+' · '+s.start+' — '+s.end+' · '+tr('OOS','样本外')+' '+o.observations+tr(' days',' 日')+' · '+m.slippage_bps+' bp');
+    html+=heading(instrument(s.benchmark)+' · '+tr('Ranked by OOS · metrics from ','按样本外排名 · 右侧指标为样本外 ')+o.start+' — '+o.end+tr(' (','（')+o.observations+tr(' days',' 日')+tr(') · Full period ','）· 全区间 ')+s.start+' — '+s.end+' · '+m.slippage_bps+' bp');
     html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
   }
   if(unranked.length){
@@ -1886,8 +1928,9 @@ function filterPilots(){
       if(!buckets.has(label))buckets.set(label,[]);
       buckets.get(label).push(item);
     }
-    for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+label)+items.sort(compare).map(v=>row(v,null)).join('');
+    for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+tr('Metrics are full period ','右侧指标为全区间 ')+label)+items.sort(compare).map(v=>row(v,null)).join('');
   }
+  $('pilotHead').innerHTML='<tr>'+headingCell('name')+headingCell('full_cumulative').replace('</button>','<small class="basis">'+tr('NAV · return','净值 · 累计')+'</small></button>')+headingCell('status')+columns.map(groups.size?metricCell:headingCell).join('')+'</tr>';
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
   watchCurves();
 }
@@ -1972,7 +2015,7 @@ function liveDetail(v){
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01')}"></label>
     <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available)}"></label>
-    <button class="dark">${ic('play')}${tr('Run backtest','运行回测')}</button></form></div>`:''}
+    <button class="dark">${ic('play')}${tr('Run backtest','运行回测')}</button><div id="runProgress" role="status" hidden></div></form></div>`:''}
     <div class="detailLayout">
       <section><h3>${label}</h3><p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div></section>
       <aside><div class="panel">${plainProfile(v)}</div>${adminForm(v)}${editing?'':signalPanel(v.shared?.signal)}</aside>
@@ -1987,10 +2030,22 @@ async function runForm(e,v,serial){
   const params=Object.fromEntries(Object.keys(v.params).map(k=>[k,Number(fields.get(k))]));
   const body={params,start:fields.get('start'),end:fields.get('end'),version_id:v.version_id};
   e.submitter.disabled=true;
+  runStarted=Date.now();followRun='pending';runProgress({id:'pending',status:'queued'});
   try{
     const job=await api('/backtests',body);
-    if(serial===viewSerial){$('runOutput').innerHTML='';watch(job,serial)}
-  }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;e.submitter.disabled=false}}
+    if(serial===viewSerial){$('runOutput').innerHTML='';followRun=job.id;watch(job,serial)}
+  }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;runProgress({status:'failed',error:error.message});e.submitter.disabled=false}}
+}
+// Visible progress next to the Run button. The API reports status only, so the bar is indeterminate.
+let followRun=null,runStarted=0;
+function runProgress(job){
+  const box=$('runProgress');if(!box)return;
+  const secs=Math.round((Date.now()-runStarted)/1000);
+  const busy=['queued','running'].includes(job.status);
+  box.hidden=false;box.className='runProgress '+job.status;
+  box.innerHTML=busy?`<div class="bar"><strong>${stateLabel(job.status)}</strong><small>${tr('Elapsed','已用时')} ${secs}s</small></div><progress></progress><small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running AKQuant backtest…','AKQuant 回测计算中…')}</small>`
+   :job.status==='succeeded'?`<div class="bar"><strong>${ic('check')}${tr('Done','已完成')}</strong><small>${tr('Took','用时')} ${secs}s</small></div><button type="button" class="link" onclick="$('runOutput').scrollIntoView({behavior:'smooth',block:'start'})">${tr('View result','查看结果')} ${ic('arrow')}</button>`
+   :`<div class="bar"><strong>${stateLabel(job.status)}</strong></div><small>${esc(job.error||'')}</small>`;
 }
 async function watch(job,serial){
   if(serial!==viewSerial)return;
@@ -1998,6 +2053,7 @@ async function watch(job,serial){
   const button=document.querySelector('#paramsForm button');
   if(button)button.disabled=busy;
   $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+' · '+JSON.stringify(job.inputs.params)+(job.error?' · '+job.error:'');
+  if(job.id===followRun)runProgress(job);
   try{
     if(busy){
       pollTimer=setTimeout(async()=>{
@@ -2005,7 +2061,7 @@ async function watch(job,serial){
       },600);
     }else if(job.status==='succeeded'){
       const result=await api('/backtests/'+job.id+'/result');
-      if(serial===viewSerial)paintResult(job.id,result);
+      if(serial===viewSerial){paintResult(job.id,result);if(job.id===followRun){followRun=null;$('runOutput').scrollIntoView({behavior:'smooth',block:'start'})}}
     }
   }catch(e){showError(e,serial)}
 }
