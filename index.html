@@ -749,8 +749,10 @@ function bindTools(v){
   $('paperForm').onsubmit=async e=>{
     e.preventDefault();const form=new FormData(e.target);e.submitter.disabled=true;
     try{
-      await api('/papers',{version_id:v.version_id,...(form.get('start')?{start:form.get('start')}:{}),initial_cash:Number(form.get('initial_cash'))});
+      const start=form.get('start');
+      await api('/papers',{version_id:v.version_id,...(start?{start}:{}),initial_cash:Number(form.get('initial_cash'))});
       go('My Pilot');
+      toast(start?tr('Replay account created · computing in My Pilot','回放账户已创建 · 正在计算，可在我的领航员查看'):tr('Paper account created · starts after the next close','模拟账户已创建 · 下一交易日盘后开始结算'));
     }catch(err){toast(err.message);e.submitter.disabled=false}
   };
   if($('profileForm'))$('profileForm').onsubmit=async e=>{
@@ -764,6 +766,19 @@ function bindTools(v){
     try{await api('/strategies/'+v.id+'/profile',body,'PATCH');render()}catch(err){toast(err.message)}
   };
 }
+// A replay whose start is already published is being computed by the worker.
+const computing=p=>!p.frozen&&!p.asof&&!p.error&&p.start&&p.start<=feed.asof;
+function pollPapers(serial,pending){
+  pollTimer=setTimeout(async()=>{
+    try{
+      const papers=await api('/papers');
+      if(serial!==viewSerial)return;
+      // Repaint only once an account finishes, so the page does not flash while waiting.
+      if(papers.some(p=>pending.includes(p.id)&&!computing(p)))livePage(serial,true);
+      else pollPapers(serial,pending);
+    }catch(e){if(serial===viewSerial)pollPapers(serial,pending)}
+  },3000);
+}
 function myAccounts(papers,list){
   const followed=list.filter(v=>v.following);
   return `<section class="live"><h2>${tr('Paper trading','模拟交易')}</h2>
@@ -771,14 +786,14 @@ function myAccounts(papers,list){
       ${frozenTag(p)}<small>${p.replay?tr('Replay account','回放账户'):tr('Forward account','正式账户')} · v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small><h3>${esc(p.name)}</h3>
       <p>${tr('Starting cash','初始资金')} ${p.initial_cash.toLocaleString()}</p>
       ${p.asof?`<p>${tr('Cash','现金')} ${p.cash.toFixed(2)} · ${tr('Return','累计收益')} ${percent(p.metrics.cumulative)}</p>
-      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${p.frozen?'':signalPanel(p.signal)}`:esc(p.error||tr('Waiting for settlement','等待盘后结算'))}</article>`).join('')||tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。')}</div>
+      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${p.frozen?'':signalPanel(p.signal)}`:esc(p.error||(computing(p)?tr('Replay computing · refreshes when done','回放计算中 · 完成后自动刷新'):tr('Waiting for settlement','等待盘后结算')))}</article>`).join('')||tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。')}</div>
     <h2>${tr('Following','我的关注')}</h2>
     ${followed.map(v=>`<article class="panel"><div class="bar"><button class="planname" onclick="showPilot('${v.id}')">${esc(v.name)}</button>
       <button onclick="followPilot('${v.id}',false)">${tr('Unfollow','取消关注')}</button></div>
       ${v.shared?`<p>${tr('Shared history','共享历史回测')} · ${v.shared.asof} · ${percent(v.shared.metrics.cumulative)}</p>${signalPanel(v.shared.signal)}`:tr('Awaiting close','等待盘后更新')}</article>`).join('')||'—'}</section>`;
 }
-async function livePage(serial){
-  $('app').textContent=tr('Loading…','加载中…');
+async function livePage(serial,quiet){
+  if(!quiet)$('app').textContent=tr('Loading…','加载中…');
   try{
     const status=await api('/daily');
     if(serial!==viewSerial)return;
@@ -815,7 +830,8 @@ async function livePage(serial){
       pilotCatalog=list;
       $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+(page==='Studio'?'<div id="generator"></div>':'')+pilotList();filterPilots();
       if(page==='Studio')await generationForm(serial);
-      if(papers.some(p=>!p.frozen&&!p.asof&&!p.error&&p.start&&p.start<=feed.asof))pollTimer=setTimeout(()=>livePage(serial),3000);
+      const pending=papers.filter(computing).map(p=>p.id);
+      if(pending.length)pollPapers(serial,pending);
     }
   }catch(e){showError(e,serial)}
 }
