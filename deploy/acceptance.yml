@@ -1,0 +1,7 @@
+# Disposable local verification only.
+services:
+  mysql:
+    networks: [private, testdb]
+    ports: ["127.0.0.1:${OIP_TEST_PORT:-33484}:3306"]
+networks:
+  testdb: {}

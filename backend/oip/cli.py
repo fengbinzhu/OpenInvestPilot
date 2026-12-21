@@ -51,6 +51,8 @@ def backtest(
 
     digest = fingerprint(path)
     parent = path if job_id else strategy_dir() / "cli" / digest
+    if job_id and os.getenv("OIP_OFFLINE") == "1":
+        parent = strategy_dir()
     if not snapshot["synthetic"] and parent.resolve().is_relative_to(ROOT):
         raise ValueError("Use an external OIP_STRATEGY_DIR for private results")
     if parent.resolve().is_relative_to(Path(os.environ["OIP_DATA_DIR"]).resolve()):

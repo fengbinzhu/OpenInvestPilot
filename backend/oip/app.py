@@ -1,9 +1,10 @@
 from connexion import AsyncApp
 from starlette.responses import FileResponse, JSONResponse
 
-from oip.config import ROOT, secret
+from oip.config import ROOT
+from oip.runtime import setup
 
-secret()
+setup("api")
 api = AsyncApp(__name__)
 api.add_api("api/openapi.yaml", strict_validation=True)
 
@@ -18,6 +19,17 @@ api.add_url_rule("/", endpoint="home", view_func=index, methods=["GET"])
 async def app(scope, receive, send):
     if scope["type"] == "http":
         headers = dict(scope["headers"])
+        if scope["method"] == "POST" and scope["path"].rstrip("/") in {
+            "/api/auth/register",
+            "/api/auth/login",
+        }:
+            from oip.api.system import limited
+
+            client = (scope.get("client") or ("local",))[0]
+            if limited((scope["path"].rstrip("/"), client)):
+                return await JSONResponse(
+                    {"detail": "Too many attempts"}, 429, headers={"Retry-After": "60"}
+                )(scope, receive, send)
         if scope["method"] in ("POST", "PATCH") and (
             headers.get(b"x-oip") != b"browser"
             or headers.get(b"sec-fetch-site", b"same-origin") == b"cross-site"

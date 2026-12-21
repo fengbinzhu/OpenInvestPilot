@@ -43,16 +43,21 @@ def prepare(version, start, cash, end, stamp):
                 "digest": version.digest,
                 "params": version.params,
             }
-            with TemporaryDirectory(prefix="oip-job-") as cwd:
-                subprocess.run(
-                    [sys.executable, "-m", "oip.worker", "--child"],
-                    cwd=cwd,
-                    env=environment(),
-                    check=True,
-                    timeout=timeout,
-                    input=json.dumps(args).encode(),
-                    stdout=subprocess.DEVNULL,
-                )
+            if os.getenv("OIP_DISPATCH") == "offline":
+                from oip.spool import dispatch
+
+                dispatch(args, timeout)
+            else:
+                with TemporaryDirectory(prefix="oip-job-") as cwd:
+                    subprocess.run(
+                        [sys.executable, "-m", "oip.worker", "--child"],
+                        cwd=cwd,
+                        env=environment(),
+                        check=True,
+                        timeout=timeout,
+                        input=json.dumps(args).encode(),
+                        stdout=subprocess.DEVNULL,
+                    )
             (runs / tmp).rename(folder)
     return str(folder.relative_to(strategy_dir()).as_posix())
 

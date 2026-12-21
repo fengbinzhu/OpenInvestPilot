@@ -17,6 +17,13 @@ runs/
 build/
 dist/
 *.log
+runtime-logs/
+*.log.*
+*.zip
+*.partial
+*.pem
+*.key
+*.env
 *.feather
 /reports/
 /profiles/

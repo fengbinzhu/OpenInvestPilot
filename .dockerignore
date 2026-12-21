@@ -14,7 +14,7 @@
 !backend/examples/*/version.json
 !backend/examples/*/profile.json
 !scripts/
-!scripts/seed_official.py
+!scripts/*.py
 **/__pycache__/
 **/runs/
 **/*.csv

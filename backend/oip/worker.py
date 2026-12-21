@@ -2,18 +2,20 @@
 
 import asyncio
 import json
+import logging
 import os
 import sys
 from datetime import timedelta
 from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
 from oip.errors import clean, public_error
 from oip.isolation import constrain, environment
+from oip.runtime import beat, setup
 
 
 async def claim(timeout):
@@ -66,11 +68,18 @@ async def execute(job, version, timeout):
     args.setdefault(
         "oos_start", version.oos_start.isoformat() if version.oos_start else None
     )
+    if os.getenv("OIP_DISPATCH") == "offline":
+        from oip.spool import dispatch
+
+        await asyncio.to_thread(dispatch, args, timeout)
+        return collect(job, version)
     with TemporaryDirectory(prefix="oip-job-") as cwd:
         err, returncode = await launch(args, timeout, cwd)
     run = folder / "runs" / job.id
     if returncode:
-        print(err.decode(errors="replace")[-12000:], file=sys.stderr)
+        logging.getLogger(__name__).error(
+            "%s", err.decode(errors="replace")[-12000:], extra={"job": job.id}
+        )
         error = run / "error.txt"
         raise ValueError(
             clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
@@ -148,6 +157,7 @@ async def once(timeout=None):
     if not pair:
         return False
     job, version = pair
+    logging.getLogger(__name__).info("Claimed %s", job.kind, extra={"job": job.id})
     result = error = None
     snapshot = job.snapshot
     try:
@@ -165,10 +175,8 @@ async def once(timeout=None):
             if job.kind == "backtest"
             else "Generation failed validation"
         )
-    except Exception:  # noqa: BLE001 - record failure and keep polling
-        import traceback
-
-        traceback.print_exc()
+    except Exception:
+        logging.getLogger(__name__).exception("Task failed", extra={"job": job.id})
         error = "Worker failed. Check logs."
     async with Session.begin() as session:
         changed = await session.execute(
@@ -208,19 +216,23 @@ async def initialize_accounts():
 
 
 async def poll():
+    setup("queue")
     while True:
+        beat("queue")
         try:
             if not await once():
                 try:
                     await initialize_accounts()
-                except Exception:  # noqa: BLE001 - log and retry polling
-                    import traceback
-
-                    traceback.print_exc()
+                except Exception:
+                    logging.getLogger(__name__).exception(
+                        "Account initialization failed"
+                    )
                 await asyncio.sleep(1)
-        except OperationalError:
+        except DBAPIError:
             # Temporary disconnect or lock contention. Deadlines reclaim interrupted jobs.
-            print("Database unavailable or busy, retrying", file=sys.stderr)
+            logging.getLogger(__name__).warning(
+                "Database unavailable or busy, retrying"
+            )
             await asyncio.sleep(3)
 
 
@@ -232,7 +244,12 @@ def child():
     try:
         backtest(**args)
     except Exception as exc:
-        folder = strategy_dir() / args["path"] / "runs" / args["job_id"]
+        folder = (
+            strategy_dir()
+            / ("." if os.getenv("OIP_OFFLINE") == "1" else args["path"])
+            / "runs"
+            / args["job_id"]
+        )
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "error.txt").write_text(public_error(exc), encoding="utf-8")
         raise

@@ -39,7 +39,7 @@ if (!(Test-Path .env)) {
 
 API 只做静态检查。个人任务、CLI 与盘后计算都由 worker 子进程执行回测，使用超时、固定哈希种子和筛选过的环境变量。Windows 使用 Job Object，限制单个进程与提交内存，OIP_CHILD_MEMORY_MB 默认 4096。外部生成器属于管理员配置的可信命令，单独超时。子进程仍能访问本机网络和当前系统用户有权限访问的文件。不要让不可信用户接触本机环境。
 
-Compose 的 isolation-draft 配置展示独立计算子容器的边界。可用 `docker compose --env-file .env -f deploy/docker-compose.yml --profile isolation-draft config -q` 校验。它尚未连接队列。上线前需要受信任的调度器为每个任务单独挂载只读输入、创建临时输出目录、限制内存和进程数、关闭网络、只读根文件系统并销毁执行环境。不要向子容器暴露 Docker 套接字、数据库连接、其他策略目录或会话密钥。连接数据库的队列进程应与计算容器分离。
+Compose 默认启用禁网计算容器。数据库队列和盘后服务通过单任务交接卷提交回测。运行和验收命令见[部署指南](deploy.md)和[验收记录](acceptance.md)。不要向计算容器暴露 Docker 套接字、数据库连接、其他策略目录或会话密钥。
 
 ## 复核和测试
 
@@ -109,15 +109,17 @@ Remove-Item Env:OIP_TEST_DATABASE_URL
 docker stop oip-test
 ```
 
-Compose 使用容器内的 MySQL、独立持久卷和只读行情挂载。先完成根目录 .env 与合成数据初始化，在 .env 中另外保存独立生成的 MYSQL_ROOT_PASSWORD 和 MYSQL_PASSWORD（建议随机十六进制，首次初始化后保持一致）。根目录运行下列命令。
+Compose 使用容器内的 MySQL、独立持久卷和只读行情挂载。先完成根目录 .env 与合成数据初始化，将 OIP_DATA_DIR 设为合成目录的绝对路径，在 .env 中另外保存独立生成的 MYSQL_ROOT_PASSWORD 和 MYSQL_PASSWORD（建议随机十六进制，首次初始化后保持一致）。根目录运行下列命令。
 
 ```powershell
 $env:OIP_DATA_DIR = (Resolve-Path ./data/synthetic).Path
 docker compose --env-file .env -f deploy/docker-compose.yml config -q
-docker compose --env-file .env -f deploy/docker-compose.yml up --build
+$env:OIP_SHA = git -c safe.directory=* rev-parse HEAD
+docker compose --env-file .env -f deploy/docker-compose.yml build api
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --wait
 ```
 
-打开 [nginx 入口](http://127.0.0.1:8080/)。API 与 worker 等待迁移和 seed 成功后启动。容器内挂载只读 /market、策略卷 /strategies 和 worker 缓存卷 /cache，外部路径由环境指定。正式开放前需配置 HTTPS、OIP_COOKIE_SECURE=1、数据库 TLS、限流与备份，并隔离策略执行环境。本地版本允许提交 Python 编辑，禁止直接对公网开放。不要把 .env、数据库、运行目录或组内文件纳入 Git。
+打开 [nginx 入口](http://127.0.0.1:8080/)。API、queue 和 daily 等待迁移和 seed 完成，worker 独立启动。容器内挂载只读 /market、策略卷 /strategies 和 worker 缓存卷 /cache，外部路径由环境指定。正式开放前需配置 HTTPS、OIP_COOKIE_SECURE=1、数据库 TLS、限流与备份，并隔离策略执行环境。本地版本允许提交 Python 编辑，禁止直接对公网开放。不要把 .env、数据库、运行目录或组内文件纳入 Git。
 
 ## 升级与样本外验收
 
