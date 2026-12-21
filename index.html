@@ -507,6 +507,10 @@ td small{display:block;font-size:12px}
 #pilotRows .spark{width:95px;height:38px}
 
 #pilotRows .miniCell{min-width:110px}
+#pilotRows .fullReturn{display:block;font-size:12px;margin-top:2px}
+#pilotHead .basis{display:block;font-size:10px;font-weight:400;color:var(--muted);letter-spacing:0}
+.spark .oosZone{fill:var(--muted);opacity:.08}
+.spark .oosMark{stroke:#cd8538;stroke-width:1;stroke-dasharray:3 2;fill:none}
 
 #pilotRows .identity{max-height:118px;overflow:auto;scrollbar-width:thin}
 
@@ -1145,9 +1149,9 @@ const marks=[
 function tile(i){return '<span class="tile" style="--c:'+colors[i]+'"><svg viewBox="0 0 33 34" fill="currentColor">'+marks[i]+'</svg></span>'}
 function rand(n){return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)}
 
-function spark(arr,c,fill=true){
+function spark(arr,c,fill=true,mark=null){
  let k='shade'+sparkId++,max=Math.max(...arr),min=Math.min(...arr),d=arr.map((v,i)=>(i?'L':'M')+(i/(arr.length-1)*160).toFixed(2)+' '+(47-42*(v-min)/(max-min||1)).toFixed(2)).join(' ');
- return '<svg class="spark" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".19"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(fill?'<path d="'+d+'V52H0Z" fill="url(#'+k+')"/>':'')+'<path d="'+d+'" stroke="'+c+'" fill="none" stroke-width="'+(fill?1.8:1.45)+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'
+ return '<svg class="spark" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".19"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(fill?'<path d="'+d+'V52H0Z" fill="url(#'+k+')"/>':'')+'<path d="'+d+'" stroke="'+c+'" fill="none" stroke-width="'+(fill?1.8:1.45)+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'+(mark>0&&mark<1?'<rect class="oosZone" x="'+(mark*160).toFixed(2)+'" y="0" width="'+((1-mark)*160).toFixed(2)+'" height="52"/><path class="oosMark" d="M'+(mark*160).toFixed(2)+' 0V52" vector-effect="non-scaling-stroke"/>':'')+'</svg>'
 }
 
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -1343,10 +1347,10 @@ function featureCard(v,metrics,graph){
   <small>${me()?tr('Alex · synthetic','Alex · 合成数据'):v.shared?esc(v.shared.snapshot.start)+' — '+esc(v.shared.snapshot.end):tr('Awaiting update','等待更新')}</small>
  </article>`;
 }
-function tinyCurve(values,k){
+function tinyCurve(values,k,mark=null){
  if(!values?.length)return '—';
  const stride=Math.max(1,Math.ceil(values.length/110));
- return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k]);
+ return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k],true,mark);
 }
 function marketStrip(result){
  const points=result.curve,s=result.snapshot;
@@ -1795,7 +1799,8 @@ function watchCurves(){
    pending++;
    api(path).then(result=>{
     if(serial!==viewSerial)return;
-    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color));
+    const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>=oos):-1;
+    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color),at>0?at/Math.max(1,result.curve.length-1):null);
     listCurves.set(path,svg);
     cell.innerHTML=svg;
    }).catch(()=>cell.textContent='—').finally(()=>{pending--;flush()});
@@ -1837,16 +1842,16 @@ function sortPilots(key){
 function filterPilots(){
   const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
-  fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');
+  fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
   const headingCell=key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
-  $('pilotHead').innerHTML='<tr>'+headingCell('name')+'<th>'+tr('Full NAV','全区间净值')+'</th>'+['status',...columns].map(headingCell).join('')+'</tr>';
+  const metricCell=key=>headingCell(key).replace('</button>','<small class="basis">'+tr('OOS','样本外')+'</small></button>');
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
     if(page==='Explore'&&(v.hidden||!isPublic(v)||($('sourceFilter').value&&!v[$('sourceFilter').value])))continue;
     if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
     if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
     const j=isPublic(v)&&page!=='Studio'?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
-    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||''};
+    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
     if(v.hidden||!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
     const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
     if(!groups.has(key))groups.set(key,[]);
@@ -1868,7 +1873,7 @@ function filterPilots(){
       <small class="universe" title="${universe(v)}">${sourceName(v)} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small>
       <small>${costTag(m)} ${v.placeholder?placeholderTag():''} ${v.hidden?tr('Hidden','已隐藏'):''}</small>
       </div>${isPublic(v)?followStar(v):''}</div></td>
-     <td class="miniCell">${miniature(v,j)}</td>
+     <td class="miniCell">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
      ${columns.map(k=>'<td class="'+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
@@ -1876,7 +1881,7 @@ function filterPilots(){
   let html='';
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
-    html+=heading(instrument(s.benchmark)+' · '+s.start+' — '+s.end+' · '+tr('OOS','样本外')+' '+o.observations+tr(' days',' 日')+' · '+m.slippage_bps+' bp');
+    html+=heading(instrument(s.benchmark)+' · '+tr('Ranked by OOS · metrics from ','按样本外排名 · 右侧指标为样本外 ')+o.start+' — '+o.end+tr(' (','（')+o.observations+tr(' days',' 日')+tr(') · Full period ','）· 全区间 ')+s.start+' — '+s.end+' · '+m.slippage_bps+' bp');
     html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
   }
   if(unranked.length){
@@ -1886,8 +1891,9 @@ function filterPilots(){
       if(!buckets.has(label))buckets.set(label,[]);
       buckets.get(label).push(item);
     }
-    for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+label)+items.sort(compare).map(v=>row(v,null)).join('');
+    for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+tr('Metrics are full period ','右侧指标为全区间 ')+label)+items.sort(compare).map(v=>row(v,null)).join('');
   }
+  $('pilotHead').innerHTML='<tr>'+headingCell('name')+headingCell('full_cumulative').replace('</button>','<small class="basis">'+tr('NAV · return','净值 · 累计')+'</small></button>')+headingCell('status')+columns.map(groups.size?metricCell:headingCell).join('')+'</tr>';
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
   watchCurves();
 }
