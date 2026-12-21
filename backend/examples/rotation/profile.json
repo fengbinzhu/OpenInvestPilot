@@ -1,0 +1,12 @@
+{
+  "oos_start": "2026-12-20",
+  "tags": [
+    "Momentum",
+    "Rotation"
+  ],
+  "summary": "Rank current index members by price relative to their recent average.",
+  "how_it_works": "Each day, compare the latest close with a four-day average and hold one lot per selected stock.",
+  "highlights": "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.",
+  "rebalance_frequency": "daily",
+  "rebalance_threshold": 0
+}

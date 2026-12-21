@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openinvestpilot"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "connexion>=3.2,<4", "uvicorn", "sqlalchemy[asyncio]>=2,<2.1",
+  "aiosqlite", "asyncmy", "alembic", "argon2-cffi", "python-dotenv",
+  "akquant==0.4.31", "pandas>=2", "pyarrow", "cryptography"
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio>=0.24", "httpx", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["oip*"]
+
+[tool.setuptools.package-data]
+oip = ["api/openapi.yaml"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

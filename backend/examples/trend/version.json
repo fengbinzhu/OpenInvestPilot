@@ -1,0 +1,1 @@
+{"name":"Moving average","version":2,"kind":"time","pool":["sz.000001"],"params":{"window":4},"limits":{"window":[2,15]}}

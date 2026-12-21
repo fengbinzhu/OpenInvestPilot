@@ -1,0 +1,113 @@
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from oip import data
+from oip.config import ROOT, defaults, strategy_dir
+from oip.strategy import check_params, fingerprint, validate_strategy
+
+
+def backtest(
+    path,
+    start,
+    end,
+    params=None,
+    job_id=None,
+    digest=None,
+    benchmark=None,
+    slippage_bps=None,
+    oos_start=None,
+):
+    path = Path(path)
+    if digest and fingerprint(path) != digest:
+        raise ValueError("Strategy version changed")
+    source, meta, declared = validate_strategy(path)
+    if params is None:
+        params = declared
+    check_params(meta["limits"], params)
+    options, benchmark = defaults(start, end, benchmark, slippage_bps)
+    cross = meta["kind"] == "cross"
+    frames, bases, context, snapshot = data.load(
+        meta["pool"], start, end, cross, benchmark, options["history_depth"]
+    )
+    profile = path / "profile.json"
+    if not job_id and profile.is_file():
+        oos_start = json.loads(profile.read_text("utf-8")).get("oos_start")
+    from oip.engine import run
+
+    digest = fingerprint(path)
+    parent = path if job_id else strategy_dir() / "cli" / digest
+    if not snapshot["synthetic"] and parent.resolve().is_relative_to(ROOT):
+        raise ValueError("Use an external OIP_STRATEGY_DIR for private results")
+    if parent.resolve().is_relative_to(Path(os.environ["OIP_DATA_DIR"]).resolve()):
+        raise ValueError("Keep result files separate from the market directory")
+    folder = parent / "runs" / (job_id or uuid4().hex)
+    folder.mkdir(parents=True)
+    snapshot.update(
+        engine=options, edit_regions=meta["edit_regions"], code_digest=digest
+    )
+    output = run(
+        source,
+        params,
+        frames,
+        bases,
+        context,
+        options,
+        oos_start,
+        folder,
+        meta["pool"] or [benchmark],
+    )
+    output["snapshot"] = snapshot
+    output["inputs"] = {
+        "start": start,
+        "end": end,
+        "params": params,
+        "digest": digest,
+        "slippage_bps": options["slippage"]["value"] * 10000,
+        "oos_start": oos_start,
+    }
+    for key, value in output.items():
+        (folder / f"{key}.json").write_text(
+            json.dumps(value, allow_nan=False), encoding="utf-8"
+        )
+    return folder, output
+
+
+def main():
+    # A fresh interpreter is needed for deterministic set iteration in native code.
+    if os.getenv("PYTHONHASHSEED") != "0":
+        raise SystemExit(
+            subprocess.call(
+                [sys.executable, "-m", "oip.cli", *sys.argv[1:]],
+                env={**os.environ, "PYTHONHASHSEED": "0"},
+            )
+        )
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(required=True)
+    bt = sub.add_parser("backtest")
+    bt.add_argument("--strategy", required=True)
+    bt.add_argument("--start", required=True)
+    bt.add_argument("--end", required=True)
+    bt.add_argument("--params", type=json.loads)
+    bt.add_argument("--slippage-bps", type=float)
+    args = parser.parse_args()
+    folder, result = backtest(
+        args.strategy, args.start, args.end, args.params, slippage_bps=args.slippage_bps
+    )
+    print(
+        json.dumps(
+            dict(
+                folder=str(folder),
+                **{k: result[k] for k in ("snapshot", "metrics", "curve", "trades")},
+            ),
+            allow_nan=False,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
