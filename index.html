@@ -803,10 +803,11 @@ async function livePage(serial,quiet){
       const [result,accounts]=await Promise.all([api(path),api('/papers')]);
       if(serial!==viewSerial)return;
       const p=accounts.find(a=>a.id===pilot);
-      $('app').innerHTML=asOf()+`<section class="live"><button onclick="go('My Pilot')">← My Pilot</button>
+      $('app').innerHTML=asOf()+`<section class="live"><div class="bar"><button onclick="go('My Pilot')">← My Pilot</button>
+       <button onclick="showPilot('${esc(p.strategy_id)}')">${tr('View strategy','查看策略')}</button></div>
        <h2>${tr('Paper trading','模拟交易')} · ${esc(p.name)} · v${p.revision}</h2>
        <p>${tr('Available cash','可用现金')} ${result.cash.toFixed(2)} · ${p.start} → ${p.asof}</p>
-       ${p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div>${isPublic(v)?'<div id="discussion" class="panel"></div>':''}</section>`;
+       ${p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div></section>`;
       paintResult(path,result);
     }else if(pilot&&['Studio','A-Shares'].includes(page)){
       const v=await api('/strategies/'+pilot);
