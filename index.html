@@ -1,30 +1,1035 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenInvestPilot · Strategies</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f7f8f3;color:#142e28;font:15px/1.5 Inter,Arial,sans-serif}header,main,footer{max-width:1320px;margin:auto;padding:0 5vw}header{display:flex;align-items:center;justify-content:space-between;min-height:78px;gap:20px}button,input,select,textarea{font:inherit}button{cursor:pointer;color:inherit;background:white;border:1px solid #ced7cc;border-radius:7px;padding:9px 14px;font-weight:600}button:hover,button:focus-visible{border-color:#43836a;background:#edf5e9}.brand{border:0;padding:0;background:transparent;font-size:21px;letter-spacing:-1px;display:flex;align-items:center;gap:9px}.logo{background:#183d32;color:#d6fc87;padding:2px 7px;border-radius:9px}nav{display:flex;gap:8px}nav button,.link{border:0;background:transparent}nav .on,.on{background:#deebd7}.dark{background:#183c30;color:white}.dark:hover{background:#305442}.lime{background:#d3f989;border:0;color:#163527}.hero{background:#123b32;color:#fff;border-radius:18px;position:relative;overflow:hidden;margin:10px 0 32px;padding:42px 5%;isolation:isolate}.hero canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.hero h1{font-size:clamp(38px,4.8vw,70px);max-width:650px;line-height:1.03;margin:14px 0;letter-spacing:-.055em}.hero h1 em{font-weight:normal;color:#dbf7a8;font-family:Georgia,serif}.hero p{color:#dbe7dc}.eyebrow,small,th{font:600 11px/1.5 monospace;letter-spacing:.08em;text-transform:uppercase;color:#587166}.hero .eyebrow{color:#c1d8bb}.row,.bar,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{justify-content:space-between}.tools{margin:14px 0 20px}h2{font-size:30px;letter-spacing:-.045em;margin:12px 0}h3{letter-spacing:-.025em}p{margin:8px 0 16px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.card,.panel{background:#fff;border:1px solid #d6ded4;border-radius:13px;padding:21px}.card{cursor:pointer;transition:transform .16s}.card:hover{transform:translateY(-3px);border-color:#809e81}.card h3{margin:15px 0 0;font-size:21px}.badge{display:inline-flex;padding:3px 8px;border-radius:20px;background:#eef2e9;color:#405b46;font:12px monospace}.symbol{display:inline-grid;place-items:center;border-radius:9px;background:#e1eed5;color:#354c35;min-width:38px;height:36px;font:bold 14px monospace}.muted{color:#637368}.stats{display:flex;gap:28px;flex-wrap:wrap}.stats b{display:block;font-size:21px;font-variant-numeric:tabular-nums}.up{color:#237344}.chart{width:100%;height:210px;display:block}.mini{height:65px;margin:10px 0}.tabs{margin:18px 0;border-bottom:1px solid #d3dcd0;padding-bottom:12px}.panel{margin:12px 0}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}input,select,textarea{border:1px solid #cbd7cd;padding:9px;border-radius:6px;background:white;color:inherit}textarea{width:100%;resize:vertical;min-height:90px}label{display:block;margin:12px 0}input[type=checkbox]{margin-right:8px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 5px;border-bottom:1px solid #e1e7df}.scroll{overflow:auto}.code{font:14px/1.7 monospace;background:#162f28;color:#dff0ca;height:220px}footer{padding-top:24px;padding-bottom:26px;color:#65766a;font-size:12px}dialog{border:0;border-radius:14px;padding:28px;width:min(440px,92vw)}dialog::backdrop{background:#10291f88}dialog input{width:100%}#notice{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#193e31;color:white;padding:10px 18px;border-radius:9px;z-index:4}button:disabled{opacity:.45;cursor:default}.hidden{display:none}@media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}header{flex-wrap:wrap;padding-top:14px;gap:5px}nav{order:3;width:100%;overflow:auto}nav button{white-space:nowrap}.cols{grid-template-columns:1fr}}@media(max-width:560px){.grid{grid-template-columns:1fr}.hero{padding:26px 20px}.hero h1{max-width:300px}.hero canvas{opacity:.55}.panel,.card{padding:16px}.stats{gap:14px}header,main,footer{padding-left:15px;padding-right:15px}nav{gap:0}nav button{padding:8px 10px}.bar{align-items:flex-start}}
-.bench{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}.editor,.chat{border-radius:14px;padding:18px;border:1px solid #ccd8cf}.editor{background:#152e29;color:#e5efde}.editor small{color:#aec4b6}.editor textarea{display:block;width:100%;height:490px;white-space:pre;overflow:auto;background:#10251f;color:#def0ce;font:13px/1.65 monospace;border-color:#345447;margin:16px 0}.chat{display:flex;flex-direction:column;background:white}.thread{flex:1;height:340px;max-height:380px;overflow:auto;padding:10px 0}.composer{margin-top:auto;border-top:1px solid #d8e0d6;padding-top:12px}.composer textarea{margin:10px 0;min-height:64px}.composer .row button{font-size:12px}.bubble{padding:8px 12px;background:#f2f5ef;border-radius:9px;margin:8px 0;width:94%}.bubble.user{margin-left:auto;background:#e6efd9}.bubble p{white-space:pre-wrap;margin:5px 0}.editor #error{color:#ffd0a6}@media(max-width:800px){.bench{grid-template-columns:1fr}.thread{min-height:200px}.editor textarea{height:360px}}  .launch{position:relative;isolation:isolate;overflow:hidden;background:#123b32;color:white;border-radius:18px;padding:clamp(30px,5vw,68px);margin:18px 0 42px}.launch canvas{position:absolute;width:100%;height:100%;inset:0;z-index:-1}.launch h1{font-size:clamp(42px,6vw,76px);line-height:1;letter-spacing:-.055em;margin:14px 0}.launch h1 span{font-family:Georgia,serif;font-weight:400;color:#dbf7a8}.launch small{color:#d6e6d1}.launch p{max-width:520px;color:#dbe7dc}.intro,.study p{max-width:760px}.steps,.marks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.steps article,.mark,.study,.job{background:white;border:1px solid #d6ded4;border-radius:12px;padding:20px}.study,.members,.exploreTitle{margin:32px 0}.mark{display:grid;place-items:center;gap:6px;text-align:center}.mark img{max-width:130px;height:35px;object-fit:contain}.directory{min-width:700px;background:white}.directory th,.directory td{text-align:right;padding:14px}.directory td:first-child,.directory th:first-child{text-align:left}.directory small{display:block}.directory td{font-variant-numeric:tabular-nums;font-weight:600}.directory tr:hover{background:#eff5ea}.planname{border:0;background:none;padding:0}.pos{color:#237344}.neg{color:#975441}.job{margin:10px 0}.job progress{width:min(420px,100%);accent-color:#387453}.pick{display:flex;align-items:center;gap:8px;border-bottom:1px solid #d6ded4;padding:7px 0}.jobs{margin-bottom:20px}.jobs h3{margin:0}.pick input{width:auto}.mark strong{font-size:13px}.tokens{margin:12px 0}.tools select{max-width:100%}footer{text-align:center;border-top:1px solid #d6ded4;margin-top:40px}.wordmark{display:grid;text-align:left;line-height:1.2}.wordmark i{margin-top:3px;font:italic 12px/1.3 Georgia,serif;letter-spacing:0;color:#496455}.principles{margin:36px 0}.principles h3{margin:2px 0 8px}.community{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:28px;background:#eaf0e5;padding:clamp(20px,4vw,48px);border-radius:16px}.sample{background:white;border:1px solid #c6d4c2;padding:20px;border-radius:12px}.sample h3{margin:4px 0}.community p{max-width:49ch}@media(max-width:720px){.community{grid-template-columns:1fr}.wordmark i{font-size:11px}} .launch .buildPlan{background:#fff;color:#163b32;border:1px solid #c3d6ca}.launch .buildPlan:hover,.launch .buildPlan:focus-visible{background:#e6f1e8;color:#102f27}.launch button:focus-visible{outline:3px solid #d3f989;outline-offset:4px}.paths article{display:flex;flex-direction:column}.paths button{align-self:flex-start;margin-top:auto} footer .risk-note{max-width:88ch;margin:0 auto 12px;line-height:1.65;font-size:13px;text-transform:none;letter-spacing:normal}.philosophy>p{max-width:88ch;line-height:1.65}.philosophy>.steps{margin:20px 0 26px}.philosophy article h3{line-height:1.3}
-:root{color-scheme:light;--bg:#eff5f7;--surface:#fff;--soft:#e6eff2;--ink:#122f40;--secondary:#466172;--line:#c9d9df;--teal:#006f70;--action:#08646b;--on:#fff;--hero:#e0f3f2;--hero-glow:#bce7ee;--chart:#087c7e;--bad:#9c403b;--space:clamp(16px,3.2vw,72px)}
-:root[data-theme=dark]{color-scheme:dark;--bg:#08121d;--surface:#0e1e2c;--soft:#142d3c;--ink:#e8f4f8;--secondary:#abc1cd;--line:#2d4655;--teal:#6ce3d2;--action:#70e8d5;--on:#08232c;--hero:#0a2433;--hero-glow:#114457;--chart:#51dac5;--bad:#ffa79e}
-body{font-family:Inter,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;background:var(--bg);color:var(--ink)}
-header,main,footer{width:100%;max-width:none;margin-inline:0;padding-inline:var(--space)}header{background:var(--surface);border-bottom:1px solid var(--line);gap:16px;min-height:74px}
-.brand,.brand:hover{background:transparent;color:var(--ink)}.logo{display:flex;width:42px;height:44px;padding:0;background:none}.logo svg{width:100%;height:100%}.wordmark{font:720 22px/1.1 Inter,"Segoe UI",sans-serif;letter-spacing:-1.1px}.wordmark i{font:500 11px/1.4 Inter,Arial,sans-serif;letter-spacing:.015em;color:var(--secondary)}.utilities{display:flex;align-items:center;gap:7px}
-button,input,select,textarea,dialog{border-color:var(--line);background:var(--surface);color:var(--ink)}button:hover,button:focus-visible,nav .on,.on{background:var(--soft);color:var(--teal);border-color:var(--teal)}button:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}.dark,.lime,.dark:hover,.lime:hover{background:var(--action);color:var(--on)}
-nav button,.link,.planname{color:var(--ink);background:transparent}#themeToggle{width:36px;height:36px;display:grid;place-items:center;padding:7px}#themeToggle svg{width:19px;height:19px}.sun,[data-theme=dark] .moon{display:none}[data-theme=dark] .sun{display:block}
-.launch{margin:0 calc(-1 * var(--space)) 36px;border-radius:0;padding:clamp(42px,6vw,100px) var(--space);background:radial-gradient(ellipse at 79% 45%,var(--hero-glow),transparent 58%),var(--hero);color:var(--ink);border-bottom:1px solid var(--line)}.launch h1{font-family:Inter,"Segoe UI",sans-serif;font-weight:700;font-size:clamp(44px,5.8vw,98px);line-height:1.02}.launch h1 span{font:inherit;color:var(--teal)}.launch p{color:var(--secondary);font-size:clamp(15px,1.2vw,20px);max-width:min(50%,60ch)}.launch .buildPlan,.launch .buildPlan:hover{background:var(--surface);color:var(--ink);border-color:var(--line)}.launch .row{margin-top:24px}
-.steps article,.panel,.job,.chat,.card,.directory,.study,dialog,.sample{background:var(--surface);color:var(--ink);border-color:var(--line)}.principles,.principles.philosophy,.community,.members{color:var(--ink)}.philosophy,.principles.philosophy{background:var(--bg)}.steps{gap:clamp(12px,1.4vw,28px)}.steps article{border-top:3px solid var(--teal);padding:clamp(18px,2vw,34px)}.steps h3{font-size:clamp(18px,1.4vw,25px)}.steps p,.principles>p,.intro,.muted,.eyebrow,small,th,footer,.risk-note{color:var(--secondary)}.badge,.symbol,.bubble,.bubble.user{background:var(--soft);color:var(--ink)}.community{background:var(--soft)}.up,.pos{color:var(--teal)}.neg{color:var(--bad)}.directory td,.stats,.code,pre{font-variant-numeric:tabular-nums}.directory td:not(:first-child),.stats b,small,th,.eyebrow{font-family:"IBM Plex Mono",Consolas,monospace}.directory tr:hover{background:var(--soft)}td,th,.pick,.tabs,.composer,footer,.risk-note{border-color:var(--line)}.mark{color:#183346;background:white}.editor{background:#102432;color:#e4eff6;border-color:var(--line)}.editor textarea{background:#091b27;border-color:#315262;color:#d8f9ef}.editor small{color:#adcad5}.chart polyline:last-child{stroke:var(--chart)}.chart path{stroke:var(--line)}#notice{color:var(--on);background:var(--action)}.thread{min-width:0}.bench>*{min-width:0}
-@media(max-width:850px){header{flex-wrap:wrap;padding-block:10px;gap:8px}nav{width:100%;order:3}.utilities{margin-left:auto}.launch p{max-width:65%}}
-@media(max-width:620px){.launch p{max-width:100%}.launch canvas{opacity:.16}.launch h1{max-width:none}.utilities{flex-wrap:wrap}.utilities select,.utilities button{font-size:12px;padding:6px}.wordmark{font-size:18px}.wordmark i{font-size:10px}.logo{width:30px}.brand{gap:4px}.steps{grid-template-columns:minmax(0,1fr)}header{height:auto}.directory{min-width:680px}.launch{margin-top:0}.bar input{max-width:100%}}
-.live{max-width:1340px;margin:auto;padding:24px 0}.live h2{margin:12px 0 24px}.live .bar{margin:16px 0}.live .bar input{max-width:340px}.live td small{display:block}.runform,.tiles,.report{display:grid;gap:16px}.runform{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end}.runform input{display:block;width:100%;margin-top:8px}.tiles{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:24px 0}.tiles strong{display:block;font-size:clamp(16px,1.4vw,23px);font-variant-numeric:tabular-nums}.report{grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr)}#dayPicker{width:100%;accent-color:var(--teal)}#dayInfo p{font-size:14px}#navPlot{margin:20px 0}#jobState{overflow-wrap:anywhere}.live .directory{width:100%}@media(max-width:850px){.report{grid-template-columns:1fr}}
-.profileGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.profileGrid>div{border-top:2px solid var(--teal);padding:14px 0}.profileGrid p{margin:8px 0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}.editor{margin:16px 0}.editor summary{cursor:pointer;color:var(--teal)}.editor textarea{width:100%;display:block}.presets{margin:12px 0;gap:6px;flex-wrap:wrap}.presets button,.live th button{font-size:13px;padding:6px 9px}.live .cohort td{background:var(--soft);color:var(--teal);text-align:left;font-size:13px}.live .directory td,.live .directory th{white-space:nowrap;padding:12px 8px}.periodTable{margin-top:18px}.periodTable table{width:100%;font-variant-numeric:tabular-nums}.periodTable td,.periodTable th{white-space:normal;text-align:right;padding:9px}.periodTable td:first-child,.periodTable th:first-child{text-align:left}@media(max-width:760px){.profileGrid{grid-template-columns:1fr;gap:0}.periodTable{padding:8px}.periodTable td,.periodTable th{padding:6px;font-size:12px}}
-.runform[hidden]{display:none!important}.live .signals{margin:16px 0;padding:16px}.signals summary,.editor summary{cursor:pointer;font-weight:650}.signals .scroll{max-height:285px}.signals small{display:block;margin:9px 0}.signals th,.signals td{text-align:left;padding:9px;white-space:nowrap}.accountgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px}.accountgrid article{min-width:0}.asof{margin:16px 0;color:var(--teal);font-size:14px}.live .actions{margin:20px 0;gap:12px;flex-wrap:wrap}.actions button:not(.dark){border:1px solid var(--line);border-radius:12px;padding:10px 18px}.signals .directory{min-width:520px}.live .editor input[type=checkbox]{width:auto}.live article+.panel{margin-top:14px}
-.live.workspace,.workspace{display:grid;grid-template-columns:minmax(0,3fr) minmax(180px,1fr);gap:20px;align-items:start;margin-block:20px}
-.workspace .editor{min-width:0}.workspace select,.editor input:not([type=checkbox]),.editor select,.editor textarea,.sourceBlocks pre,#discussion input{background:transparent;color:inherit;border:1px solid var(--line);border-radius:9px;padding:10px;width:100%;max-width:100%}
-.editor label,.editor select,.editor input:not([type=checkbox]){display:block;margin:10px 0}
-.sourceBlocks pre,.sourceBlocks textarea,.workspace pre{overflow:auto;font:13px/1.6 Consolas,monospace;white-space:pre}
-.sourceBlocks pre{opacity:.78;border:0}.sourceBlocks textarea:not([readonly]){border-color:var(--teal)}
-.warning{color:#c5782c;font-size:14px}.major{font-weight:700;color:var(--teal)}
-.replies{border-left:2px solid var(--line);padding-left:18px}#discussion form{display:flex;gap:8px;margin-block:14px}#discussion p{overflow-wrap:anywhere}
-#discussion article,#jobs article{padding:14px 0;border-top:1px solid var(--line)}
-@media(max-width:720px){.live.workspace,.workspace{grid-template-columns:minmax(0,1fr)}}
-</style><header><button class="brand" onclick="go('Home')"><span class="logo"><svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="M5 34 26 4l17 9-21 31-3-16z" fill="#29d3bf"/><path d="m10 34 27-20-16 25-2-12z" fill="#10375b"/><path d="m5 34 14-7 18-13-13 5z" fill="#b7f8e9"/></svg></span><span class="wordmark">OpenInvestPilot<i>AI-native investing pilot for everyone</i></span></button><nav id="nav"></nav><div class="utilities"><button id="themeToggle" type="button" onclick="toggleTheme()"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M20 4l-2 2M6 18l-2 2"/></g><path class="moon" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4 8.8 8.8 0 1 0 20.6 14.2Z"/></svg></button><select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">English</option><option value="zh-CN">简体中文</option></select><button id="account" onclick="auth()"></button></div></header><main id="app"></main><footer><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</footer><dialog id="modal"></dialog><div id="notice" hidden role="status"></div><script>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenInvestPilot · Strategies</title>
+<style>
+*{box-sizing:border-box}
+
+:root{--bg:#f6f8fc;--paper:#fff;--ink:#0b1834;--fg:#34435c;--muted:#67768f;--line:#e3e9f2;--ghost:#f3f6fb;--blue:#1e5bfa;--primary:#1b55ed;--tint:#edf3ff;--green:#069a78;--red:#e6474d;--grid:#e5ebf4;--shadow:0 12px 48px #14377b13;--sky:#e3efff;--land:30,93,250;--gutter:clamp(32px,6.4vw,140px);--radius:16px;--h:74px}
+
+html[data-theme=dark]{color-scheme:dark;--bg:#090f1c;--paper:#10192a;--ink:#f1f5ff;--fg:#c5d2ea;--muted:#92a4c1;--line:#24334c;--ghost:#182439;--blue:#7fa7ff;--primary:#336aff;--tint:#1a3058;--green:#31d2ae;--red:#ff7477;--grid:#22334b;--shadow:0 12px 40px #02061250;--sky:#122b55;--land:73,145,255}
+
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 'Segoe UI','PingFang SC','Microsoft YaHei',Arial,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+
+body,button,.card,header,input,textarea,.panel{transition:background-color .24s,color .2s,border-color .2s,box-shadow .25s,transform .2s}
+
+a{color:inherit;text-decoration:none}
+button,input,textarea,select{font:inherit;color:inherit}
+button,a,[role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button{border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:none;font-weight:500;white-space:nowrap;padding:0;border-radius:8px;position:relative}
+
+button:active{transform:scale(.965)}
+button:disabled{cursor:default;opacity:.6}
+button:hover{color:var(--blue)}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid #538cff80;outline-offset:3px}
+
+svg{vertical-align:middle;flex-shrink:0}
+svg.icon{width:18px;height:18px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3,h4{font-weight:650;line-height:1.35;letter-spacing:-.035em}
+h2{font-size:26px}
+h3{font-size:18px}
+p{line-height:1.8;color:var(--fg)}
+small,.sub{color:var(--muted);font-size:13px}
+strong,.num{font-family:Arial,'Microsoft YaHei',sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+
+.wrap{width:min(calc(100% - var(--gutter)*2),1440px);margin:auto}
+.row,.spread,.actions,.brand,nav,.user{display:flex;align-items:center}
+.spread{justify-content:space-between;gap:14px}
+.row{gap:10px}
+.actions{gap:12px;flex-wrap:wrap}
+.stack{display:grid;gap:20px;align-content:start;min-width:0}
+.fill{flex:1;min-width:0}
+.pad{padding:25px}
+.mt{margin-top:22px}
+.mb{margin-bottom:20px}
+.blue,.link{color:var(--blue)}
+.up{color:var(--red)}
+.down{color:var(--green)}
+.small{font-size:12px}
+.nowrap{white-space:nowrap}
+
+header{background:var(--paper);position:sticky;z-index:20;top:0;border-bottom:1px solid var(--line)}
+header>.wrap{height:var(--h)}
+.brand{font-family:'Segoe UI',Arial,sans-serif;gap:9px;font-size:23px;letter-spacing:-1.05px;font-weight:700;line-height:1.1;white-space:nowrap}
+.brand svg{width:36px;height:36px}
+.user{gap:9px}
+.avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(140deg,#d9eeff,#acc7ff);font:600 16px Arial;color:#163ea5}
+
+nav{gap:clamp(22px,3vw,52px);height:100%;margin:0 auto 0 clamp(46px,5.5vw,95px)}
+nav button{position:relative;height:100%;display:flex;align-items:center;font-size:15px;font-weight:550;color:var(--fg);transition:color .2s}
+nav button:hover,nav button.on{color:var(--blue)}
+nav button:after{content:"";position:absolute;bottom:0;height:3px;left:4%;right:4%;background:var(--blue);transform:scaleX(0);transition:transform .27s;border-radius:2px}
+nav button.on:after{transform:scaleX(1)}
+nav svg.icon{display:none}
+
+.ib{width:36px;height:36px;color:var(--fg);border-radius:9px}
+.ib:hover,.user:hover,.ghost:hover{background:var(--ghost);color:var(--blue)}
+.ib svg{width:20px;height:20px}
+.divider{height:22px;width:1px;background:var(--line);margin:0 11px}
+.user{font-size:15px;font-weight:600;padding:4px 5px}
+.user svg.icon{width:14px;color:var(--muted)}
+.btn{padding:0 17px;height:41px;gap:8px;font-weight:600;border:1px solid var(--line);background:var(--paper);border-radius:9px}
+.btn:hover{border-color:#699afa;box-shadow:0 3px 10px #3867c614;transform:translateY(-1px)}
+.btn:active{transform:scale(.965)}
+
+.primary{color:white;background:var(--primary);border-color:transparent;box-shadow:0 4px 12px #0647f41a,inset 0 1px 1px #ffffff21}
+.primary:hover{color:white;background:#1049df;border-color:transparent;box-shadow:0 6px 18px #094df52e}
+.btn svg{transition:transform .2s}
+.primary:hover svg:last-child,.link:hover svg{transform:translateX(3px)}
+.link svg{transition:transform .2s}
+
+#page{min-height:76vh}
+.enter{animation:enter .38s cubic-bezier(.18,.8,.3,1)}
+@keyframes enter{from{opacity:0;transform:translateY(9px)}
+}
+.home{background:var(--paper)}
+
+.hero{height:clamp(480px,36vw,605px);isolation:isolate;position:relative;overflow:hidden;background:linear-gradient(107deg,var(--paper) 6%,color-mix(in srgb,var(--paper) 84%,var(--sky)) 32%,var(--sky) 96%)}
+
+#ocean,.route,.gridback{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+.gridback{background-image:linear-gradient(rgba(var(--land),.078) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--land),.078) 1px,transparent 1px);background-size:64px 64px;background-position:center;mask-image:linear-gradient(100deg,transparent 32%,#000 80%);opacity:.85}
+
+.hero>.wrap{display:flex;align-items:center;height:100%;pointer-events:none;position:relative;z-index:3}
+.heroText{pointer-events:auto;position:relative;margin-top:-5px}
+.kicker{display:flex;gap:11px;align-items:center;color:var(--blue);font:600 12px 'Segoe UI',sans-serif;letter-spacing:.15em;margin-bottom:20px}
+.kicker:before{content:"";height:2px;width:28px;background:currentColor}
+
+.hero h1{font-size:clamp(52px,4.65vw,80px);line-height:1.19;letter-spacing:-.033em;font-weight:700}
+.hero h1 span{color:var(--blue)}
+
+.hero p{font-size:clamp(16px,1.18vw,20px);margin:20px 0 31px;letter-spacing:.01em;color:var(--fg)}
+.hero .btn{height:51px;min-width:150px;padding:0 23px;font-size:16px;gap:13px;border-radius:10px}
+.hero .btn:not(.primary){border-color:color-mix(in srgb,var(--fg) 24%,transparent);background:color-mix(in srgb,var(--paper) 74%,transparent)}
+.hero .actions{gap:15px}
+.hero .btn svg{width:19px;height:19px}
+.hero .primary{box-shadow:0 8px 22px #1559ee28}
+
+.heroText>*{animation:enter .65s ease-out backwards}
+.heroText h1{animation-delay:.05s}
+.heroText p{animation-delay:.12s}
+.heroText .actions{animation-delay:.2s}
+
+.stage{position:absolute;inset:0 0 0 auto;width:min(100%,1700px);height:100%;margin:auto;left:0;pointer-events:none;z-index:2}
+
+.jet{width:24%;height:auto;aspect-ratio:1.46;position:absolute;right:10.1%;top:12%;background:none;pointer-events:auto;transform-origin:center;filter:drop-shadow(0 26px 17px #043dd22a);will-change:transform}
+.jet svg{width:100%;height:100%;overflow:visible;transition:transform .48s cubic-bezier(.2,.75,.3,1)}
+.jet:after{content:"";position:absolute;inset:0;clip-path:polygon(1% 36%,99% 1%,71% 96%,43% 61%,38% 94%,34% 54%);background:linear-gradient(116deg, transparent 40%,#ffffff6e 50%,transparent 60%);background-size:280% 100%;background-position:100% 0;pointer-events:none}
+.jet:hover:after{animation:shine 1.1s ease forwards}
+@keyframes shine{to{background-position:0 0}
+}
+
+.jet:hover svg{transform:translateY(-3px)}
+.jet:active svg{transform:scale(.97)}
+.sceneBtn{position:absolute;right:3%;bottom:5%;z-index:5;color:var(--fg);background:color-mix(in srgb,var(--paper) 78%,transparent);border:1px solid #a6b6e658;border-radius:50%;width:32px;height:32px;backdrop-filter:blur(10px)}
+.sceneBtn svg{width:15px;height:15px}
+.flight{stroke-dasharray:6 7;animation:dash 1.2s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-26}
+}
+.still *{animation-play-state:paused!important}
+
+.tape{border-block:1px solid var(--line);background:var(--paper)}
+.tape>.wrap{display:flex;align-items:center;min-height:81px;gap:26px}
+.quote{flex:1;justify-content:space-between;min-width:0;display:flex;align-items:center;gap:8px;border-right:1px solid var(--line);padding-right:2.1%}
+.quote:last-child{border-right:0;padding:0}
+.quote b{font-size:14px;font-weight:600}
+.quote .num{font-weight:600;font-size:16px}
+.quote .num span{font-weight:500;margin-left:10px;font-size:13px;letter-spacing:0}
+.quote svg{width:34%;max-width:100px;height:39px}
+.sim{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;white-space:nowrap}
+.dot{background:var(--blue);width:6px;height:6px;display:inline-block;border-radius:50%;box-shadow:0 0 0 4px var(--tint);margin:0 3px}
+
+.feature{padding:42px 0 54px;background:var(--bg)}
+.feature h2{font-size:27px}
+.feature .link{font-weight:600}
+.cards,.cols3,.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.cards{margin-top:23px}
+.card,.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);min-width:0}
+.card{padding:23px 24px;cursor:pointer;position:relative;overflow:hidden}
+.card:hover{box-shadow:var(--shadow);transform:translateY(-4px);border-color:color-mix(in srgb,var(--blue) 36%,var(--line))}
+.card .spark{width:53%;height:75px}
+.carddata{margin:24px 0 18px}
+.big{font-size:32px;line-height:1.24;font-weight:600;display:block;margin-top:6px}
+.cardfoot{border-top:1px solid var(--line);padding-top:15px;font-size:13px;color:var(--muted)}
+.cardfoot strong{color:var(--ink);margin-left:7px;font-size:15px}
+.sid{display:flex;align-items:center;gap:13px;min-width:0;text-align:left}
+.sid h3{letter-spacing:-.02em;font-size:17px;margin-bottom:4px}
+.tile{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex-shrink:0;color:var(--c);background:color-mix(in srgb,var(--c) 11%,var(--paper))}
+.tile svg{width:68%;height:68%}
+.sid small{font-weight:400;font-size:12px}
+.star{color:var(--muted)}
+.star.chosen{color:#f4a827}
+.chosen svg{fill:currentColor}
+.pop svg{animation:pop .43s ease}
+@keyframes pop{45%{transform:scale(1.45) rotate(9deg)}
+}
+
+footer{background:var(--paper);border-top:1px solid var(--line);padding:26px 0}
+footer .brand{font-size:17px}
+footer .brand svg{width:25px;height:25px}
+footer small{font-size:12px}
+
+.field{display:flex;align-items:center;gap:10px;border-radius:9px;background:var(--paper);border:1px solid var(--line);color:var(--muted);height:42px;padding:0 13px;min-width:0}
+.field:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px var(--tint)}
+input{background:transparent;border:0;outline:none;color:var(--ink);min-width:0;width:100%}
+input::placeholder{color:var(--muted)}
+.field input[type=number]{width:75px}
+dialog{padding:0;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px #071e4d32;width:min(510px,92%);max-height:85vh}
+dialog[open]{animation:enter .25s ease}
+dialog::backdrop{background:#0b193559;backdrop-filter:blur(5px)}
+@media(min-width:1760px){.heroText{margin-left:40px}
+}
+
+@media(max-width:1170px){:root{--gutter:4vw}
+.tape>.wrap{gap:18px}
+.card{padding:18px}
+.cardfoot strong{margin-left:3px}
+.cardfoot{font-size:12px}
+.studio{grid-template-columns:190px minmax(0,1fr) 220px}
+.pad{padding:20px}
+.quote svg{width:29%}
+.tools .actions{gap:6px}
+.card .spark{width:48%}
+.cards{gap:14px}
+nav{gap:25px;margin-left:5vw}
+.section .tabs{gap:20px}
+}
+
+@media(max-width:980px){.brand{font-size:20px}
+.brand svg{width:31px}
+.user span:not(.avatar),.user svg,.tape .sim{display:none}
+.user{padding:0}
+.divider{margin:0 5px}
+.cardfoot{display:grid;gap:4px}
+.quote .num{font-size:14px}
+.quote .num span{margin-left:5px}
+.quote svg{width:28%}
+.tape>.wrap{gap:12px}
+.quote{padding-right:1%}
+.hero{height:450px}
+.hero h1{font-size:5.3vw}
+.hero .btn{height:46px;font-size:14px;padding:0 15px;min-width:128px}
+.hero p{font-size:15px;max-width:385px}
+.hero p br{display:inline}
+.jet{top:18%}
+.card .tile{width:34px;height:34px}
+.card .sid{gap:8px}
+.card .sid h3{font-size:15px}
+.card .ib{width:24px}
+.card .big{font-size:24px}
+.card .spark{height:54px}
+.studio{grid-template-columns:minmax(0,1fr) 235px}
+.library{grid-column:1/-1;display:flex;overflow:auto;padding:6px}
+.library button{width:auto}
+.library h4{display:none}
+.split{grid-template-columns:1fr}
+.aside{grid-template-columns:1fr 1fr}
+.detailHead{align-items:flex-start;flex-direction:column}
+.tools{flex-wrap:wrap}
+.tools .field{width:100%}
+.cardfoot strong{font-size:13px}
+.section h1{font-size:26px}
+.feature{padding-top:32px}
+nav{gap:18px;margin-left:3.6vw}
+nav button{font-size:14px}
+}
+@media(max-width:760px){:root{--h:60px;--gutter:5vw;--radius:13px}
+nav{position:fixed;bottom:0;left:0;right:0;justify-content:space-evenly;gap:0;margin:0;height:calc(62px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--paper);border-top:1px solid var(--line)}
+nav button{font-size:11px;flex-direction:column;justify-content:center;gap:4px;width:25%}
+nav svg.icon{display:block;height:21px;width:21px}
+nav button:after{display:none}
+body{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+header .row{gap:4px}
+.brand{font-size:18px;gap:5px}
+.brand svg{width:29px}
+.avatar{height:29px;width:29px;font-size:14px}
+.ib{width:31px;height:31px}
+.hero{height:clamp(590px,132vw,690px);background:linear-gradient(170deg,var(--paper) 19%,var(--sky))}
+.hero>.wrap{align-items:flex-start}
+.heroText{margin:37px 0 0}
+.hero h1{font-size:clamp(41px,10.5vw,55px);letter-spacing:-.05em}
+.hero p{font-size:14px;margin:14px 0 20px;max-width:340px}
+.hero .actions{gap:10px}
+.hero .btn{height:44px}
+.gridback{mask-image:linear-gradient(transparent 40%,#000);background-size:45px 45px}
+.kicker{font-size:10px;margin-bottom:14px}
+.stage,#ocean{top:auto;height:49%}
+#ocean{mask-image:linear-gradient(transparent,#000 23%)}
+.jet{width:43%;right:10%;top:7%}
+.sceneBtn{bottom:3%;right:5%;width:29px;height:29px}
+.tape>.wrap{width:100%;padding:0 var(--gutter);overflow:auto;scrollbar-width:none;min-height:72px;gap:16px}
+.quote{min-width:178px;padding-right:15px}
+.quote svg{width:48px}
+.cards,.cols3,.stats,.aside,.studio{grid-template-columns:1fr}
+.cards{margin-top:17px}
+.card .tile{width:41px;height:41px}
+.cardfoot{display:flex}
+.card .big{font-size:29px}
+.card .spark{height:60px;width:52%}
+.carddata{margin:16px 0}
+.feature h2,h2{font-size:22px}
+.feature{padding-block:26px}
+}
+@media(max-width:390px){.hero .btn{min-width:119px;gap:6px}
+.hero h1{font-size:39px}
+.hero p{max-width:294px}
+.cardfoot strong{margin-left:2px}
+.heroText{margin-top:32px}
+.actions .btn{padding:0 10px}
+.kicker{font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}
+}
+
+/* Common controls for the connected and local-demo routes. */
+:root{--pos:var(--red);--neg:var(--green);--teal:var(--blue);--secondary:var(--muted);--action:var(--primary);--surface:var(--paper);--soft:var(--ghost);--benchmark:#8a9abb}
+
+:root[lang=en]{--pos:var(--green);--neg:var(--red)}
+
+.pos,.up{color:var(--pos)}
+.neg{color:var(--neg)}
+
+[hidden],.hidden{display:none!important}
+
+body{overflow-wrap:anywhere}
+
+#app{min-height:calc(100vh - 220px)}
+
+main.wrap{padding-block:32px 60px}
+
+h2{margin-bottom:19px}
+h3{margin:18px 0 12px}
+
+:is(.sid,.bar,.spread,.heroText,.feature,.titleRow) :is(h2,h3){margin:0}
+
+h3:first-child{margin-top:0}
+
+p{margin:10px 0 16px}
+
+footer{color:var(--muted);font-size:13px}
+
+footer .risk-note{color:inherit;font-size:12px}
+
+#notice{position:fixed;z-index:40;bottom:32px;left:50%;transform:translateX(-50%);border-radius:12px;background:var(--ink);color:var(--paper);max-width:90%;width:max-content;box-shadow:var(--shadow);padding:13px 19px}
+
+dialog{padding:26px}
+dialog h2{font-size:23px}
+
+#searchDialog .pickList{max-height:54vh;overflow:auto;margin-top:14px}
+
+.pickResult{padding:10px;display:flex;justify-content:start;width:100%;text-align:left;white-space:normal}
+
+.pickResult .tile{width:32px;height:32px}
+.pickResult small{margin-left:auto;flex-shrink:0}
+
+:is(.pickResult,.ib):hover{background:var(--ghost)}
+
+#language{min-height:34px;font-size:13px;font-weight:600;border:0;cursor:pointer;padding:0 5px;width:auto}
+
+#account{max-width:165px;gap:7px}
+#account .username{overflow:hidden;text-overflow:ellipsis}
+
+#account.guest{background:var(--primary);color:white;padding:10px 17px;font-weight:600}
+
+#account.guest:hover{background:#1245d4}
+
+header .utilities{gap:5px;flex-shrink:0}
+
+:lang(en) .hero h1{letter-spacing:-.057em;font-weight:700;line-height:1.06;font-size:clamp(46px,4.65vw,81px)}
+
+.heroText .actions{flex-wrap:wrap}
+.hero p{margin-top:22px}
+
+button:not(.ib,.brand,.jet,.sceneBtn,.link,.planname,.pickResult,.user,.btn,nav button,th button,#account){
+ min-height:39px;padding:9px 15px;border:1px solid var(--line);background:var(--paper);color:var(--fg);font-weight:550;line-height:1.4;white-space:normal
+}
+
+button:not(.ib,.brand,.jet,.sceneBtn,.link,.planname,.pickResult,.user,.btn,nav button,th button,#account):is(:hover,.on){background:var(--tint);border-color:color-mix(in srgb,var(--blue) 40%,var(--line));color:var(--blue)}
+
+button:is(.dark,.lime),#discussion form button {background:var(--primary)!important;color:white!important;border-color:transparent!important}
+
+button:is(.dark,.lime):hover,#discussion form button:hover{filter:brightness(1.09);box-shadow:0 4px 15px #1559ee24;transform:translateY(-1px)}
+
+button:is(.dark,.lime):active{transform:scale(.965)}
+
+label{display:block;min-width:0;font-size:13px;color:var(--fg)}
+
+input:not([type=checkbox],[type=range]),select,textarea{font-size:14px;color:var(--ink);background-color:var(--paper);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-height:40px;max-width:100%;min-width:0;line-height:1.5}
+
+textarea{width:100%;resize:vertical;display:block}
+
+input[type=checkbox]{width:16px;height:16px;vertical-align:middle}
+
+input,select,textarea{accent-color:var(--blue)}
+
+input:not([type=range]):focus,select:focus,textarea:focus{outline:2px solid var(--tint);border-color:var(--blue)}
+
+.field input:not([type=checkbox]){border:0;outline:none;background:none;padding:0}
+
+input[type=range]{cursor:pointer}
+
+#loginForm label,.editor label{margin-block:14px}
+
+label>:is(input:not([type=checkbox]),select,textarea){display:block;margin-top:6px;width:100%}
+
+#loginForm+div.panel{background:var(--ghost);margin:18px 0 0;padding:16px}
+#modal .panel button{margin-top:8px}
+
+.warning,[role=alert],#error{color:#b46312}
+html[data-theme=dark] :is(.warning,[role=alert],#error){color:#ffb86a}
+
+.bar,.tools,.titleRow{display:flex;align-items:center;gap:13px;flex-wrap:wrap;margin-block:16px;justify-content:space-between}
+
+.row:not(header .row),.tools{flex-wrap:wrap}
+.tools{justify-content:start}
+.tools input,.bar>input{width:min(325px,100%)}
+
+.panel,.job,.chat,.bench>.editor,.study{padding:23px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);min-width:0}
+
+.panel{margin-block:18px}
+.panel>:last-child{margin-bottom:0}
+.panel>:first-child{margin-top:0}
+
+.muted,.eyebrow{color:var(--muted);font-size:13px}
+
+summary{cursor:pointer;font-weight:600;padding:3px 0}
+
+summary:hover{color:var(--blue)}
+
+.eyebrow,.kicker{font-weight:600}
+
+.tape>.wrap>div:first-child{white-space:nowrap}
+.quote{min-width:130px}
+
+.tape>.wrap{overflow-x:auto;scrollbar-width:none}
+
+#marketStrip:empty{display:none}
+.feature{border-bottom:1px solid var(--line)}
+
+.card .thumb{width:51%;color:var(--muted)}
+.thumb .spark{width:100%;height:76px}
+
+.thumb:empty{background:var(--ghost);border-radius:8px;height:70px}
+
+.card .more{margin-top:16px;padding:0}
+.card>.more+small{float:right;margin-top:18px;font-size:11px}
+
+.card .sid h3{line-height:1.46}
+
+.identity{min-width:0}
+.identity h3{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+
+.card:focus-within{border-color:var(--blue)}
+
+.cards:has(>:nth-child(2):last-child){grid-template-columns:1fr 1fr}
+
+.story{padding-block:10px 60px}
+.story section{padding:44px 0;border-bottom:1px solid var(--line)}
+
+.story h2{margin-bottom:26px}
+.story .steps h3{margin-top:15px}
+
+.steps,.grid,.accountgrid,.marks{display:grid;gap:18px;grid-template-columns:repeat(3,minmax(0,1fr))}
+
+.steps article{padding-right:28px}
+.steps article p{color:var(--fg)}
+.steps .icon{width:23px;height:23px;color:var(--blue)}
+
+.marks{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+.mark{display:flex;align-items:center;gap:12px;padding:14px 0}
+.mark img{height:35px;width:35px;object-fit:contain;border-radius:7px;background:white}
+
+.mark strong{font-weight:500;letter-spacing:0;color:var(--fg)}
+
+/* Data directories */
+.live{margin:0 0 28px;min-width:0}
+.live+.live{margin-top:30px}
+
+.titleRow h1{font-size:30px}
+.asof{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px;margin-bottom:16px}
+
+.asof b{font-weight:500}
+.asof::before{content:'';width:6px;height:6px;background:var(--blue);border-radius:100%;box-shadow:0 0 0 4px var(--tint);margin:0 4px}
+
+.badge,.symbol,.label{font-size:12px;border-radius:6px;padding:5px 9px;color:var(--blue);background:var(--tint)}
+
+.symbol{font-weight:650}
+.tabs,.marketTabs{border-bottom:1px solid var(--line);display:flex;gap:23px;overflow:auto;margin:10px 0 19px;align-items:center;scrollbar-width:thin}
+
+:is(.marketTabs,.tabs) button[class],.marketTabs button:not(.on){padding:12px 0!important;border:0!important;border-radius:0;background:none!important;border-bottom:2px solid transparent!important;font-weight:600;color:var(--muted);white-space:nowrap!important}
+
+:is(.marketTabs,.tabs) button.on,:is(.marketTabs,.tabs) button:hover{border-bottom-color:var(--blue)!important;color:var(--blue)!important}
+
+.dirTools .field{width:min(390px,100%)}
+.dirTools .row{margin-left:auto}
+
+.scroll,.periodTable,#holding{overflow:auto;scrollbar-width:thin}
+
+.scroll:has(table),.periodTable{background:var(--paper);border:1px solid var(--line);border-radius:14px}
+
+table{border-collapse:collapse;text-align:right;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+th,td{padding:14px 16px;font-size:14px;border-bottom:1px solid var(--line);text-align:right}
+
+th{font-weight:550;font-size:12px;color:var(--muted);background:var(--ghost)}
+
+th:first-child,td:first-child{text-align:left}
+
+tr:last-child td{border-bottom:0}
+
+td small{display:block;font-size:12px}
+.planname{white-space:normal;display:inline;text-align:left;font-size:15px;font-weight:650}
+
+.directory tr[onclick]{cursor:pointer}
+
+.directory tr[onclick]:hover td{background:color-mix(in srgb,var(--blue) 5%,var(--paper))}
+
+.directory td:first-child{max-width:355px;min-width:220px;white-space:normal}
+
+.directory td:not(:first-child){font-weight:550}
+
+.directory .cohort td{background:var(--ghost);color:var(--muted);font-size:12px;padding-block:9px}
+
+#pilotHead button svg{width:13px;height:13px}
+
+#pilotHead [aria-sort]:not([aria-sort=none]){color:var(--blue)}
+
+#pilotRows .sid{min-width:210px}
+.sid .tile{width:41px;height:41px}
+.identity small:empty{display:none}
+
+#pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{position:sticky;left:0;background:var(--paper);z-index:1}
+
+#pilotHead th:first-child{background:var(--ghost)}
+
+#pilotRows .spark{width:95px;height:38px}
+
+#pilotRows .miniCell{min-width:110px}
+
+#pilotRows .identity{max-height:118px;overflow:auto;scrollbar-width:thin}
+
+#pilotRows .identity small{line-height:1.6}
+
+#pilotRows .identity .planname{font-size:15px}
+
+#pilotRows .star{flex-shrink:0}
+
+#pilotRows td:nth-child(3){font-weight:400;color:var(--muted);font-size:12px}
+
+.accountgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+
+.accountgrid article{margin-top:0;align-self:start}
+
+#jobs article,.job,#discussion article{margin:12px 0;padding:16px 0;border-top:1px solid var(--line)}
+
+.job{padding:15px}
+.job progress{width:100%;accent-color:var(--blue)}
+
+.exploreTitle h2{margin:7px 0}
+.replies{margin-left:15px;padding-left:18px;border-left:2px solid var(--line)}
+
+#discussion form{display:flex;align-items:center;gap:9px;margin-block:14px}
+
+#discussion button{flex-shrink:0}
+.signals small{display:block;margin-block:10px}
+
+.signals .scroll{max-height:280px}
+.signals .directory td:first-child{min-width:120px}
+.signals .directory :is(td,th){font-size:13px;padding:11px}
+
+.signals .major{font-weight:600}
+
+.signals summary{padding-block:7px}
+
+
+/* Backtests, version reports and accounts */
+.detailTop{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;margin:18px 0 25px;align-items:center}
+
+.detailTop .sid{flex:1;min-width:min(310px,100%)}
+.detailTop .tile{width:52px;height:52px}
+.detailTop h2{margin:0 0 4px}
+
+.detailTop .row{gap:8px}
+
+.detailLayout{display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,25vw,380px);align-items:start;gap:22px}
+
+.detailLayout :is(section,aside),.detailLayout>div,.bench>*,.workspace>*,.report>*{min-width:0}
+
+.detailLayout .panel:first-child,.report>.panel{margin-top:0}
+
+.detailLayout aside>details{background:var(--paper);border:1px solid var(--line);padding:17px;border-radius:14px;margin-top:15px}
+
+.profileGrid small{display:block;font-weight:650;color:var(--ink);font-size:15px}
+
+.profileGrid p{white-space:pre-wrap;margin-block:8px 17px}
+
+.profileMeta{border-top:1px solid var(--line);padding-top:12px;font-size:13px;line-height:2;color:var(--muted)}
+
+#jobState,#comparison{font-size:13px;color:var(--muted)}
+
+#jobState:empty,#comparison:empty,#sourceEditor:empty{display:none}
+
+#runOutput>.spread{margin-block:17px}
+
+.periodTable{padding:0}
+.periodTable .muted{padding:13px 18px;margin:0}
+
+.periodTable td,.periodTable th{padding:12px 18px}
+
+.tiles,.stats,.topMetrics,.runform{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:14px 20px;align-items:end}
+
+.stats,.tiles{margin:20px 0}
+.tiles{padding:22px;background:var(--paper);border-radius:14px;border:1px solid var(--line)}
+
+.tiles strong,.stats b,.topMetrics b{display:block;font-size:18px;font-weight:620}
+
+.topMetrics{grid-template-columns:repeat(4,minmax(0,1fr));margin-block:20px}
+
+.topMetrics b{font-size:clamp(18px,1.63vw,28px);letter-spacing:-.025em}
+
+#navPlot{color:var(--muted);font:13px 'Segoe UI',sans-serif;touch-action:pan-y}
+
+#navPlot .navLine{animation:drawCurve .68s ease-out both;stroke-dasharray:1}
+
+@keyframes drawCurve{from{stroke-dashoffset:1}
+to{stroke-dashoffset:0}
+}
+
+#dayPicker{width:100%;margin:9px 0;display:block}
+
+#dayInfo h3{font-size:16px;padding-block:10px;margin-bottom:8px}
+
+#dayInfo p{margin-block:7px}
+.legend{font-size:13px;flex-wrap:wrap}
+
+.presets{padding:4px;border-radius:8px;background:var(--ghost);gap:2px}
+
+.presets button[class]{padding:6px 10px!important;font-size:12px;min-height:30px!important;background:none!important;color:var(--muted);border:none!important;border-radius:6px}
+
+.presets button[class].on{background:var(--paper)!important;color:var(--blue);box-shadow:0 1px 4px #192f511c}
+
+.hoverRead{min-height:22px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+
+#runOutput summary{font-size:13px;color:var(--muted)}
+
+/* Studio, including the separate Alex demo */
+.workspace,.bench,.editLayout,.cols{display:grid;gap:20px;align-items:start;grid-template-columns:minmax(0,2.1fr) minmax(255px,1fr)}
+
+.workspace>.panel{margin:0}
+#generator{margin:20px 0 32px}
+
+.editLayout{grid-template-columns:minmax(0,1fr) minmax(250px,26%);margin:18px 0}
+
+.editLayout #sourceEditor,.editLayout #paramsForm{min-width:0}
+
+.editLayout .workspace,.editLayout .runform{grid-template-columns:minmax(0,1fr)}
+
+.editLayout .runform{margin:0}
+.workspace .editor select[multiple]{min-height:135px}
+
+.editLayout #sourceEditor>.workspace>.editor,.bench .editor{
+  background:#101b30;border:1px solid #1f3353;color:#d5e7ff
+}
+
+.sourceBlocks{margin-block:18px;max-height:65vh;overflow:auto}
+
+.sourceBlocks pre,.sourceBlocks textarea,.workspace pre,.bench #code,.code{font:13px/1.7 Consolas,monospace;overflow:auto}
+
+.sourceBlocks pre,.workspace pre{color:#aabfda;white-space:pre;margin-block:10px;padding:6px 10px}
+
+#sourceEditor .editor textarea,.bench #code{color:#daebff;background:#162b49;border-color:#334969;border-left:3px solid #568aff;border-radius:6px;scrollbar-color:#4a6485 #162b49}
+
+#sourceEditor .editor label,.bench .editor small{color:#a2bcdf}
+
+#sourceEditor .editor textarea[readonly]{border-left-color:#627797}
+
+#saveCode input{background:#13253e;color:#dceaff;border-color:#405274}
+
+#sourceEditor details{margin-top:14px}
+
+.bench #code{height:440px;margin-bottom:13px}
+.thread{height:335px;overflow:auto}
+.thread p{margin:6px 0}
+
+.bubble{padding:11px;background:var(--ghost);border-radius:12px;margin:10px 0}
+
+.bubble.user{background:var(--tint)}
+.bubble p{white-space:pre-wrap}
+
+.composer textarea{margin:13px 0}
+
+.chart{width:100%;height:255px;display:block}
+.chart.mini{height:70px;margin:16px 0}
+
+.chart path{stroke:var(--line)}
+.chart polyline:last-child{stroke:var(--blue)}
+
+.grid{margin:17px 0}
+.grid .card h3{margin:15px 0}
+.grid .card small{display:block}
+
+.pick{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px}
+
+#pickList{max-height:410px;overflow:auto;margin:15px 0}
+
+#assetQuery{max-width:420px}
+
+#discussion textarea{margin-bottom:12px}
+
+#paramsForm button,#generateForm button{justify-self:start}
+
+#paramsForm button{width:100%}
+
+#sourceEditor:not(:has(.workspace)){background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px}
+
+@media(max-width:1120px){
+ nav{margin-left:3vw;gap:18px}
+nav button{font-size:14px}
+.brand{font-size:20px}
+
+ .divider{margin-inline:4px}
+
+ .story .steps article{padding:0}
+
+ .detailLayout{grid-template-columns:minmax(0,1fr) 290px;gap:15px}
+
+ .panel{padding:17px}
+.periodTable{padding:0}
+.topMetrics{gap:12px}
+
+}
+
+@media(max-width:980px){
+ .detailLayout{grid-template-columns:minmax(0,1fr)}
+
+ .steps,.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+ #account .username,#account .icon,.divider{display:none}
+
+ #account.guest{font-size:12px;padding:8px 12px}
+
+ nav{gap:14px}
+.brand{font-size:18px}
+.brand svg{width:28px}
+
+ .utilities .ib{width:30px}
+.utilities .ib svg{width:18px}
+
+ .hero p{max-width:340px}
+.hero p br{display:none}
+
+ :lang(en) .hero h1{font-size:5vw}
+
+ .card>.more+small{display:block;float:none;margin-top:10px}
+
+ .hero .btn{gap:8px}
+
+}
+
+@media(max-width:760px){
+ .brand{gap:4px}
+.utilities #language{font-size:12px;padding:0;min-height:30px}
+
+ #account.guest{font-size:12px;min-height:32px}
+
+ header .utilities{gap:3px}
+.utilities .ib{width:27px}
+
+ .hero p{max-width:320px}
+.hero p br{display:inline}
+
+ :lang(en) .hero h1{font-size:clamp(33px,10.2vw,52px);line-height:1.12}
+
+ :lang(en) .hero .btn{font-size:13px;padding:0 10px;gap:6px;min-width:auto}
+
+ .hero .actions{flex-wrap:nowrap}
+.hero .btn svg{width:16px}
+
+ .hero .actions .btn{min-width:0}
+
+ .cards:has(>:nth-child(2):last-child),.steps,.grid,.editLayout,.bench,.workspace,.cols{grid-template-columns:minmax(0,1fr)}
+
+ .steps{gap:26px}
+.story section{padding-block:28px}
+
+ .card>.more+small{float:right;margin-top:18px}
+
+ .feature .link{font-size:13px}
+.card .thumb{width:48%}
+
+ .panel,.job,.bench>.editor,.chat,dialog,.tiles{padding:16px;border-radius:12px}
+.periodTable{padding:0}
+
+ main.wrap{padding-block:20px 40px}
+
+ .titleRow h1,h2{font-size:23px}
+.titleRow{margin-top:10px}
+
+ .bar,.tools,.row:not(.utilities){gap:8px}
+
+ .tools input,.bar>input,.dirTools .field{width:100%}
+
+ .dirTools .row{margin-left:0}
+
+ :is(.tabs,.marketTabs){gap:16px;font-size:13px}
+
+ #pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{position:static}
+
+ #pilotRows .sid{min-width:165px;gap:6px}
+.sid .tile{width:33px;height:33px}
+
+ #pilotRows .identity .planname{font-size:14px}
+
+ #pilotRows .spark{width:72px}
+
+ #pilotRows .miniCell{min-width:84px}
+
+ .directory td:first-child{min-width:180px}
+
+ td,th,.periodTable td,.periodTable th{padding:11px;font-size:13px}
+
+ .profileGrid p{font-size:14px}
+
+ .topMetrics,.tiles,.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+ .tiles strong{font-size:15px}
+
+ .presets.row{gap:1px;justify-content:space-between;width:100%;flex-wrap:nowrap}
+
+ .presets button[class]{padding:4px 7px!important;min-width:0}
+
+ .detailTop .row{gap:6px}
+.detailTop .row button{font-size:13px;padding:9px!important}
+
+ .detailTop .sid{gap:12px}
+.detailTop h2{font-size:21px}
+
+ #notice{bottom:85px}
+
+ #navPlot{font-size:20px}
+
+}
+
+@media(max-width:420px){
+ #searchToggle{display:none}
+
+ header .brand{font-size:16px}
+.brand svg{width:25px}
+
+ #account.guest{padding:8px 10px}
+.card>.more+small{font-size:10px}
+
+ .hero p{max-width:300px}
+.hero p br{display:none}
+
+ .tape>.wrap{min-height:74px}
+.quote{min-width:156px}
+
+ .feature h2{font-size:21px}
+.story h2{font-size:22px}
+
+ #pilotRows .tile{display:none}
+
+}
+
+@media(max-width:360px){
+ .hero .btn svg{display:none}
+
+ #language{width:43px}
+
+ .marketTabs{gap:12px}
+.marketTabs button{font-size:12px}
+
+ .hero .actions{gap:7px}
+
+}
+
+/* Responsive table and workspace modes */
+#pilotRows .identity{flex:1;max-height:none;overflow:visible}
+
+#pilotRows .identity .universe{white-space:nowrap;text-overflow:ellipsis;display:block;overflow:hidden}
+
+#pilotRows .sid{width:clamp(285px,23vw,390px);gap:10px}
+
+#pilotRows .sid .tile{width:36px;height:36px}
+
+#pilotRows .planname{white-space:normal;overflow-wrap:anywhere}
+
+#pilotRows .identity small{font-size:12px}
+
+#pilotRows tr:not(.cohort) td:first-child{max-width:none;width:1%}
+
+#pilotRows tr[onclick]:hover td:first-child{background:color-mix(in srgb,var(--blue) 5%,var(--paper))}
+
+#pilotHead th,#pilotRows td{padding-inline:12px}
+
+.directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(9),:nth-child(n+12)){display:none}
+
+@media(max-width:1250px){
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(4),:nth-child(6)){display:none}
+
+}
+
+@media(max-width:1100px){
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(3),:nth-child(10)){display:none}
+
+}
+
+@media(max-width:950px){
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(11){display:none}
+
+ #pilotRows .sid{width:246px}
+
+}
+
+@media(max-width:820px){
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(2),:nth-child(8)){display:none}
+
+}
+
+@media(max-width:600px){
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(7){display:none}
+
+ #pilotRows .sid{width:clamp(155px,54vw,252px);min-width:0;gap:4px}
+
+ #pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{min-width:0}
+
+ #pilotRows .sid .tile{display:none}
+
+ #pilotRows .identity small{font-size:11px}
+#pilotHead th,#pilotRows td{padding:10px 9px}
+
+ #pilotRows .identity .planname{font-size:14px}
+
+ .dirTools small{width:100%}
+
+}
+
+.directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){display:table-cell}
+
+.emptyPortfolio{text-align:center;padding-block:44px}
+.emptyPortfolio>.icon{width:36px;height:36px;color:var(--blue)}
+
+.accountgrid>.emptyPortfolio{grid-column:1/-1}
+
+.followGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:18px}
+
+.followGrid>article{margin:0;min-width:0}
+
+.accountgrid .tile,.followGrid .tile{width:34px;height:34px;border-radius:9px}
+
+.card .star[aria-pressed=true] svg{animation:pop .32s}
+
+#rail{min-width:0;padding:12px;margin:0;max-height:80vh;overflow:auto;scrollbar-width:thin}
+
+#rail h4{padding:8px 10px 15px;color:var(--muted)}
+
+#rail button.railItem{background:transparent;border:none;display:flex;text-align:left;gap:8px;justify-content:flex-start;width:100%;padding:10px 8px;border-radius:8px;font-size:13px;overflow-wrap:anywhere}
+
+.railItem span:last-child{min-width:0}
+.railItem .tile{height:25px;width:25px;border-radius:7px}
+
+#rail button.railItem:is(.active,:hover){color:var(--blue);background:var(--tint)}
+
+.editLayout{grid-template-columns:clamp(185px,16vw,265px) minmax(0,1fr) clamp(230px,20vw,340px);gap:16px}
+
+.editLayout.closed{grid-template-columns:1fr}
+
+.closed .runform{grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+
+.closed .runform h3{grid-column:1/-1}
+
+.closed #sourceEditor{color:var(--muted);display:flex;align-items:center;gap:8px;padding:12px 16px}
+
+#sourceEditor>.workspace>.editor h3{display:flex;align-items:center;gap:9px}
+
+#sourceEditor .editor button:not(.dark){color:var(--fg)}
+
+#sourceEditor .editor textarea,.bench #code{scrollbar-width:thin}
+
+#dayInfo p{font-variant-numeric:tabular-nums}
+
+#dayInfo h3{border-top:1px solid var(--line);padding-top:17px}
+
+@media(max-width:1150px){
+ .editLayout:not(.closed){grid-template-columns:minmax(0,1fr) 245px}
+
+ #rail{grid-column:1/-1;display:flex;overflow:auto;padding:6px;gap:5px}
+
+ #rail h4{display:none}
+
+ #rail button.railItem{width:auto;min-width:max-content;padding:7px 9px}
+
+}
+
+@media(max-width:760px){
+ .editLayout:not(.closed){grid-template-columns:minmax(0,1fr)}
+
+ .cardfoot{font-size:12px}
+
+ .tape>.wrap>div:first-child{flex-shrink:0}
+
+ .dirTools .row{width:100%}
+
+ .marketTabs{flex-wrap:wrap;column-gap:16px;row-gap:4px}
+
+}
+
+@media(max-width:500px){
+ .marketTabs{column-gap:12px;font-size:12px}
+
+ :lang(en) .marketTabs{font-size:11px;column-gap:10px}
+
+ .titleRow h2{font-size:21px}
+
+ .report .panel{padding-inline:12px}
+
+ #navPlot{font-size:21px}
+
+}
+
+
+#dayInfo .scroll{max-height:330px}
+
+#dayInfo th{position:sticky;z-index:1;top:0}
+
+#dayInfo .label{vertical-align:middle;font-weight:600}
+
+#dayInfo .row small:not(:first-child){margin-left:9px}
+
+#dayInfo td:first-child{white-space:normal;min-width:125px}
+
+#dayInfo tr:hover td{background:var(--ghost)}
+
+:is(.sourceBlocks,#rail,textarea,pre){scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+
+:root[lang=en] .heroText p{max-width:43vw}
+
+@media(max-width:760px){
+ :root[lang=en] .heroText p{max-width:330px}
+
+ .heroText{max-width:100%}
+
+ #dayInfo .row{gap:6px}
+
+}
+</style></head><body>
+<header><div class="wrap spread">
+  <button class="brand" onclick="go('Home')"><svg viewBox="0 0 42 42" aria-hidden="true"><path fill="#235fff" d="M1 20 41 2 26 40 18 26 34 9 14 23Z"/><path fill="#0b379e" d="m14 23 20-14-16 17-4 9Z"/><path fill="#5b94ff" d="m14 35 4-9 3 5Z"/></svg>OpenInvestPilot</button>
+  <nav id="nav"></nav>
+  <div class="row utilities">
+    <button class="ib" id="searchToggle" onclick="quickSearch()" aria-label="Search · 搜索" title="Ctrl / ⌘ + K"></button>
+    <button class="ib" id="themeToggle" onclick="toggleTheme()"></button>
+    <select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">EN</option><option value="zh-CN">中文</option></select>
+    <span class="divider"></span>
+    <button id="account" onclick="auth()"></button>
+  </div>
+</div></header>
+<main id="app"></main>
+<footer><div class="wrap"><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</div></footer>
+<dialog id="searchDialog"></dialog><dialog id="modal"></dialog><div id="notice" hidden role="status"></div><script>
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),markets=['US Equities','China A-Shares','Crypto'];
 const sets=[
@@ -85,18 +1090,27 @@ function performanceChart(p){
  const line=k=>rows.map((r,i)=>x(i).toFixed(2)+','+y(r[k]-100).toFixed(2)).join(' ');
  const boundary=(x(back.rows.length)+x(back.rows.length+1))/2;
  let grid='';
- for(let n=low;n<=high;n+=step)grid+=`<line x1="63" x2="867" y1="${y(n)}" y2="${y(n)}" stroke="#dde2dc"/><text x="54" y="${y(n)+4}" text-anchor="end">${n}%</text>`;
+ for(let n=low;n<=high;n+=step)grid+=`<line x1="63" x2="867" y1="${y(n)}" y2="${y(n)}" stroke="var(--line)"/><text x="54" y="${y(n)+4}" text-anchor="end">${n}%</text>`;
  const end=rows.at(-1);let peak=100,dd=0;
  for(const r of rows){peak=Math.max(peak,r.v);dd=Math.min(dd,r.v/peak-1)}
- return '<h3>Cumulative return</h3>'+stats({ret:end.v/100-1,bench:end.b/100-1,dd,rows:rows.slice(1)},p)+`<div class="row"><small style="color:#16704e">● <span>Strategy</span></small><small style="color:#536bad">● <span>Equal-weight benchmark</span></small></div><div style="overflow-x:auto"><svg viewBox="0 0 900 245" role="img" aria-label="Cumulative return" style="display:block;width:100%;min-width:520px;font:13px system-ui;fill:currentColor">${grid}<text x="${boundary-10}" y="28" text-anchor="end">Backtest</text><text x="${boundary+10}" y="28">Paper Trading</text><polyline points="${line('b')}" fill="none" stroke="#536bad" stroke-width="2"/><polyline points="${line('v')}" fill="none" stroke="#16704e" stroke-width="2.7"/><line x1="${boundary}" x2="${boundary}" y1="35" y2="208" stroke="#646e66" stroke-dasharray="5 4"/>${[0,Math.floor(back.rows.length/2),back.rows.length+1,rows.length-1].map(i=>`<text x="${x(i)}" y="232" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}">${date(rows[i].i)}</text>`).join('')}</svg></div>`;
+ return '<h3>Cumulative return</h3>'+stats({ret:end.v/100-1,bench:end.b/100-1,dd,rows:rows.slice(1)},p)+`<div class="row"><small style="color:var(--blue)">● <span>Strategy</span></small><small style="color:var(--benchmark)">● <span>Equal-weight benchmark</span></small></div><div style="overflow-x:auto"><svg viewBox="0 0 900 245" role="img" aria-label="Cumulative return" style="display:block;width:100%;min-width:520px;font:13px system-ui;fill:currentColor">${grid}<text x="${boundary-10}" y="28" text-anchor="end">Backtest</text><text x="${boundary+10}" y="28">Paper Trading</text><polyline points="${line('b')}" fill="none" stroke="var(--benchmark)" stroke-width="2"/><polyline points="${line('v')}" fill="none" stroke="var(--blue)" stroke-width="2.7"/><line x1="${boundary}" x2="${boundary}" y1="35" y2="208" stroke="#646e66" stroke-dasharray="5 4"/>${[0,Math.floor(back.rows.length/2),back.rows.length+1,rows.length-1].map(i=>`<text x="${x(i)}" y="232" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}">${date(rows[i].i)}</text>`).join('')}</svg></div>`;
 }
 function stats(r,p){return '<div class="stats">'+[['Strategy return',pct(r.ret)],['Benchmark',pct(r.bench)],['Max drawdown',pct(r.dd)],...(p?[['Sharpe Ratio',sharpe(r,p)]]:[])].map(([k,v])=>'<div><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'}
 function card(p){const r=sim(p);return '<article class="card" tabindex="0" role="button" onclick="openPlan(\''+p.id+'\')" onkeydown="if(event.key===\'Enter\')this.click()"><div class="bar"><span class="symbol">'+esc(p.sym)+'</span><span class="badge">'+p.market+'</span></div><h3>'+esc(p.name)+'</h3><small>'+p.kind+' · '+(p.owner==='Official'?'Official':'Community')+' · V'+p.version+'</small>'+graph(r,true)+'<div class="bar"><span>Backtest <b>'+pct(r.ret)+'</b></span><small>Drawdown '+pct(r.dd)+'</small></div></article>'}
 function opts(arr,v){return arr.map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')}
-function landing(){return `<section class="launch"><canvas id="terrain"></canvas><h1>Your personal<br><span>AI investing pilot.</span></h1><p>Follow a community investment strategy or choose the stocks you care about and let your Pilot build one for you.</p><div class="row"><button class="lime" onclick="go('Explore')">Explore Strategies ↗</button><button class="buildPlan" onclick="need(()=>{go('Studio');beginBuild()})">Build your Strategy</button></div></section>
-<section class="principles"><h2>How to use OpenInvestPilot</h2><div class="steps paths"><article><h3>Use a community strategy</h3><p>Find a Strategy for the stocks or coins you follow. See what it holds, then add it to My Pilot to track its decisions in paper trading.</p><button onclick="go('Explore')">Browse Strategies →</button></article><article><h3>Create your own strategy</h3><p>Pick a market and select your stocks or coins. Your Pilot builds and tests a private portfolio strategy around your choices.</p><button onclick="need(()=>{go('Studio');beginBuild()})">Choose assets →</button></article><article><h3>Share your strategy</h3><p>Keep your Strategy private or publish it when you’re ready. Other members can try it, discuss its decisions, and build their own versions.</p><button onclick="need(()=>go('My Pilot'))">View my strategies →</button></article></div></section>
+function landing(){return `<div class="home"><section class="hero"><div class="gridback"></div><canvas id="ocean" aria-hidden="true"></canvas><div class="stage"><button class="jet" onclick="scene?.flight()" title="Click to fly · 点击起飞" aria-label="Launch paper plane · 纸飞机起飞">${jet}</button></div>
+<div class="wrap"><div class="heroText"><div class="kicker">QUANTITATIVE RESEARCH</div>
+<h1>Find a strategy.<br><span>Test your ideas.</span></h1><p>Explore strategies, backtest your ideas and track<br> every decision in a simulated portfolio.</p>
+<div class="actions"><button class="btn primary" onclick="browseMarket()">Explore strategies ${ic('arrow')}</button><button class="btn" onclick="go('Studio')">${ic('terminal')}Open Studio</button></div></div></div>
+<button class="sceneBtn" onclick="toggleScene()" title="Play / pause · 播放或暂停" aria-label="Play / pause · 播放或暂停">${ic(paused?'play':'pause')}</button></section>
+<div id="marketStrip"></div>
+<section class="feature"><div class="wrap">
+  <div class="spread"><h2>Featured strategies</h2><button class="link" onclick="browseMarket()">View all strategies ${ic('arrow')}</button></div>
+  <div id="homeStrategies" class="cards" aria-live="polite"></div>
+</div></section></div><div class="wrap story">
+<section class="principles"><h2>How to use OpenInvestPilot</h2><div class="steps paths"><article>${ic("compass")}<h3>Use a community strategy</h3><p>Find a Strategy for the stocks or coins you follow. See what it holds, then add it to My Pilot to track its decisions in paper trading.</p><button onclick="go('Explore')">Browse Strategies →</button></article><article>${ic("terminal")}<h3>Create your own strategy</h3><p>Pick a market and select your stocks or coins. Your Pilot builds and tests a private portfolio strategy around your choices.</p><button onclick="need(()=>{go('Studio');beginBuild()})">Choose assets →</button></article><article>${ic("pilot")}<h3>Share your strategy</h3><p>Keep your Strategy private or publish it when you’re ready. Other members can try it, discuss its decisions, and build their own versions.</p><button onclick="need(()=>go('My Pilot'))">View my strategies →</button></article></div></section>
 <section class="principles philosophy"><h2>Our philosophy</h2><p>Our goal is to explore how AI can autonomously analyze markets, translate trading logic into executable code, accumulate experience through experiments, and use that experience to guide continuous improvement.</p><div class="steps"><article><h3>AI-Driven Recursive Self-Evolution Through a Shared Codebase</h3><p>Each round starts from the previous strategy’s code. The AI uses what it learned in earlier experiments to decide which trading rule to revise next.</p></article><article><h3>Reproducible and Testable Investment Logic</h3><p>Entry, exit and position-sizing rules are written in code. Running the same version with the same data and assumptions lets you reproduce its decisions and test when the rules hold up.</p></article><article><h3>Traceable and Versioned Strategy Optimization</h3><p>Comparing two versions shows which rule changed. Testing both on the same period reveals how that change affected returns and drawdowns.</p></article></div></section>
-<section class="members"><h2>Our members come from</h2><div class="marks">${institutions.map(([n,url])=>`<div class="mark"><img src="${url}" alt="" loading="lazy" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('')}</div></section>`}
+<section class="members"><h2>Our members come from</h2><div class="marks">${institutions.map(([n,url])=>`<div class="mark"><img src="${url}" alt="" loading="lazy" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('')}</div></section></div>`}
 const institutions=[...Object.entries({'National University of Singapore':'nus.jpg','NExT Research Center':'next.png','Asian Institute of Digital Finance':'aidf.jpg','Hefei University of Technology':'hfut.jpeg','University of Science and Technology of China':'ustc.jpg'}).map(([n,f])=>[n,'https://openfinarena.com/images/organizer/'+f]),...Object.entries({'Fudan University':'fudan.edu.cn','Tsinghua University':'tsinghua.edu.cn','Peking University':'pku.edu.cn','Renmin University of China':'ruc.edu.cn','The University of Hong Kong':'hku.hk','Nanyang Technological University':'ntu.edu.sg','Singapore Management University':'smu.edu.sg'}).map(([n,d])=>[n,'https://www.google.com/s2/favicons?sz=128&domain='+d])];
 const seals={'Tsinghua University':'https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Tsinghua_University_Logo.svg/250px-Tsinghua_University_Logo.svg.png','Renmin University of China':'https://upload.wikimedia.org/wikipedia/en/thumb/1/11/Renmin_University_of_China_logo.svg/250px-Renmin_University_of_China_logo.svg.png'};for(const entry of institutions)if(seals[entry[0]])entry[1]=seals[entry[0]];
 const leadingInstitutions=['National University of Singapore','Nanyang Technological University','Singapore Management University'];institutions.sort(([a],[b])=>(leadingInstitutions.includes(a)?leadingInstitutions.indexOf(a):3)-(leadingInstitutions.includes(b)?leadingInstitutions.indexOf(b):3));
@@ -105,22 +1119,308 @@ let sortMetric='Cumulative return',sortDir='Descending';const metricNames=['Cumu
 function discover(){return `<div class="exploreTitle"><small>Strategy directory</small><h2>Explore Strategies</h2><p>Compare historical simulations across markets and open a strategy to inspect its code and holdings.</p></div><div class="tools"><select aria-label="Market" onchange="market=this.value;kind='All types';render()">${opts(me()?['All markets',...markets]:markets,market)}</select><select aria-label="Strategy category" onchange="kind=this.value;cards()">${opts(['All types',...planTypes()],kind)}</select><input placeholder="Search name or ticker…" aria-label="Search strategies" value="${esc(query)}" oninput="query=this.value;cards()"><select aria-label="Sort by" onchange="sortMetric=this.value;cards()">${opts(metricNames,sortMetric)}</select><select aria-label="Sort direction" onchange="sortDir=this.value;cards()">${opts(['Descending','Ascending'],sortDir)}</select><small id="count"></small></div><div id="cards" class="scroll"></div><p class="muted">Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.</p>`}
 function sharpe(r,p){const v=r.rows.map(x=>x.daily),m=v.reduce((a,b)=>a+b,0)/v.length,sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/(v.length-1));return sd?(m/sd*Math.sqrt(p.market==='Crypto'?365:252)).toFixed(2):'—'}
 function cards(){const ps=publicPlans().filter(p=>(market==='All markets'||p.market===market)&&(kind==='All types'||kind===p.kind)&&(p.name+p.sym+p.assets.join(' ')).toLowerCase().includes(query.toLowerCase())).map(p=>[p,sim(p)]).sort((a,b)=>{const x=metric(...a),y=metric(...b);return Number.isNaN(x)?Number.isNaN(y)?0:1:Number.isNaN(y)?-1:(sortDir==='Descending'?y-x:x-y)});$('cards').innerHTML=ps.length?`<table class="directory"><thead><tr><th>Strategy</th>${metricNames.map(n=>'<th>'+n+(n===sortMetric?(sortDir==='Descending'?' ↓':' ↑'):'')+'</th>').join('')}</tr></thead><tbody>${ps.map(([p,r])=>`<tr onclick="openPlan('${p.id}')"><td><button class="planname" onclick="event.stopPropagation();openPlan('${p.id}')">${esc(p.name)}</button><small>${esc(p.sym)} · ${p.market} · ${p.kind} · ${p.owner==='Official'?'Official':'Community'}</small></td>${[r.ret,r.ret-r.bench,r.dd].map(n=>`<td class="${n>0?'pos':n<0?'neg':''}">${pct(n)}</td>`).join('')}<td>${sharpe(r,p)}</td></tr>`).join('')}</tbody></table>`:'<p>No matching Strategies.</p>';$('count').textContent=ps.length+' strategies'}
-function terrain(){
- const c=$('terrain');if(!c)return;const w=c.clientWidth,h=c.clientHeight,d=Math.min(devicePixelRatio||1,2);c.width=w*d;c.height=h*d;
- const g=c.getContext('2d');if(!g)return;g.scale(d,d);
- const dark=document.documentElement.dataset.theme==='dark',ink=dark?'105,235,220':'9,112,130';
- const X=w*.78,Y=h*.5,R=Math.min(w*.165,h*.39);
- function path(points,alpha,width=1){g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.strokeStyle='rgba('+ink+','+alpha+')';g.lineWidth=width;g.stroke()}
- function project(lat,lon){const x=Math.cos(lat)*Math.cos(lon),y=Math.sin(lat),z=Math.cos(lat)*Math.sin(lon);return [X+R*(x*.95+y*.3),Y+R*(y*.9-x*.28-z*.32)]}
- for(let j=-7;j<=7;j++){const pts=[];for(let i=0;i<=90;i++)pts.push(project(j*Math.PI/16,i*Math.PI/90));path(pts,.33)}
- for(let j=0;j<=20;j++){const pts=[];for(let i=0;i<=60;i++)pts.push(project((i/60-.5)*Math.PI,j*Math.PI/20));path(pts,.23)}
- for(let k=0;k<2;k++){g.save();g.translate(X,Y);g.rotate(k?-.6:.32);g.beginPath();g.ellipse(0,0,R*(1.45+k*.17),R*(.5+k*.04),0,0,Math.PI*2);g.strokeStyle='rgba('+ink+',.45)';g.stroke();for(const a of [.2,2.9,4.7]){g.beginPath();g.arc(Math.cos(a)*R*(1.45+k*.17),Math.sin(a)*R*(.5+k*.04),3,0,7);g.fillStyle='rgb('+ink+')';g.fill()}g.restore()}
+const find = selector => document.querySelector(selector);
+const paths={
+home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
+compass:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16.5 7.5l-3 6-6 3 3-6Z',
+work:'m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+pilot:'M3 3h7v10H3zm11 0h7v6h-7zM3 17h7v4H3zm11-4h7v8h-7z',
+search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
+sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
+down:'m6 9 6 6 6-6',arrow:'M4 12h16m-7-7 7 7-7 7',back:'M20 12H4m7-7-7 7 7 7',
+star:'m12 2 3.03 6.27 6.97.98-5.05 4.93L18.15 21 12 17.74 5.85 21l1.2-6.82L2 9.25l6.97-.98Z',
+pause:'M9 5v14M15 5v14',play:'M6 4v16l14-8Z',close:'m6 6 12 12M6 18 18 6',check:'m4 12 5 5L20 6',copy:'M9 9h12v12H9ZM5 15H3V3h12v2',sort:'m3 8 4-4 4 4M7 4v16M13 16l4 4 4-4M17 20V4',
+terminal:'M3 4h18v16H3ZM7 9l3 3-3 3m6 0h4',lock:'M5 10h14v11H5zm3 0V7a4 4 0 1 1 8 0v3',info:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v5m0-9v.3',trend:'M3 17l6-6 4 4 8-9m-6 0h6v6',up:'M12 20V4M6 10l6-6 6 6',desc:'M12 4v16m-6-6 6 6 6-6', chart:'M4 3v17h17M8 14l4-5 3 3 6-7',sliders:'M4 7h4m4 0h8M4 17h8m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM16 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z'};
+function ic(n){return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[n]+'"/></svg>'}
+
+const colors=['#2461ff','#7358eb','#069e91','#ff9141','#4975dd','#a360ea'];
+const marks=[
+'<path d="M2 25 14 5h6L8 25zm10 0L23 7l3.5 6L19 25zm11 0 5.5-9 3.5 9z"/>',
+'<path d="m16 2 15 8-15 8L1 10zM1 14l15 8 15-8v4l-15 8-15-8zm0 8 15 8 15-8v3l-15 8-15-8z"/>',
+'<path d="M16 2 29 7v9q-2 10-13 15Q5 26 3 16V7z"/><path d="M16 7v18q8-6 8-11v-4Z" fill="white" opacity=".8"/>',
+'<path d="M4 27V15h5v12zm9 0V8h6v19zm10 0V3h6v24z"/>',
+'<path d="M16 2a14 14 0 1 0 14 14H16zm4 0v10h10A12 12 0 0 0 20 2Z"/>',
+'<path d="M16 1 31 16 16 31 1 16Zm0 8-7 7 7 7 7-7Z" fill-rule="evenodd"/>'];
+function tile(i){return '<span class="tile" style="--c:'+colors[i]+'"><svg viewBox="0 0 33 34" fill="currentColor">'+marks[i]+'</svg></span>'}
+function rand(n){return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)}
+
+function spark(arr,c,fill=true){
+ let k='shade'+sparkId++,max=Math.max(...arr),min=Math.min(...arr),d=arr.map((v,i)=>(i?'L':'M')+(i/(arr.length-1)*160).toFixed(2)+' '+(47-42*(v-min)/(max-min||1)).toFixed(2)).join(' ');
+ return '<svg class="spark" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".19"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(fill?'<path d="'+d+'V52H0Z" fill="url(#'+k+')"/>':'')+'<path d="'+d+'" stroke="'+c+'" fill="none" stroke-width="'+(fill?1.8:1.45)+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'
 }
+
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let scene=null,paused=reducedMotion.matches,observer,frame,sparkId=0;
+function stopScene(){
+ cancelAnimationFrame(frame);
+ observer?.disconnect();
+ scene=null;
+}
+function terrain(){scene?.draw()}
+function toggleScene(){paused=!paused;scene.start()}
+const jet=`<svg viewBox="0 0 480 330" fill="none" aria-hidden="true">
+<defs>
+<linearGradient id="top" x1="0" y1="0" x2=".88" y2=".65"><stop stop-color="#b1dcff"/><stop offset=".39" stop-color="#508eff"/><stop offset=".77" stop-color="#1359fb"/><stop offset="1" stop-color="#003bd0"/></linearGradient>
+<linearGradient id="fold" x1=".05" y1=".98" x2=".86" y2=".14"><stop stop-color="#0030bb"/><stop offset=".33" stop-color="#06277c"/><stop offset=".7" stop-color="#225eff"/><stop offset="1" stop-color="#95ddff"/></linearGradient>
+<linearGradient id="wing" x1=".2" y1=".1" x2=".72" y2=".9"><stop stop-color="#adcdff"/><stop offset=".38" stop-color="#4287ff"/><stop offset=".72" stop-color="#1e5bff"/><stop offset="1" stop-color="#0032c8"/></linearGradient>
+<linearGradient id="edge"><stop stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<path d="M6 119 475 4 164 179Z" fill="url(#top)"/>
+<path d="M6 119 475 4 160 173Z" fill="url(#edge)" opacity=".2"/>
+<path d="M164 179 475 4 181 310Z" fill="url(#fold)"/>
+<path d="M181 310 208 201 475 4Z" fill="#00257d"/>
+<path d="M181 310 208 201 283 226Z" fill="#1048d1"/>
+<path d="M208 201 475 4 340 317Z" fill="url(#wing)"/>
+<path d="M208 201 475 4 214 206Z" fill="url(#edge)" opacity=".6"/>
+<path d="M164 179 475 4 163 175Z" fill="#e4f6ff" opacity=".69"/>
+<path d="M6 119 475 4 340 317" stroke="#bcdfff" stroke-width="1.2"/>
+<path d="M208 201 181 310 164 179" stroke="#7bafff" stroke-width="1.15"/>
+</svg>`;
+
+function canvasSize(el,ctx){
+ const w=el.clientWidth,h=el.clientHeight,d=Math.min(devicePixelRatio,2);
+ if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);return [w,h]
+}
+function initScene(){
+ const el=find('#ocean'),ctx=el.getContext('2d'),plane=find('.jet'),hero=find('.hero');
+ const rng=rand(983),dust=Array.from({length:85},()=>[rng(),rng(),rng()]);
+ let t=0,px=0,py=0,ax=0,ay=0,last=0,fly=-1,visible=true;
+ const sin=Math.sin,cos=Math.cos,exp=Math.exp;
+ function draw(){
+ const [w,h]=canvasSize(el,ctx),mobile=w<=760,night=document.documentElement.dataset.theme==='dark';
+ if(!w||!h)return;
+ const blue=(a)=>'rgba('+(night?'86,157,255':'32,99,247')+','+a+')';
+ const sx=mobile?0:.19,fade=ctx.createLinearGradient(w*sx,0,w*(mobile?.75:.71),0);
+ fade.addColorStop(0,blue(mobile?.18:0));fade.addColorStop(.32,blue(.12));fade.addColorStop(.74,blue(.72));fade.addColorStop(1,blue(1));
+ let X=px*14,Y=py*11;
+ let l=ctx.createRadialGradient(.76*w+X,.3*h+Y,0,.76*w,.3*h,w*.37);
+ l.addColorStop(0,night?'#256cff44':'#accfff75');l.addColorStop(1,blue(0));ctx.fillStyle=l;ctx.fillRect(0,0,w,h);
+ // A perspective mesh, computed from rolling ridges rather than a baked image.
+ const count=mobile?58:84,cols=Math.ceil(w/(mobile?5:7)),points=[];
+ for(let j=0;j<=count;j++){
+   let z=j/count,prev=points[j-1],line=[],start=mobile?0:Math.floor(cols*.13);
+   for(let i=start;i<=cols;i++){
+    let u=i/cols, s=mobile?u*.78+.22:u;
+    let q=s+.012*sin(t*.47+z*3.2)+px*z*.017;
+    let ridge=.31*exp(-Math.pow((q-.62+z*.21)/.102,2))+.47*exp(-Math.pow((q-1.012+z*.13)/.13,2));
+    let fore=.25*exp(-Math.pow((q-.84-z*.09)/.137,2));
+    let y=.82+.48*z-.20*s
+      -ridge*(.67+.33*cos(z*4.7+t*.25))
+      +.047*sin(q*24+z*5+t*.45)+.035*cos(q*13-z*6+t*.53)
+      -fore*(.42-.57*cos(z*6.4+t*.36))
+      +.021*sin(q*42+z*4-t*.48)+.12*(1-s);
+    if(mobile)y=y*.83+.19;
+    line.push([u*w,y*h+Y*(.3+z)]);
+   }
+   points.push(line);
+   ctx.beginPath();line.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+   ctx.strokeStyle=fade;ctx.lineWidth=.72;ctx.globalAlpha=.4+.22*(1-z)+.27*Math.pow(Math.max(0,sin(z*11-t*.6)),4);ctx.stroke();
+   if(j>0){
+    ctx.beginPath();for(let i=1;i<line.length;i+=2){ctx.moveTo(...prev[i]);ctx.lineTo(...line[i])}ctx.globalAlpha=.18;ctx.lineWidth=.6;ctx.stroke()
+   }
+ }
+ ctx.globalAlpha=1;
+ for(const [a,b,c] of dust){let x=((a+t*.005*(.1+c))%1)*(mobile?.96:.58)*w+(mobile?0:.43*w),y=(b*.81+.035*sin(t+c*14))*h;
+  ctx.fillStyle=blue(.14+c*.5);ctx.beginPath();ctx.arc(x+X*c,y+Y*c,.4+c*.92,0,Math.PI*2);ctx.fill()}
+ // Flight path, survey ticks and waypoint beacons.
+ let dx=sin(t*.8)*4+X,dy=sin(t*1.2)*6+Y,roll=sin(t*.86)*1.6+px*3;
+ if(fly>=0){
+ let v=(t-fly)/2.15;
+ let power=sin(Math.PI*Math.min(1,v))**2;
+ ctx.save();ctx.globalCompositeOperation=night?'lighter':'source-over';
+ for(let u=0;u<dust.length;u++){
+ let [xx,yy,speed]=dust[u],f=((xx+v*(1.1+speed*1.6))%1.4)-.2,x=f*w,y=h*(yy*1.4+.25-f*.87);
+ if(!mobile&&f<.4)continue;
+ let len=(32+speed*108)*power;
+ let g=ctx.createLinearGradient(x-len,y+len*.43,x,y);
+ g.addColorStop(0,blue(0));g.addColorStop(.92,blue(power*.65));g.addColorStop(1,night?'#fff':blue(power));
+ ctx.strokeStyle=g;ctx.lineWidth=.6+speed*1.2;ctx.beginPath();ctx.moveTo(x-len,y+len*.43);ctx.lineTo(x,y);ctx.stroke()
+ }
+ ctx.restore();
+ if(v>=1)fly=-1;
+ else{let p=v<.38?v/.38:(v-.38)/.62;
+ if(v<.38){dx+=w*.65*p*p;dy-=h*1.25*p*p;roll-=p*10}
+ else{let e=(1-p)**3;dx-=w*1.25*e;dy+=h*.98*e;roll+=sin(p*6)*12*(1-p)}
+ }}
+ plane.style.transform='translate3d('+dx+'px,'+dy+'px,0) rotate('+roll+'deg)';
+ let pw=plane.offsetWidth,ph=plane.offsetHeight,ex=plane.offsetLeft+pw*.37+dx,ey=plane.offsetTop+ph*.88+dy;
+ const left=(w-find('.stage').clientWidth)/2;
+ ex+=left;
+ let mx=mobile?.35:w<980?.56:.535, my=mobile?.65:.51;
+ ctx.save();ctx.strokeStyle=blue(.74);ctx.lineWidth=1.5;ctx.setLineDash([6,7]);ctx.lineDashOffset=-t*14;if(fly>=0)ctx.globalAlpha=1-Math.sin((t-fly)/2.15*Math.PI)**2;
+ ctx.beginPath();ctx.moveTo((mobile?-.06:.292)*w,1.08*h);
+ ctx.bezierCurveTo((mx-.13)*w,.89*h,(mx-.15)*w,(my+.05)*h,mx*w,my*h);
+ ctx.bezierCurveTo((mx+.14)*w,(my-.05)*h,(mx+.021)*w,(my+.34)*h,(mx-.017)*w,(my+.14)*h);
+ ctx.bezierCurveTo((mx-.056)*w,(my-.06)*h,(mx+.033)*w,(my-.19)*h,ex,ey);ctx.stroke();ctx.restore();
+ for(const [u,v,s] of [[mobile?.13:w<980?.435:.405,.795,0],[mobile?.375:.58,mobile?.49:.357,2.5],[mobile?.85:.919,.603,4.2]]){
+ let x=u*w+X*.5,y=v*h+Y*.5;
+ ctx.strokeStyle=blue(.32);ctx.lineWidth=1;ctx.setLineDash([3,5]);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,h);ctx.stroke();ctx.setLineDash([]);
+ let rr=(t*.53+s)%1;ctx.beginPath();ctx.arc(x,y,7+rr*18,0,7);ctx.strokeStyle=blue(.48*(1-rr));ctx.stroke();
+ ctx.fillStyle=blue(.14);ctx.beginPath();ctx.arc(x,y,11,0,7);ctx.fill();ctx.fillStyle=night?'#b5d7ff':'#fff';ctx.beginPath();ctx.arc(x,y,6,0,7);ctx.fill();ctx.fillStyle=night?'#4594ff':'#165aff';ctx.beginPath();ctx.arc(x,y,3.6,0,7);ctx.fill()
+ }
+ for(let [u,v,r] of [[.51,.19,5],[.93,.18,5],[.655,.62,4],[.87,.72,4],[.43,.47,3]]){
+ let x=w*u+X,y=h*v+Y;ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x+r,y);ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.strokeStyle=blue(.58);ctx.stroke()
+ }
+ }
+ function loop(now){
+ if(!el.isConnected)return;
+ if(visible&&!document.hidden&&now-last>30){t+=Math.min(.05,(now-last)/1000);last=now;px+=(ax-px)*.085;py+=(ay-py)*.085;draw()}
+ if(!paused)frame=requestAnimationFrame(loop)
+ }
+ hero.onpointermove=e=>{let box=hero.getBoundingClientRect();ax=2*(e.clientX-box.left)/box.width-1;ay=2*(e.clientY-box.top)/box.height-1};
+ hero.onpointerleave=()=>ax=ay=0;
+ observer=new IntersectionObserver(([e])=>{visible=e.isIntersecting});observer.observe(hero);
+ function start(){if(paused)fly=-1;cancelAnimationFrame(frame);draw();if(!paused)frame=requestAnimationFrame(loop);const b=find('.sceneBtn');b.innerHTML=ic(paused?'play':'pause');b.setAttribute('aria-pressed',String(!paused))}
+ scene={start,draw,flight:()=>{paused=false;fly=t;start()}};start()
+}
+
+reducedMotion.addEventListener('change',e=>{paused=e.matches;scene?.start()});
+
+// Compact, bounded previews use existing result endpoints. No simulated fallback
+// for missing data. Keep raw series out of the page after drawing.
+// Retain all sortable metrics, with a narrower default directory on small screens.
+function toggleColumns(button){
+ const expanded=button.getAttribute('aria-pressed')!=='true';
+ button.setAttribute('aria-pressed',String(expanded));
+ button.classList.toggle('on',expanded);
+ $('pilotHead').closest('table').classList.toggle('expanded',expanded)
+}
+function setPilotSection(next){
+ for(const key of ['papers','follows','library']){
+   const selected=next===key;
+   $('area-'+key).hidden=!selected;
+   const b=$('tab-'+key);
+   b.classList.toggle('on',selected);
+   b.setAttribute('aria-pressed',String(selected));
+ }
+}
+function portfolioNav(papers,followed){
+ const names={papers:tr('Paper trading','模拟交易')+' · '+papers.length,follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略')};
+ return `<div class="titleRow"><h2>My Pilot</h2>
+    <button onclick="browseMarket()">${ic('compass')}${tr('Explore strategies','探索策略')}</button>
+   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${t}</button>`).join('')}</div>`
+}
+function emptyPortfolio(msg){
+ return `<div class="panel emptyPortfolio">${ic('chart')}<p>${msg}</p><button onclick="browseMarket()" class="dark">${tr('Explore strategies','探索策略')}${ic('arrow')}</button></div>`
+}
+function strategyRail(v){
+ const rail=$('rail');
+ if(!rail)return;
+ api('/strategies').then(list=>{
+  if(!rail.isConnected)return;
+  rail.innerHTML=`<h4>${tr('Strategy library','策略库')}</h4>`+list.filter(s=>s.id===v.id||!s.hidden).map(s=>`<button class="railItem ${s.id===v.id?'active':''}" onclick="showPilot('${s.id}',true)" title="${esc(s.name)}">${tile(glyph(s))}<span class="strategyName">${esc(s.name)}</span></button>`).join('');
+ }).catch(()=>{rail.textContent=tr('Library unavailable','策略库暂不可用')})
+}
+
+function browseMarket(){
+ if(!me())market=markets[1];
+ go('Explore');
+}
+const glyph=v=>hash(v.id)%colors.length;
+function identity(v){
+ return tile(glyph(v))+'<div class="identity"><h3 class="strategyName">'+esc(v.name)+'</h3><small>'+sourceName(v)+' · '+(v.kind==='cross'?tr('Cross section','截面选股'):tr('Timing','择时'))+'</small></div>';
+}
+function followStar(v){
+ const label=v.following?tr('Unfollow','取消关注'):tr('Follow','关注');
+ return `<button aria-pressed="${!!v.following}" aria-label="${label}" title="${label}" class="ib star ${v.following?'chosen':''}"
+   onclick="event.stopPropagation();backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`;
+}
+function signed(n){return n>0?'pos':n<0?'neg':''}
+function featureCard(v,metrics,graph){
+ const value=metrics?.annualized;
+ const open=me()?"openPlan('"+v.id+"')":"showPilot('"+v.id+"')";
+ return `<article class="card" onclick="${open}">
+  <div class="spread"><div class="sid">${identity(v)}</div>${me()?'':followStar(v)}</div>
+  <div class="spread carddata"><div><small>${tr('Annualized','年化收益')}</small>
+    <strong class="big ${signed(value)}">${value==null?'—':percent(value)}</strong></div>${graph}</div>
+  <div class="spread cardfoot">
+   <span>${tr('Max drawdown','最大回撤')} <strong>${metrics?.max_drawdown==null?'—':percent(metrics.max_drawdown)}</strong></span>
+   <span>${tr('Sharpe','夏普比率')} <strong>${metrics?.sharpe?.toFixed(2)??'—'}</strong></span>
+  </div>
+  <button class="link more">${tr('View strategy','查看策略')} ${ic('arrow')}</button>
+  <small>${me()?tr('Alex · synthetic','Alex · 合成数据'):v.shared?esc(v.shared.snapshot.start)+' — '+esc(v.shared.snapshot.end):tr('Awaiting update','等待更新')}</small>
+ </article>`;
+}
+function tinyCurve(values,k){
+ if(!values?.length)return '—';
+ const stride=Math.max(1,Math.ceil(values.length/110));
+ return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k]);
+}
+function marketStrip(result){
+ const points=result.curve,s=result.snapshot;
+ if(!points.length)return;
+ const last=points.at(-1),end=last.date;
+ const quotes=['1M','3M','6M','1Y'].map(interval=>{
+   const start=windowStart(end,interval);
+   let prior=points.length-1;
+   while(prior>=0&&points[prior].date>start)prior--;
+   const seq=points.slice(Math.max(0,prior)).map(p=>p.benchmark);
+   const delta=prior>=0&&seq.length>1&&seq[0]?seq.at(-1)/seq[0]-1:null;
+   const tone=signed(delta);
+   return `<div class="quote"><div><b>${interval} · ${tr('Return','收益')}</b><div class="num ${tone}">${delta==null?'—':pct(delta)}</div></div>
+    ${delta==null?'':spark(seq.filter((v,i)=>i%Math.ceil(seq.length/56)===0||i===seq.length-1),tone?'var(--'+tone+')':'var(--muted)')}</div>`;
+ }).join('');
+ $('marketStrip').innerHTML=`<section class="tape"><div class="wrap"><div><b class="row"><i class="dot"></i>${instrument(s.benchmark)}</b><small>${s.synthetic?tr('Synthetic','合成数据'):tr('Benchmark','基准')} · ${end}</small></div>${quotes}</div></section>`;
+}
+async function featured(serial){
+ const box=$('homeStrategies');
+ if(me()){
+  box.innerHTML=[base[0],base[7],base[14]].map(p=>{
+    const r=sim(p),v={...p,official:true,kind:'time'};
+    return featureCard(v,{annualized:(1+r.ret)**((p.market==='Crypto'?365:252)/r.rows.length)-1,max_drawdown:r.dd,sharpe:parseFloat(sharpe(r,p))},tinyCurve(r.rows.map(row=>row.v),glyph(v)));
+  }).join('');
+  return;
+ }
+ try{
+   const visible=(await api('/strategies')).filter(v=>isPublic(v)&&!v.hidden);
+   if(serial!==viewSerial)return;
+   const items=visible.sort((a,b)=>Number(!!b.shared)-Number(!!a.shared)||Number(b.official)-Number(a.official)).slice(0,3);
+   box.innerHTML=items.map((v,i)=>featureCard(v,v.shared?.metrics?.full,'<span id="mini'+i+'" class="thumb"></span>')).join('')||
+    '<p>'+tr('No public strategies yet.','暂无公开策略。')+'</p>';
+   let strip=false;
+   for(const [i,v] of items.entries()){
+    if(!v.shared)continue;
+    try{
+      const result=await api('/strategies/'+v.id+'/shared');
+      if(serial!==viewSerial)return;
+      $('mini'+i).innerHTML=tinyCurve(result.curve.map(p=>p.nav),glyph(v));
+      if(!strip){marketStrip(result);strip=true}
+    }catch{if(serial!==viewSerial)return;$('mini'+i).textContent=tr('Chart unavailable','曲线暂不可用')}
+   }
+ }catch(e){if(serial===viewSerial)box.textContent=e.message}
+}
+async function quickSearch(){
+ const d=$('searchDialog');
+ d.innerHTML=`<div class="spread mb"><h3>${tr('Search strategies','搜索策略')}</h3><button class="ib" onclick="this.closest('dialog').close()" aria-label="Close · 关闭">${ic('close')}</button></div>
+ <label class="field">${ic('search')}<input id="quickInput" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}"></label><div class="pickList"></div>`;
+ const input=$('quickInput'),list=d.querySelector('.pickList'),demo=!!me();
+ d.showModal();input.focus();
+ try{
+  const catalog=demo?all():await api('/strategies');
+  if(!input.isConnected)return;
+  function populate(){
+   list.replaceChildren();
+   for(const v of catalog.filter(s=>!s.hidden&&[s.name,...(s.pool||s.assets||[]),...(s.tags||[])].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).slice(0,30)){
+    const b=document.createElement('button');b.className='pickResult';
+    b.innerHTML=tile(glyph(v))+'<span class="strategyName">'+esc(v.name)+'</span><small>'+esc(demo?v.market:sourceName(v))+'</small>';
+    b.onclick=()=>{d.close();if(demo)openPlan(v.id);else showPilot(v.id)};
+    list.append(b);
+   }
+   if(!list.children.length)list.textContent=tr('No matches','没有匹配的策略');
+  }
+  input.oninput=populate;input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)list.querySelector('button')?.click()};populate()
+ }catch(e){list.textContent=e.message}
+}
+document.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!find('dialog[open]')){e.preventDefault();quickSearch()}
+});
 function follow(){if(!me())return auth();need(()=>{let f=me().follow,i=f.indexOf(selected.id);i<0?f.push(selected.id):f.splice(i,1);save();render()})}
 function paper(p){if(!me())return auth();need(()=>{if(!me().paper[p.id])me().paper[p.id]={start:new Date().toISOString().slice(0,10),version:p.version};save();toast('Added to My Pilot · paper tracking');render()})}
-function plan(){let p=selected;return '<button class="link" onclick="go(\'Explore\')">← Explore</button><div class="panel"><small>'+p.market+' / '+p.kind+' / v'+p.version+'</small><h2>'+esc(p.name)+'</h2>'+visibilityBar(p)+'<p>Adjust exposure to '+esc(p.assets.join(', '))+' using a '+p.rule.lookback+(p.rule.fast?'-bar slow moving average and a '+p.rule.fast+'-bar fast average.':'-bar momentum signal. Unallocated capital stays in cash.')+'</p><div class="row"><button class="dark" onclick="paper(selected)">'+(me()?.paper[p.id]?'Tracking in My Pilot':'Start paper trading')+'</button><button onclick="follow()">'+(me()?.follow.includes(p.id)?'Following ✓':'Follow')+'</button><button onclick="startStudio(selected)">Open in Studio ↗</button></div></div><div class="row tabs">'+['Overview','Backtest','Paper Trading','Holdings'].map(t=>'<button class="'+(t===tab?'on':'link')+'" data-tab="'+t+'" onclick="switchTab(this.dataset.tab,this)">'+t+'</button>').join('')+'</div><section id="detailBody" class="panel">'+detail(p)+'</section><section class="panel" id="discussion">'+discussion(p)+'</section>'}
-function discussion(p){return '<h3>Discussion · v'+p.version+'</h3>'+((db.comments[p.id]||[]).map(c=>'<p><b>'+esc(c.by)+'</b> <small>'+esc(c.date)+'</small><br>'+esc(c.text)+'</p>').join('')||'<p>No comments yet. Ask about the allocation or a specific signal.</p>')+'<textarea id="comment" oninput="drafts[selected.id]=this.value" maxlength="1500" placeholder="Discuss this strategy…">'+esc(drafts[p.id]||'')+'</textarea><button onclick="post()">Post comment</button>'}
-function detail(p){let mode=tab==='Paper Trading'?'Paper Trading':tab==='Holdings'?seriesMode:'Backtest',r=sim(p,mode,tab==='Backtest'&&period==='Last 60 bars');if(tab==='Overview'&&p.id.startsWith('portfolio-')){const row=sim(p,'Paper Trading').rows.at(-1);return '<h3>Your Pilot’s suggested allocation</h3><p>For the latest simulated session on '+date(row.i)+', your Strategy suggests the following portfolio.</p>'+holdTable(p,row)+'<small>Synthetic paper-trading data</small>'+performanceChart(p)}if(tab==='Holdings')return '<h3>Allocation history</h3><select onchange="seriesMode=this.value;render()">'+opts(['Backtest','Paper Trading'],mode)+'</select> <select aria-label="Holding date" onchange="holding(+this.value)">'+r.rows.slice().reverse().map(x=>'<option value="'+x.i+'">'+date(x.i)+'</option>').join('')+'</select><div id="holding">'+holdTable(p,r.rows.at(-1))+'</div>';const group=publicPlans().filter(x=>x.market===p.market).sort((a,b)=>sim(b,mode).ret-sim(a,mode).ret),idx=group.findIndex(x=>x.id===p.id);return '<div class="bar"><h3>'+(tab==='Overview'?'Strategy overview':tab)+'</h3><span class="badge">'+(tab==='Overview'?'Synthetic data':'Synthetic '+mode.toLowerCase())+'</span></div>'+(tab==='Backtest'?'<select onchange="period=this.value;render()">'+opts(['Full history','Last 60 bars'],period)+'</select>':'')+(tab==='Overview'?performanceChart(p):stats(r,p)+graph(r))+(tab==='Overview'?'':'<div class="bar"><small>'+date(r.rows[0].i)+' — '+date(r.rows.at(-1).i)+'</small><small>Green · Strategy　 Gray · Equal-weight benchmark</small></div>')+'<p>Universe: '+esc(p.assets.join(', '))+' · Cash allowed · Cost: 5 bps per unit of turnover.</p>'+(tab==='Overview'&&idx>=0?'<p>Market rank <b>#'+(idx+1)+' / '+group.length+'</b> by full-history backtest return.</p>':'')+(tab==='Paper Trading'?'<p>60 forward demo bars, following the historical test. Your personal tracking start date appears in My Pilot.</p>':'')}
+function plan(){let p=selected;return '<button class="link" onclick="go(\'Explore\')">← Explore</button><div class="panel"><small>'+p.market+' / '+p.kind+' / v'+p.version+'</small><h2>'+esc(p.name)+'</h2>'+visibilityBar(p)+'<p>Adjust exposure to '+esc(p.assets.join(', '))+' using a '+p.rule.lookback+(p.rule.fast?'-bar slow moving average and a '+p.rule.fast+'-bar fast average.':'-bar momentum signal. Unallocated capital stays in cash.')+'</p><div class="row"><button class="dark" onclick="paper(selected)">'+(me()?.paper[p.id]?'Tracking in My Pilot':'Start paper trading')+'</button><button onclick="follow()">'+(me()?.follow.includes(p.id)?'Following ✓':'Follow')+'</button><button onclick="startStudio(selected)">Open in Studio ↗</button></div></div><div class="row tabs">'+['Overview','Backtest','Paper Trading','Holdings'].map(t=>'<button class="'+(t===tab?'on':'link')+'" data-tab="'+t+'" onclick="switchTab(this.dataset.tab,this)">'+t+'</button>').join('')+'</div><section id="detailBody" class="panel">'+detail(p)+'</section><section class="panel" id="discussion">'+demoDiscussion(p)+'</section>'}
+function demoDiscussion(p){return '<h3>Discussion · v'+p.version+'</h3>'+((db.comments[p.id]||[]).map(c=>'<p><b>'+esc(c.by)+'</b> <small>'+esc(c.date)+'</small><br>'+esc(c.text)+'</p>').join('')||'<p>No comments yet. Ask about the allocation or a specific signal.</p>')+'<textarea id="comment" oninput="drafts[selected.id]=this.value" maxlength="1500" placeholder="Discuss this strategy…">'+esc(drafts[p.id]||'')+'</textarea><button onclick="post()">Post comment</button>'}
+function detail(p){let mode=tab==='Paper Trading'?'Paper Trading':tab==='Holdings'?seriesMode:'Backtest',r=sim(p,mode,tab==='Backtest'&&period==='Last 60 bars');if(tab==='Overview'&&p.id.startsWith('portfolio-')){const row=sim(p,'Paper Trading').rows.at(-1);return '<h3>Your Pilot’s suggested allocation</h3><p>For the latest simulated session on '+date(row.i)+', your Strategy suggests the following portfolio.</p>'+holdTable(p,row)+'<small>Synthetic paper-trading data</small>'+performanceChart(p)}if(tab==='Holdings')return '<h3>Allocation history</h3><select onchange="seriesMode=this.value;render()">'+opts(['Backtest','Paper Trading'],mode)+'</select> <select aria-label="Holding date" onchange="holding(+this.value)">'+r.rows.slice().reverse().map(x=>'<option value="'+x.i+'">'+date(x.i)+'</option>').join('')+'</select><div id="holding">'+holdTable(p,r.rows.at(-1))+'</div>';const group=publicPlans().filter(x=>x.market===p.market).sort((a,b)=>sim(b,mode).ret-sim(a,mode).ret),idx=group.findIndex(x=>x.id===p.id);return '<div class="bar"><h3>'+(tab==='Overview'?'Strategy overview':tab)+'</h3><span class="badge">'+(tab==='Overview'?'Synthetic data':'Synthetic '+mode.toLowerCase())+'</span></div>'+(tab==='Backtest'?'<select onchange="period=this.value;render()">'+opts(['Full history','Last 60 bars'],period)+'</select>':'')+(tab==='Overview'?performanceChart(p):stats(r,p)+graph(r))+(tab==='Overview'?'':'<div class="bar"><small>'+date(r.rows[0].i)+' — '+date(r.rows.at(-1).i)+'</small><small>Blue · Strategy　 Gray · Equal-weight benchmark</small></div>')+'<p>Universe: '+esc(p.assets.join(', '))+' · Cash allowed · Cost: 5 bps per unit of turnover.</p>'+(tab==='Overview'&&idx>=0?'<p>Market rank <b>#'+(idx+1)+' / '+group.length+'</b> by full-history backtest return.</p>':'')+(tab==='Paper Trading'?'<p>60 forward demo bars, following the historical test. Your personal tracking start date appears in My Pilot.</p>':'')}
 function holdTable(p,row){return '<table><tr><th>Holding</th><th>Weight</th></tr>'+[...p.assets,'Cash'].map((a,j)=>'<tr><td>'+esc(a)+'</td><td>'+weight(row.w[j]??(1-row.w.reduce((s,n)=>s+n,0)))+'</td></tr>').join('')+'</table>'}
 function holding(i){$('holding').innerHTML=holdTable(selected,sim(selected,seriesMode).rows.find(x=>x.i===i))}
 function post(){const t=$('comment').value.trim();if(t)need(()=>{delete drafts[selected.id];(db.comments[selected.id]||=[]).unshift({by:displayName(),date:new Date().toLocaleDateString(),text:t});save();render()})}
@@ -278,7 +1578,7 @@ async function copyPilot(id){
   catch(e){toast(e.message)}
 }
 function marketNav(){
-  return `<div class="row"><button class="on">China A-Shares</button>
+  return `<div class="marketTabs"><button class="on" onclick="browseMarket()" >China A-Shares</button>
     <button onclick="market=markets[0];go('Explore')">US · Demo</button>
     <button onclick="market=markets[2];go('Explore')">Crypto · Demo</button></div>`;
 }
@@ -303,12 +1603,12 @@ const chatSpace=()=>`<aside class="panel"><small>STUDIO</small><h3>${tr('AI chat
 async function generationForm(serial){
   const data=await api('/studio');
   if(serial!==viewSerial)return;
-  $('generator').innerHTML=`<section class="live workspace"><div class="panel editor">
+  $('generator').innerHTML=`<div class="titleRow"><h2>${ic("terminal")} ${tr("Studio","工作台")}</h2></div><section class="live workspace"><div class="panel editor">
     <h3>${tr('Generate a private strategy','生成私有策略')}</h3>${data.placeholder?placeholderTag():''}
     <form id="generateForm"><label>${tr('Strategy type','策略类型')}<select name="kind"><option value="time">${tr('Timing · one stock','择时 · 单只股票')}</option><option value="cross">${tr('Cross section','截面')}</option></select></label>
     <label>${tr('Historical CSI 300 members · Ctrl to select multiple','沪深 300 历史成分股 · 按 Ctrl 多选')}<select multiple size="5" name="pool" required>${data.pool.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
     <label>${tr('Constraints','约束说明')}<textarea required name="constraints" maxlength="3000"></textarea></label>
-    <button class="dark">${tr('Submit generation','提交生成任务')}</button></form><div id="jobs" aria-live="polite"></div></div>${chatSpace()}</section>`;
+    <button class="dark">${ic("play")}${tr('Submit generation','提交生成任务')}</button></form><div id="jobs" aria-live="polite"></div></div>${chatSpace()}</section>`;
   $('generateForm').onsubmit=async e=>{
     e.preventDefault();
     const f=new FormData(e.target);
@@ -342,8 +1642,9 @@ async function generationForm(serial){
 }
 
 async function editor(v,serial){
+  strategyRail(v);
   if(!v.readable){
-    $('sourceEditor').textContent=tr('Source code is private. Backtests remain available.','源码未公开，仍可运行回测。');return;
+    $('sourceEditor').innerHTML=ic('lock')+tr('Source code is private. Backtests remain available.','源码未公开，仍可运行回测。');return;
   }
   const src=await api('/versions/'+v.version_id+'/code');
   if(serial!==viewSerial)return;
@@ -355,12 +1656,18 @@ async function editor(v,serial){
     from=b;
   }
   parts.push(`<pre>${esc(lines.slice(from).join('\n'))}</pre>`);
-  $('sourceEditor').innerHTML=`<div class="workspace"><div class="panel editor"><h3>strategy.py · v${v.revision}</h3>
+  $('sourceEditor').innerHTML=`<div class="workspace" data-version="${v.version_id}"><div class="panel editor"><h3>${ic("work")} strategy.py · v${v.revision}</h3>
     <div class="sourceBlocks">${parts.join('')}</div>
     ${src.editable?`<form id="saveCode"><label>${tr('Change summary','变更摘要')}<input required maxlength="500" name="note"></label><button class="dark">${tr('Save new private version','保存为新私有版本')}</button><p role="alert"></p></form>`:tr('Copy first to edit','复制为私有策略后才可编辑')}
     ${src.base_id?`<details><summary>${tr('Compare source','与来源对比代码')} · ${esc(v.note||'')}</summary><pre>${esc(src.diff||tr('Identical','代码相同'))}</pre></details>`:''}</div>${chatSpace()}</div>`;
   const edits=$('sourceEditor').querySelectorAll('textarea');
+  const pending=editingSnapshot;
   src.regions.forEach(([a,b],i)=>edits[i].value=lines.slice(a-1,b).join('\n').replace(/\r$/,''));
+  if(pending?.version===v.version_id){
+    edits.forEach((el,i)=>{if(!el.readOnly&&pending.code[i]!=null)el.value=pending.code[i]});
+    if($('saveCode'))$('saveCode').elements.note.value=pending.note;
+    editingSnapshot=null;
+  }
   if(src.editable)$('saveCode').onsubmit=async e=>{
     e.preventDefault();e.submitter.disabled=true;
     const copy=[...lines];
@@ -472,13 +1779,55 @@ function bindPublication(v){
   };
 }
 
+// Chart previews are loaded lazily, with bounded concurrency and one cache per listing.
+let miniObserver;
+const listCurves=new Map();
+function watchCurves(){
+ miniObserver?.disconnect();
+ const serial=viewSerial,queue=[];
+ let pending=0;
+ function flush(){
+  while(serial===viewSerial && pending<2 && queue.length){
+   const cell=queue.shift();
+   if(!cell.isConnected)continue;
+   const {path,color}=cell.dataset;
+   if(listCurves.has(path)){cell.innerHTML=listCurves.get(path);continue}
+   pending++;
+   api(path).then(result=>{
+    if(serial!==viewSerial)return;
+    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color));
+    listCurves.set(path,svg);
+    cell.innerHTML=svg;
+   }).catch(()=>cell.textContent='—').finally(()=>{pending--;flush()});
+  }
+ }
+ miniObserver=new IntersectionObserver(entries=>{
+   for(const entry of entries)if(entry.isIntersecting){
+     miniObserver?.unobserve(entry.target);
+     queue.push(entry.target);
+   }
+   flush()
+ },{rootMargin:'140px 0px'});
+ $('pilotRows').querySelectorAll('[data-path]').forEach(el=>miniObserver.observe(el));
+}
+function miniature(v,j){
+ if(j?.status!=='succeeded')return '—';
+ const path=page!=='Studio'&&isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
+ return `<span data-path="${esc(path)}" data-color="${glyph(v)}">…</span>`;
+}
 function pilotList(){
-  const mine=page==='My Pilot';
-  return `<section class="live"><small>AKQuant · ${tr('Daily bars','日线')}</small><h2>${mine?tr('My strategies','我的策略'):tr('A-share strategies','A 股策略')}</h2>
-    ${page==='Explore'?marketNav():''}
-    ${page==='Explore'?`<select id="sourceFilter" onchange="filterPilots()"><option value="">${tr('All sources','全部来源')}</option><option value="official">${tr('Official','官方')}</option><option value="community">${tr('Community','社区')}</option></select>`:''}
-    <div class="bar"><input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()">
-    <small>${tr('OOS ranking · Full period shown if no OOS data','样本外同口径排名 · 无样本外数据时展示全区间')}</small></div>
+ const mine=page==='My Pilot',editing=page==='Studio',exploring=page==='Explore';
+ const title=mine?tr('My strategies','我的策略'):editing?tr('Strategy library','策略库'):tr('Explore strategies','策略广场');
+ return `<section id="area-library" class="live" ${mine?'hidden':''}>
+    <div class="titleRow"><h2>${title}</h2><small>AKQuant · ${tr('Daily bars','日线')}</small></div>
+    ${exploring?marketNav():''}
+    <div class="bar dirTools">
+      <label class="field">${ic('search')}<input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()"></label>
+      <div class="row">
+      ${exploring?`<select id="sourceFilter" aria-label="${tr('Source','来源')}" onchange="filterPilots()">
+       <option value="">${tr('All sources','全部来源')}</option><option value="official">${tr('Official','官方')}</option><option value="community">${tr('Community','社区')}</option></select>`:''}
+      <button onclick="toggleColumns(this)" aria-pressed="false">${ic('sliders')}${tr('All metrics','全部指标')}</button>
+      <small>${tr('OOS ranking · Full period shown if no OOS data','样本外同口径排名 · 无样本外数据时展示全区间')}</small></div></div>
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
 }
 function sortPilots(key){
@@ -489,7 +1838,8 @@ function filterPilots(){
   const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');
-  $('pilotHead').innerHTML='<tr>'+['name','status',...columns].map(key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${key===pilotSort?pilotDirection>0?' ↑':' ↓':''}</button></th>`).join('')+'</tr>';
+  const headingCell=key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
+  $('pilotHead').innerHTML='<tr>'+headingCell('name')+'<th>'+tr('Full NAV','全区间净值')+'</th>'+['status',...columns].map(headingCell).join('')+'</tr>';
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
     if(page==='Explore'&&(v.hidden||!isPublic(v)||($('sourceFilter').value&&!v[$('sourceFilter').value])))continue;
@@ -512,12 +1862,17 @@ function filterPilots(){
     if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
     else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
     else if(m&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
-    return `<tr onclick="showPilot('${v.id}',${page==='Studio'})"><td><button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
-      <small>${sourceName(v)} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small><small>${s?.start?s.start+' — '+s.end:''} ${costTag(m)} ${v.placeholder?placeholderTag():''} ${v.hidden?tr('Hidden','已隐藏'):''}</small></td>
-      <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
-      ${columns.map(k=>'<td>'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
+    return `<tr onclick="showPilot('${v.id}',${page==='Studio'})">
+     <td><div class="sid">${tile(glyph(v))}<div class="identity">
+      <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
+      <small class="universe" title="${universe(v)}">${sourceName(v)} · ${universe(v)}</small><small>${esc(v.tags.join(' · '))}</small>
+      <small>${costTag(m)} ${v.placeholder?placeholderTag():''} ${v.hidden?tr('Hidden','已隐藏'):''}</small>
+      </div>${isPublic(v)?followStar(v):''}</div></td>
+     <td class="miniCell">${miniature(v,j)}</td>
+     <td>${note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
+     ${columns.map(k=>'<td class="'+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
-  const heading=label=>`<tr class="cohort"><td colspan="${columns.length+2}">${label}</td></tr>`;
+  const heading=label=>`<tr class="cohort"><td colspan="${columns.length+3}">${label}</td></tr>`;
   let html='';
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
@@ -534,6 +1889,7 @@ function filterPilots(){
     for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+label)+items.sort(compare).map(v=>row(v,null)).join('');
   }
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
+  watchCurves();
 }
 const exampleText={
   "Follow the trend of a single stock and hold cash when the trend weakens.": "根据一只股票的趋势决定持股或持有现金。",
@@ -560,7 +1916,7 @@ function plainProfile(v){
   const fields={summary:tr('Summary','策略概述'),how_it_works:tr('How it works','运作原理'),highlights:tr('Highlights & risks','亮点与风险')};
   const frequency={daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency||'—';
   return `<div class="profileGrid">${Object.entries(fields).map(([k,label])=>`<div><small>${label}</small><p>${esc(tr(v[k],exampleText[v[k]]||v[k])||'—')}</p></div>`).join('')}</div>
-  <p>${esc(v.tags.join(' · '))}　${tr('Rebalance','调仓')} · ${esc(frequency)}　${tr('Threshold','再平衡阈值')} · ${v.rebalance_threshold==null?'—':percent(v.rebalance_threshold)}　${tr('OOS boundary','样本外分界')} · ${esc(v.oos_start||'—')}</p>
+  <p class="profileMeta">${esc(v.tags.join(' · '))}　${tr('Rebalance','调仓')} · ${esc(frequency)}　${tr('Threshold','再平衡阈值')} · ${v.rebalance_threshold==null?'—':percent(v.rebalance_threshold)}　${tr('OOS boundary','样本外分界')} · ${esc(v.oos_start||'—')}</p>
   ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
     ${Object.entries(fields).map(([k,label],i)=>`<label>${label}<textarea rows="2" maxlength="${[500,3000,1500][i]}" name="${k}">${esc(v[k])}</textarea></label>`).join('')}
     <button class="dark">${tr('Save','保存')}</button></form></details>`}`;
@@ -594,19 +1950,36 @@ function windowStart(end,period){
 }
 function liveDetail(v){
   const inputs=v.latest?.inputs, params=inputs?.params||v.params;
-  return `<section class="live"><div class="bar"><button onclick="market=markets[1];go('Explore')">← Explore</button>
-    <button onclick="backendAction(()=>copyPilot('${v.id}'))">${tr('Make private copy','复制为私有策略')}</button></div>
-    <small>${sourceName(v)} · ${universe(v)} · AKQuant</small>
-    <h2>${esc(v.name)}</h2>${v.placeholder?placeholderTag():''}${v.profile_draft?'<small>草稿 · 待组内确认</small>':''}${plainProfile(v)}${adminForm(v)}${toolsFor(v)}${publication(v)}${page==='Studio'?'<div id="sourceEditor"></div>':''}
-    ${page!=='Studio'?signalPanel(v.shared?.signal):''}
-    <h3>${page==='Studio'||!isPublic(v)?tr('Personal backtest','个人历史回测'):tr('Shared historical backtest','共享历史回测')}</h3>
-    ${page==='Studio'?`<form id="paramsForm" class="panel runform">
+  const editing=page==='Studio';
+  const label=editing||!isPublic(v)?tr('Personal backtest','个人历史回测'):tr('Shared historical backtest','共享历史回测');
+  const back=editing?tr('Strategy library','策略库'):tr('Explore strategies','策略广场');
+  return `<section class="live">
+    <button class="link" onclick="${editing?"go('Studio')":"browseMarket()"}">${ic('back')}${back}</button>
+    <div class="detailTop"><div class="sid">${tile(glyph(v))}
+     <div><h2 class="strategyName">${esc(v.name)}</h2>
+     <small>${sourceName(v)} · v${v.revision} · ${universe(v)} · AKQuant</small>
+     ${v.placeholder?placeholderTag():''}${v.profile_draft?'<small>'+tr('Draft · pending review','草稿 · 待组内确认')+'</small>':''}</div></div>
+     <div class="row actions">
+       <button onclick="backendAction(()=>copyPilot('${v.id}'))">${ic('copy')}${tr('Make private copy','复制为私有策略')}</button>
+       ${editing?'':`<button onclick="backendAction(()=>showPilot('${v.id}',true))">${ic('terminal')}${tr('Open in Studio','在工作台打开')}</button>`}
+       ${toolsFor(v)}
+     </div></div>
+    ${paperForm(v)}
+    ${editing?`<div class="editLayout ${v.readable?'':'closed'}">
+    ${v.readable?'<aside id="rail" class="panel"></aside>':''}<div id="sourceEditor"></div><form id="paramsForm" class="panel runform">
+    <h3>${tr('Backtest settings','回测参数')}</h3>
     ${Object.keys(v.limits).length?'':`<small>${tr('Read-only parameters. Choose a date range to run.','参数只读，可选择日期区间回测。')}</small>`}
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${params[k]}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01')}"></label>
     <label>${tr('To','结束日期')}<input required type="date" name="end" value="${inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available)}"></label>
-    <button class="dark">${tr('Run backtest','运行回测')}</button></form>`:`<button class="dark" onclick="backendAction(()=>showPilot('${v.id}',true))">${tr('Open in Studio','在工作台打开')}</button>`}
-    <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>${isPublic(v)?'<div id="discussion" class="panel"></div>':''}</section>`;
+    <button class="dark">${ic('play')}${tr('Run backtest','运行回测')}</button></form></div>`:''}
+    <div class="detailLayout">
+      <section><h3>${label}</h3><p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div></section>
+      <aside><div class="panel">${plainProfile(v)}</div>${adminForm(v)}${editing?'':signalPanel(v.shared?.signal)}</aside>
+    </div>
+    ${publication(v)}
+    ${isPublic(v)?'<div id="discussion" class="panel"></div>':''}
+  </section>`;
 }
 async function runForm(e,v,serial){
   e.preventDefault();
@@ -657,27 +2030,56 @@ function paintResult(id,result,range='All'){
     [tr('Final value','期末价值'),money(m.final_value)],[tr('Total fees','累计费用'),money(m.total_fees)],
     [tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',money(m.total_slippage)],[tr('Trades','成交笔数'),m.trades]];
   if(m.accounting_version==='fills-v1')tiles.unshift([tr('Annual turnover','年化换手率'),percent(m.annual_turnover)],[tr('Trades / year','年均成交笔数'),money(m.annual_trades)],[tr('Total cost','成本合计'),money(m.total_cost)],[tr('Cost / capital','成本占初始资金'),percent(m.cost_initial)],[tr('Cost / avg. equity','成本占平均权益'),percent(m.cost_average)]);
-  $('runOutput').innerHTML=`<h3>${s.start} — ${s.end} ${costTag(m)}</h3>${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}${symbolList(s.names)}<div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
+  const summary=['cumulative','annualized','excess','max_drawdown'];
+  const top=m.full?`<div class="topMetrics">${summary.map(key=>`<div><small>${performanceFields()[key]}</small><b class="${key==='max_drawdown'?'':signed(m.full[key])}">${metricText(key,m.full[key])}</b></div>`).join('')}</div>`:'';
+  $('runOutput').innerHTML=`
     <div class="report"><div class="panel">
-    <div class="row"><strong style="color:var(--teal)">━ ${tr('Strategy','策略')}</strong><strong style="color:#a277e3">┅ ${instrument(s.benchmark)}</strong>
-    <small>${s.synthetic?tr('Synthetic data','合成数据'):tr('Historical CSV','历史 CSV')}</small></div>
-    <div class="row presets">${presets.map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="paintResult(activeRun.id,activeRun.result,'${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
+    <div class="spread bar"><strong>${s.start} — ${s.end}</strong>${costTag(m)}
+    <small>${s.synthetic?tr('Synthetic data','合成数据'):tr('Historical CSV','历史 CSV')} · ${tr('Full-period metrics','全区间指标')}</small></div>
+    ${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}
+    ${top}
+    <div class="bar">
+      <div class="row legend"><strong style="color:var(--blue)">━ ${tr('Strategy','策略')}</strong><strong style="color:var(--benchmark)">┅ ${instrument(s.benchmark)}</strong></div>
+      <div class="row presets">${presets.map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="paintResult(activeRun.id,activeRun.result,'${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
+    </div>
     <small>${m.oos_start?tr('OOS boundary','样本外分界')+' · '+m.oos_start+(spans?'':first>m.oos_start?tr(' · All visible dates after',' · 所选区间均在分界后'):tr(' · No visible OOS days',' · 所选区间无样本外交易日')):''}</small>
-    <svg id="navPlot"  viewBox="0 0 800 265" style="width:100%;cursor:crosshair;display:block">
+    <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 0 800 265" style="width:100%;cursor:crosshair;display:block">
     ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${224-200*r}H780"/><text fill="currentColor" x="0" y="${229-200*r}">${(lo+(hi-lo)*r).toFixed(4)}</text>`).join('')}
     ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="200" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V224"/><text x="${Math.min(x(boundary-.5),605)}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
     ${curve.length===1?`<circle cx="72" cy="${y(curve[0].nav)}" r="4" fill="var(--teal)"/><circle cx="72" cy="${y(curve[0].benchmark)}" r="4" fill="#a277e3"/>`:''}
-    <polyline fill="none" stroke="#a277e3"  stroke-width="3" stroke-dasharray="7 5" points="${line('benchmark')}"/>
-    <polyline fill="none" stroke="var(--teal)" stroke-width="3" points="${line('nav')}"/>
+    <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".16"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient></defs>
+    <polygon fill="url(#area)" points="72,224 ${line('nav')} ${x(curve.length-1)},224"/>
+    <polyline fill="none" stroke="var(--benchmark)" stroke-width="2" points="${line('benchmark')}"/>
+    <polyline class="navLine" pathLength="1" fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" points="${line('nav')}"/>
+    <g id="hoverPoint" style="visibility:hidden">
+      <path id="hoverDay" stroke="var(--blue)" stroke-dasharray="3 4"/>
+      <circle id="hoverDot" r="6" stroke="var(--paper)" stroke-width="2" fill="var(--blue)"/>
+    </g>
     <path id="cursorDay" stroke="currentColor" stroke-dasharray="3 5"/>
     <text x="72" y="255" fill="currentColor">${first}</text><text text-anchor="end" x="780" y="255" fill="currentColor">${s.end}</text></svg>
-    <small>${tr('Select a day on the chart','点击曲线选择交易日')}</small>
-    <input type="range" aria-label="Trading day" id="dayPicker" min="0" max="${curve.length-1}" value="${curve.length-1}">
-    </div><div id="dayInfo" class="panel"></div></div>${periodTable(m)}`;
-  $('navPlot').onclick=e=>{
+    <div id="hoverRead" class="hoverRead">${tr('Select a day on the chart','点击曲线选择交易日')}</div>
+    <input type="range" aria-label="${tr('Trading day','交易日')}" id="dayPicker" min="0" max="${curve.length-1}" value="${curve.length-1}">
+    ${symbolList(s.names)}
+    </div><div id="dayInfo" class="panel"></div></div>
+    <h3>${tr('Costs & activity','交易与成本')}</h3>
+    <div class="tiles">${tiles.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>
+    ${periodTable(m)}`;
+  function pointAt(e){
     const box=e.currentTarget.getBoundingClientRect();
     const ratio=((e.clientX-box.left)*800/box.width-72)/708;
-    selectDay(Math.round(Math.max(0,Math.min(1,ratio))*(curve.length-1)));
+    return Math.round(Math.max(0,Math.min(1,ratio))*(curve.length-1));
+  }
+  $('navPlot').onclick=e=>selectDay(pointAt(e));
+  $('navPlot').onpointermove=e=>{
+    const i=pointAt(e),point=curve[i];
+    $('hoverDay').setAttribute('d','M'+x(i)+' 18V228');
+    $('hoverDot').setAttribute('cx',x(i));$('hoverDot').setAttribute('cy',y(point.nav));
+    $('hoverPoint').style.visibility='visible';
+    $('hoverRead').textContent=point.date+'   ·   '+tr('Strategy NAV','策略净值')+' '+point.nav.toFixed(4)+'   ·   '+tr('Benchmark','基准')+' '+point.benchmark.toFixed(4);
+  };
+  $('navPlot').onpointerleave=()=>{
+    $('hoverPoint').style.visibility='hidden';
+    $('hoverRead').textContent=tr('Select a day on the chart','点击曲线选择交易日');
   };
   $('dayPicker').oninput=e=>selectDay(+e.target.value);
   selectDay(curve.length-1);
@@ -687,16 +2089,39 @@ async function selectDay(i){
   $('dayPicker').value=i;
   $('cursorDay').setAttribute('d','M'+(72+i*708/Math.max(1,curve.length-1))+' 18V228');
   const panel=$('dayInfo');
-  panel.innerHTML=`<strong>${point.date}</strong><p>${tr('Return to date','截至当日收益')} ${percent(point.nav-1)} · ${tr('Excess','超额')} ${percent(point.excess)}</p>`;
+  panel.innerHTML=`<div class="bar">
+    <strong class="row">${ic('chart')}${point.date}</strong>
+    <div class="row"><small>${tr('Return to date','截至当日收益')}</small><b class="${signed(point.nav-1)}">${percent(point.nav-1)}</b>
+    <small>${tr('Excess','超额收益')}</small><b class="${signed(point.excess)}">${percent(point.excess)}</b></div>
+  </div>`;
   try{
     const d=await api((id.startsWith('/')?id:'/backtests/'+id+'/result')+'?day='+point.date);
     if(serial!==requestDay)return;
     const names=activeRun.result.snapshot.names;
     const label=s=>s==='sh.000300'?tr('CSI 300 Index (simulated instrument)','沪深300指数（模拟标的）'):instrument(s,names);
-    const price=tr('back-adjusted / 后复权','后复权');
-    panel.innerHTML+=(d.cash==null?'':'<p>'+tr('Cash','现金')+' '+d.cash.toFixed(2)+'</p>')+
-      '<h3>'+tr('Holdings · adjusted close','持仓 · 后复权收盘价')+'</h3>'+(d.positions.map(p=>`<p>${label(p.symbol)} · ${p.quantity} ${p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')} · ${percent(p.weight)} · ${p.close} (${price})</p>`).join('')||'—')
-      +'<h3>'+tr('Executions · adjusted price','当日成交 · 后复权价格')+'</h3>'+(d.trades.map(t=>`<p>${label(t.symbol)} · ${t.side==='buy'?tr('Buy','买入'):tr('Sell','卖出')} ${t.symbol==='sh.000300'?t.quantity+tr(' units',' 份'):t.lots+tr(' lots',' 手')} @ ${t.price} (${price}) · ${tr('Fee','费用')} ${t.fee.toFixed(4)} · ${tr('Slippage','滑点')} ${t.slippage?.toFixed(4)??'—'}</p>`).join('')||'—');
+    const price=tr('back-adjusted','后复权');
+    function ledger(title,head,rows,empty){
+      const body=rows.length?
+        `<div class="scroll"><table>
+          <thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead>
+          <tbody>${rows.map(r=>'<tr>'+r.map(value=>'<td>'+value+'</td>').join('')+'</tr>').join('')}</tbody>
+        </table></div>`:`<small>${empty}</small>`;
+      return `<h3>${title} <span class="label">${rows.length}</span></h3>${body}`;
+    }
+    const symbol=tr('Instrument','标的'),quantity=tr('Quantity','数量');
+    const positions=ledger(tr('Holdings','当日持仓'),
+      [symbol,quantity,tr('Weight','权重'),tr('Close','收盘价')+' · '+price],
+      d.positions.map(p=>[label(p.symbol),esc(p.quantity)+' '+(p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')),percent(p.weight),esc(p.close)]),
+      tr('No positions on this day','当日无持仓'));
+    const trades=ledger(tr('Executions','当日成交'),
+      [symbol,tr('Side','方向'),quantity,tr('Price','价格')+' · '+price,tr('Fees','费用'),tr('Slippage','滑点')],
+      d.trades.map(t=>[
+        label(t.symbol),
+        t.side==='buy'?'<span class="pos">'+tr('Buy','买入')+'</span>':'<span class="neg">'+tr('Sell','卖出')+'</span>',
+        t.symbol==='sh.000300'?esc(t.quantity)+tr(' units',' 份'):esc(t.lots)+tr(' lots',' 手'),
+        esc(t.price),t.fee.toFixed(4),t.slippage?.toFixed(4)??'—'
+      ]),tr('No fills on this day','当日无成交'));
+    panel.insertAdjacentHTML('beforeend',(d.cash==null?'':'<p>'+tr('Cash','现金')+' '+d.cash.toFixed(2)+'</p>')+positions+trades);
   }catch(e){if(serial===requestDay)panel.append(e.message)}
 }
 function showError(e,serial){
@@ -717,20 +2142,31 @@ function signalPanel(s){
   const table=items=>`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
     <tbody>${items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.level]||sides[i.side]}</td><td>${percent(i.current_weight)}</td><td>${percent(i.target_weight)}</td><td>${percent(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`;
   return `<details class="panel signals" open><summary>${tr('Next session','次日信号')} · ${s.asof} · ${major.length?tr('Rebalance','计划调仓'):minor.length?tr('Minor only','仅微调'):tr('No rebalance','无调仓')}</summary>
-    <small>仅供参考，不构成投资建议，平台不执行实盘交易</small>
+    <small>${tr('For reference only. Not investment advice. No live trading.','仅供参考，不构成投资建议，平台不执行实盘交易')}</small>
     ${major.length?'<div class="major">'+table(major)+'</div>':''}
     ${minor.length?`<details><summary>${tr('Minor adjustments · ','仓位微调 ')}${minor.length}${tr('',' 只')}</summary>${table(minor)}</details>`:''}
     ${held.length?`<details><summary>${tr('Hold','持有')} · ${held.length}</summary>${table(held)}</details>`:''}
     <small>${tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。')}</small></details>`;
 }
 async function followPilot(id,following){
-  try{await api('/strategies/'+id+'/follow',{following});render()}catch(e){toast(e.message)}
+  const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
+  const q=$('pilotSearch')?.value,filter=$('sourceFilter')?.value;
+  try{await api('/strategies/'+id+'/follow',{following});
+    await render();
+    if(selectedTab&&$('tab-follows'))setPilotSection(selectedTab);
+    if(q!==undefined&&$('pilotSearch')){
+      $('pilotSearch').value=q;
+      if($('sourceFilter'))$('sourceFilter').value=filter||'';
+      filterPilots();
+    }}catch(e){toast(e.message)}
 }
 function toolsFor(v){
+  return `${isPublic(v)?`<button onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}</button>`:''}
+    <button class="dark" onclick="backendAction(()=>$('paperForm').hidden=false)">${ic('play')}${tr('Start simulation','开始模拟交易')}</button>`;
+}
+function paperForm(v){
   const end=feed.asof||feed.available||'';
-  return `<div class="row actions">
-    ${isPublic(v)?`<button onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}</button>`:''}
-    <button class="dark" onclick="backendAction(()=>$('paperForm').hidden=false)">${tr('Start simulation','开始模拟交易')}</button></div>
+  return `
     <form class="panel runform" id="paperForm" hidden>
     <strong>${tr('Paper account','模拟账户')} · v${v.revision}</strong>
     ${feed.can_replay?`<label>${tr('Replay start · leave empty for forward trading','回放起始日 · 留空为正式账户')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
@@ -739,11 +2175,11 @@ function toolsFor(v){
 }
 function adminForm(v){
   if(!feed.admin||!v.official)return '';
-  const labels={name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点',standard_start:'标准起始日',standard_end:'标准结束日'};
+  const labels=currentLang==='en'?{name:'Display name',tags:'Tags (comma separated)',summary:'Summary',how_it_works:'How it works',highlights:'Highlights and risks',rebalance_frequency:'Rebalance frequency',rebalance_threshold:'Rebalance threshold (fraction)',oos_start:'OOS boundary',standard_start:'Standard start',standard_end:'Standard end'}:{name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点',standard_start:'标准起始日',standard_end:'标准结束日'};
   return `<details class="editor"><summary>${tr('Edit official profile','编辑官方资料')}</summary><form id="profileForm">
     ${Object.entries(labels).map(([k,label])=>`<label>${label}${['standard_start','standard_end','oos_start'].includes(k)?`<input name="${k}" type="date" value="${v[k]||''}">`:`<textarea name="${k}" rows="${['summary','how_it_works','highlights'].includes(k)?3:1}">${esc(v[k]??'')}</textarea>`}</label>`).join('')}
-    <label><input type="checkbox" name="code_public" ${v.code_public?'checked':''}> 公开代码</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> 在探索和排名中隐藏</label>
-    <label><input type="checkbox" name="profile_draft" ${v.profile_draft?'checked':''}> 草稿 · 待组内确认</label><button class="dark">${tr('Save','保存')}</button></form></details>`;
+    <label><input type="checkbox" name="code_public" ${v.code_public?'checked':''}> ${tr('Publish source code','公开代码')}</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> ${tr('Hide in Explore and rankings','在探索和排名中隐藏')}</label>
+    <label><input type="checkbox" name="profile_draft" ${v.profile_draft?'checked':''}> ${tr('Draft · pending review','草稿 · 待组内确认')}</label><button class="dark">${tr('Save','保存')}</button></form></details>`;
 }
 function bindTools(v){
   $('paperForm').onsubmit=async e=>{
@@ -781,16 +2217,16 @@ function pollPapers(serial,pending){
 }
 function myAccounts(papers,list){
   const followed=list.filter(v=>v.following);
-  return `<section class="live"><h2>${tr('Paper trading','模拟交易')}</h2>
+  return `${portfolioNav(papers,followed)}<section class="live" id="area-papers">
     <div class="accountgrid">${papers.map(p=>`<article class="panel">
-      ${frozenTag(p)}<small>${p.replay?tr('Replay account','回放账户'):tr('Forward account','正式账户')} · v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small><h3>${esc(p.name)}</h3>
+      ${frozenTag(p)}<small>${p.replay?tr('Replay account','回放账户'):tr('Forward account','正式账户')} · v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small><h3 class="row">${tile(hash(p.strategy_id)%colors.length)}${esc(p.name)}</h3>
       <p>${tr('Starting cash','初始资金')} ${p.initial_cash.toLocaleString()}</p>
       ${p.asof?`<p>${tr('Cash','现金')} ${p.cash.toFixed(2)} · ${tr('Return','累计收益')} ${percent(p.metrics.cumulative)}</p>
-      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${p.frozen?'':signalPanel(p.signal)}`:esc(p.error||(computing(p)?tr('Replay computing · refreshes when done','回放计算中 · 完成后自动刷新'):tr('Waiting for settlement','等待盘后结算')))}</article>`).join('')||tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。')}</div>
-    <h2>${tr('Following','我的关注')}</h2>
-    ${followed.map(v=>`<article class="panel"><div class="bar"><button class="planname" onclick="showPilot('${v.id}')">${esc(v.name)}</button>
+      <button class="dark" onclick="pilot='${p.id}';render()">${tr('View account','查看模拟账户')}</button>${p.frozen?'':signalPanel(p.signal)}`:esc(p.error||(computing(p)?tr('Replay computing · refreshes when done','回放计算中 · 完成后自动刷新'):tr('Waiting for settlement','等待盘后结算')))}</article>`).join('')||emptyPortfolio(tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。'))}</div>
+    </section><section class="live followGrid" id="area-follows" hidden>
+    ${followed.map(v=>`<article class="panel"><div class="bar"><div class="row">${tile(glyph(v))}<button class="planname" onclick="showPilot('${v.id}')">${esc(v.name)}</button></div>
       <button onclick="followPilot('${v.id}',false)">${tr('Unfollow','取消关注')}</button></div>
-      ${v.shared?`<p>${tr('Shared history','共享历史回测')} · ${v.shared.asof} · ${percent(v.shared.metrics.cumulative)}</p>${signalPanel(v.shared.signal)}`:tr('Awaiting close','等待盘后更新')}</article>`).join('')||'—'}</section>`;
+      ${v.shared?`<p>${tr('Shared history','共享历史回测')} · ${v.shared.asof} · ${percent(v.shared.metrics.cumulative)}</p>${signalPanel(v.shared.signal)}`:tr('Awaiting close','等待盘后更新')}</article>`).join('')||emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>`;
 }
 async function livePage(serial,quiet){
   if(!quiet)$('app').textContent=tr('Loading…','加载中…');
@@ -829,7 +2265,10 @@ async function livePage(serial,quiet){
       const [list,papers]=await Promise.all([api('/strategies'),page==='My Pilot'?api('/papers'):[]]);
       if(serial!==viewSerial)return;
       pilotCatalog=list;
-      $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+(page==='Studio'?'<div id="generator"></div>':'')+pilotList();filterPilots();
+      const section=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
+      $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+(page==='Studio'?'<div id="generator"></div>':'')+pilotList();
+      if(section&&page==='My Pilot')setPilotSection(section);
+      filterPilots();
       if(page==='Studio')await generationForm(serial);
       const pending=papers.filter(computing).map(p=>p.id);
       if(pending.length)pollPapers(serial,pending);
@@ -837,12 +2276,21 @@ async function livePage(serial,quiet){
   }catch(e){showError(e,serial)}
 }
 function render(){
+  $('searchDialog').close();editingSnapshot=null;stopScene();miniObserver?.disconnect();listCurves.clear();++requestDay;
   clearTimeout(pollTimer);
   const serial=++viewSerial;
   const demo=!!me();
   if(demo)settle();
-  $('nav').innerHTML=['Home','Explore','Studio','My Pilot'].map(n=>`<button class="${n===page?'on':''}" onclick="go('${n}')">${n}</button>`).join('');
-  $('account').textContent=account?.username||(demo?'Alex · Demo':'Try demo / Log in');
+  const current=page==='A-Shares'||page==='Plan'?'Explore':page;
+  const menus=[['Home','home'],['Explore','compass'],['Studio','work'],['My Pilot','pilot']];
+  $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
+  const name=account?.username||(demo?'Alex · Demo':'');
+  $('account').className=name?'user':'guest';
+  $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
+  $('account').title=name||'Try demo / Log in · 演示 / 登录';
+  $('searchToggle').innerHTML=ic('search');
+  $('app').className=page==='Home'?'':'wrap';
+  $('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
   const remote=!demo&&(['A-Shares','Studio','My Pilot'].includes(page)||(page==='Explore'&&!([markets[0],markets[2]].includes(market))));
   const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot'].includes(page)?'/'+pilot:''):'';
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
@@ -850,7 +2298,7 @@ function render(){
   const label=`<p class="panel">${tr('Demo · synthetic data only','演示 · 仅合成数据')}${demo?' · Alex':' · <button onclick="market=markets[1];go(\'Explore\')">China A-Shares</button>'}</p>`;
   $('app').innerHTML=(demo||page!=='Home'?label:'')+(page==='Home'?landing():page==='Explore'?discover():page==='Plan'?plan():page==='Studio'?studioPage():workspace());
   if(page==='Explore')cards();
-  if(page==='Home')terrain();
+  if(page==='Home'){initScene();featured(serial)}
 }
 function readRoute(){
   if(me())return render();
@@ -868,7 +2316,19 @@ async function boot(){
   if(account||db.user!==demoEmail)db.user='';
   readRoute();
 }
-const zh={"Home": "首页", "Explore": "探索", "Studio": "工作室", "My Pilot": "我的领航员", "Try demo / Log in": "体验演示 / 登录", "Your personal": "你的专属", "AI investing pilot.": "AI 投资领航员。", "AI-native investing pilot for everyone": "每个人的 AI 原生投资领航员", "Follow a community investment strategy or choose the stocks you care about and let your Pilot build one for you.": "直接使用社区的投资策略，或选出你关注的股票，让领航员为你生成专属方案。", "Explore Strategies": "探索投资策略", "Build your Strategy": "创建投资策略", "How to use OpenInvestPilot": "如何使用 OpenInvestPilot", "Use a community strategy": "使用社区策略", "Find a Strategy for the stocks or coins you follow. See what it holds, then add it to My Pilot to track its decisions in paper trading.": "找到你关注的股票或币种，查看策略持仓，将策略加入「我的领航员」，用模拟交易跟踪其决策。", "Browse Strategies": "浏览投资策略", "Create your own strategy": "创建专属策略", "Pick a market and select your stocks or coins. Your Pilot builds and tests a private portfolio strategy around your choices.": "选择一个市场，勾选关注的股票或币种。领航员会围绕这些资产生成并测试私有组合方案。", "Choose assets": "选择资产", "Share your strategy": "分享投资策略", "Keep your Strategy private or publish it when you’re ready. Other members can try it, discuss its decisions, and build their own versions.": "你可以将策略保留为私有，也可以发布到社区，让其他成员试用、讨论或创建自己的版本。", "View my strategies": "查看我的策略", "Our members come from": "成员来自以下机构", "National University of Singapore": "新加坡国立大学", "Nanyang Technological University": "南洋理工大学", "Singapore Management University": "新加坡管理大学", "Tsinghua University": "清华大学", "Renmin University of China": "中国人民大学", "Peking University": "北京大学", "Fudan University": "复旦大学", "The University of Hong Kong": "香港大学", "Hefei University of Technology": "合肥工业大学", "University of Science and Technology of China": "中国科学技术大学", "Asian Institute of Digital Finance": "亚洲数字金融研究所", "Strategy directory": "策略目录", "Compare historical simulations across markets and open a strategy to inspect its code and holdings.": "比较各市场的历史模拟表现，打开策略即可查看代码和持仓。", "All markets": "全部市场", "All types": "全部类别", "US Equities": "美股", "China A-Shares": "中国 A 股", "Crypto": "加密货币", "Industry": "行业", "Sector": "板块", "Stock": "个股", "Index": "指数", "Coin": "币种", "Basket": "组合", "Ascending": "升序", "Descending": "降序", "Cumulative return": "累计收益", "Excess return": "超额收益", "Max drawdown": "最大回撤", "Sharpe": "夏普比率", "Strategy": "投资策略", "Search name or ticker…": "搜索名称或代码…", "Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.": "合成行情回测，共 210 个日度周期。超额收益为累计收益减去等权资产基准收益。夏普比率按日净收益和零无风险利率计算，股票以 252 日、加密资产以 365 日年化。", "No matching Strategies.": "没有匹配的投资策略。", "My account": "我的账户", "Demo account": "演示账户", "Continue as Alex": "以 Alex 身份体验", "Alex · Advanced pilot": "Alex · 演示领航员", "Explore a paper portfolio, remix code and publish a strategy.": "查看模拟组合，修改代码并发布投资策略。", "Local prototype. Use a demo email and password.": "本地演示原型，请使用演示邮箱和密码。", "Email": "邮箱", "Demo password": "演示密码", "Register": "注册", "Log in": "登录", "Log out": "退出登录", "Close": "关闭", "Create account": "创建账户", "Log in instead": "改为登录", "Account already exists.": "该账户已存在。", "Check your email and password.": "请检查邮箱和密码。", "Start paper trading": "开始模拟跟踪", "Tracking in My Pilot": "已加入模拟跟踪", "Follow": "关注", "Following": "已关注", "Open in Studio": "在工作室中打开", "Overview": "概览", "Backtest": "历史回测", "Paper Trading": "模拟交易", "Holdings": "持仓", "Evolution": "进化记录", "Discussion": "讨论", "No comments yet. Ask about the allocation or a specific signal.": "暂无评论。欢迎讨论配置或某个具体信号。", "Discuss this strategy…": "讨论这份投资策略…", "Post comment": "发表评论", "Strategy overview": "策略概览", "Strategy return": "策略收益", "Benchmark": "基准", "Full history": "完整区间", "Last 60 bars": "最近 60 个周期", "Allocation history": "历史持仓", "Holding": "持仓资产", "Weight": "权重", "Cash": "现金", "Version history": "版本记录", "View parent plan": "查看原始策略", "Personal workspace": "个人空间", "Open a followed strategy to inspect holdings, or build your own basket in Studio.": "打开已关注的策略查看持仓，或在工作室创建自己的组合。", "Build in Studio": "前往工作室创建", "Compare strategies": "比较投资策略", "Paper tracking": "模拟跟踪", "My strategies": "我的投资策略", "Private": "私有", "Community": "社区", "Official": "官方", "No strategies here yet.": "这里暂时没有策略。", "Log in / Register": "登录 / 注册", "Log in to follow strategies and track your paper portfolio.": "登录后即可关注策略并跟踪模拟组合。", "My Studio": "我的工作室", "Add Strategy": "添加投资策略", "Create your Pilot": "创建领航员", "Choose the stocks or coins you follow. Your Pilot will prepare a private Strategy for this portfolio.": "选择你关注的股票或币种，领航员将为组合生成私有投资策略。", "Market": "市场", "Choose a market": "选择市场", "Search stocks or coins": "搜索股票或币种", "Ticker or name": "代码或名称", "Portfolio name": "组合名称", "My portfolio": "我的组合", "Choose at least two assets. Iterative generation takes an estimated six hours. Your completed Strategy starts private.": "至少选择两个资产。迭代生成预计需要六小时，完成的策略默认为私有。", "Create my Pilot": "创建我的领航员", "Portfolio evolution": "组合进化任务", "Evolving…": "正在进化…", "Ready": "已完成", "Open Strategy": "打开投资策略", "Local prototype · scheduled evolution preview": "本地原型 · 定时进化预览", "Fast-forward demo": "快进演示", "Publish to community": "发布到社区", "Make private": "设为私有", "Private · only you": "私有 · 仅自己可见", "Published to community": "已发布到社区", "Your Pilot’s suggested allocation": "领航员建议配置", "Historical backtest": "历史回测", "Synthetic paper-trading data": "合成模拟交易数据", "Asset universe": "资产范围", "Run backtest": "运行回测", "Evolve strategy": "进化策略", "Coding assistant": "代码助手", "Pilot assistant": "领航助手", "Local demo": "本地演示", "Explain code": "解释代码", "Set cap to 60%": "设置 60% 仓位上限", "Ask about strategy.py or request an edit…": "询问策略逻辑或描述修改要求…", "Shift + Enter for newline": "Shift + Enter 换行", "Send": "发送", "Ask me to explain the signal, adjust exposure, or change the moving-average windows.": "可以让我解释信号、调整仓位或修改均线窗口。", "Backtest results": "回测结果", "Evolution report": "进化报告", "Synthetic historical test": "合成行情历史测试", "Save private": "私有保存", "Use in paper trading": "用于模拟交易", "Publish strategy": "发布投资策略", "Try Studio": "体验工作室", "Open the Python editor and coding assistant with a demo account.": "使用演示账户即可打开 Python 编辑器和代码助手。", "Build from assets": "从资产生成", "Private until published": "发布前仅自己可见", "No matching assets.": "未找到匹配资产。", "Synthetic backtest": "合成行情回测", "Synthetic paper trading": "合成模拟交易", "Estimated completion": "预计完成时间", "Green · Strategy　 Gray · Equal-weight benchmark": "绿色：投资策略　灰色：等权基准"};
+const zh={"Home": "首页", "Explore": "探索", "Studio": "工作台", "My Pilot": "我的领航员", "Try demo / Log in": "体验演示 / 登录", "Your personal": "你的专属", "AI investing pilot.": "AI 投资领航员。", "AI-native investing pilot for everyone": "每个人的 AI 原生投资领航员", "Follow a community investment strategy or choose the stocks you care about and let your Pilot build one for you.": "直接使用社区的投资策略，或选出你关注的股票，让领航员为你生成专属方案。", "Explore Strategies": "探索投资策略", "Build your Strategy": "创建投资策略", "How to use OpenInvestPilot": "如何使用 OpenInvestPilot", "Use a community strategy": "使用社区策略", "Find a Strategy for the stocks or coins you follow. See what it holds, then add it to My Pilot to track its decisions in paper trading.": "找到你关注的股票或币种，查看策略持仓，将策略加入「我的领航员」，用模拟交易跟踪其决策。", "Browse Strategies": "浏览投资策略", "Create your own strategy": "创建专属策略", "Pick a market and select your stocks or coins. Your Pilot builds and tests a private portfolio strategy around your choices.": "选择一个市场，勾选关注的股票或币种。领航员会围绕这些资产生成并测试私有组合方案。", "Choose assets": "选择资产", "Share your strategy": "分享投资策略", "Keep your Strategy private or publish it when you’re ready. Other members can try it, discuss its decisions, and build their own versions.": "你可以将策略保留为私有，也可以发布到社区，让其他成员试用、讨论或创建自己的版本。", "View my strategies": "查看我的策略", "Our members come from": "成员来自以下机构", "National University of Singapore": "新加坡国立大学", "Nanyang Technological University": "南洋理工大学", "Singapore Management University": "新加坡管理大学", "Tsinghua University": "清华大学", "Renmin University of China": "中国人民大学", "Peking University": "北京大学", "Fudan University": "复旦大学", "The University of Hong Kong": "香港大学", "Hefei University of Technology": "合肥工业大学", "University of Science and Technology of China": "中国科学技术大学", "Asian Institute of Digital Finance": "亚洲数字金融研究所", "Strategy directory": "策略目录", "Compare historical simulations across markets and open a strategy to inspect its code and holdings.": "比较各市场的历史模拟表现，打开策略即可查看代码和持仓。", "All markets": "全部市场", "All types": "全部类别", "US Equities": "美股", "China A-Shares": "中国 A 股", "Crypto": "加密货币", "Industry": "行业", "Sector": "板块", "Stock": "个股", "Index": "指数", "Coin": "币种", "Basket": "组合", "Ascending": "升序", "Descending": "降序", "Cumulative return": "累计收益", "Excess return": "超额收益", "Max drawdown": "最大回撤", "Sharpe": "夏普比率", "Strategy": "投资策略", "Search name or ticker…": "搜索名称或代码…", "Synthetic backtest · 210 daily bars. Excess return is cumulative return less the equal-weight asset benchmark. Sharpe uses net daily returns, zero risk-free rate and 252 bars per year for equities or 365 for crypto.": "合成行情回测，共 210 个日度周期。超额收益为累计收益减去等权资产基准收益。夏普比率按日净收益和零无风险利率计算，股票以 252 日、加密资产以 365 日年化。", "No matching Strategies.": "没有匹配的投资策略。", "My account": "我的账户", "Demo account": "演示账户", "Continue as Alex": "以 Alex 身份体验", "Alex · Advanced pilot": "Alex · 演示领航员", "Explore a paper portfolio, remix code and publish a strategy.": "查看模拟组合，修改代码并发布投资策略。", "Local prototype. Use a demo email and password.": "本地演示原型，请使用演示邮箱和密码。", "Email": "邮箱", "Demo password": "演示密码", "Register": "注册", "Log in": "登录", "Log out": "退出登录", "Close": "关闭", "Create account": "创建账户", "Log in instead": "改为登录", "Account already exists.": "该账户已存在。", "Check your email and password.": "请检查邮箱和密码。", "Start paper trading": "开始模拟跟踪", "Tracking in My Pilot": "已加入模拟跟踪", "Follow": "关注", "Following": "已关注", "Open in Studio": "在工作台打开", "Overview": "概览", "Backtest": "历史回测", "Paper Trading": "模拟交易", "Holdings": "持仓", "Evolution": "进化记录", "Discussion": "讨论", "No comments yet. Ask about the allocation or a specific signal.": "暂无评论。欢迎讨论配置或某个具体信号。", "Discuss this strategy…": "讨论这份投资策略…", "Post comment": "发表评论", "Strategy overview": "策略概览", "Strategy return": "策略收益", "Benchmark": "基准", "Full history": "完整区间", "Last 60 bars": "最近 60 个周期", "Allocation history": "历史持仓", "Holding": "持仓资产", "Weight": "权重", "Cash": "现金", "Version history": "版本记录", "View parent plan": "查看原始策略", "Personal workspace": "个人空间", "Open a followed strategy to inspect holdings, or build your own basket in Studio.": "打开已关注的策略查看持仓，或在工作台创建自己的组合。", "Build in Studio": "前往工作台创建", "Compare strategies": "比较投资策略", "Paper tracking": "模拟跟踪", "My strategies": "我的投资策略", "Private": "私有", "Community": "社区", "Official": "官方", "No strategies here yet.": "这里暂时没有策略。", "Log in / Register": "登录 / 注册", "Log in to follow strategies and track your paper portfolio.": "登录后即可关注策略并跟踪模拟组合。", "My Studio": "我的工作台", "Add Strategy": "添加投资策略", "Create your Pilot": "创建领航员", "Choose the stocks or coins you follow. Your Pilot will prepare a private Strategy for this portfolio.": "选择你关注的股票或币种，领航员将为组合生成私有投资策略。", "Market": "市场", "Choose a market": "选择市场", "Search stocks or coins": "搜索股票或币种", "Ticker or name": "代码或名称", "Portfolio name": "组合名称", "My portfolio": "我的组合", "Choose at least two assets. Iterative generation takes an estimated six hours. Your completed Strategy starts private.": "至少选择两个资产。迭代生成预计需要六小时，完成的策略默认为私有。", "Create my Pilot": "创建我的领航员", "Portfolio evolution": "组合进化任务", "Evolving…": "正在进化…", "Ready": "已完成", "Open Strategy": "打开投资策略", "Local prototype · scheduled evolution preview": "本地原型 · 定时进化预览", "Fast-forward demo": "快进演示", "Publish to community": "发布到社区", "Make private": "设为私有", "Private · only you": "私有 · 仅自己可见", "Published to community": "已发布到社区", "Your Pilot’s suggested allocation": "领航员建议配置", "Historical backtest": "历史回测", "Synthetic paper-trading data": "合成模拟交易数据", "Asset universe": "资产范围", "Run backtest": "运行回测", "Evolve strategy": "进化策略", "Coding assistant": "代码助手", "Pilot assistant": "领航助手", "Local demo": "本地演示", "Explain code": "解释代码", "Set cap to 60%": "设置 60% 仓位上限", "Ask about strategy.py or request an edit…": "询问策略逻辑或描述修改要求…", "Shift + Enter for newline": "Shift + Enter 换行", "Send": "发送", "Ask me to explain the signal, adjust exposure, or change the moving-average windows.": "可以让我解释信号、调整仓位或修改均线窗口。", "Backtest results": "回测结果", "Evolution report": "进化报告", "Synthetic historical test": "合成行情历史测试", "Save private": "私有保存", "Use in paper trading": "用于模拟交易", "Publish strategy": "发布投资策略", "Try Studio": "体验工作台", "Open the Python editor and coding assistant with a demo account.": "使用演示账户即可打开 Python 编辑器和代码助手。", "Build from assets": "从资产生成", "Private until published": "发布前仅自己可见", "No matching assets.": "未找到匹配资产。", "Synthetic backtest": "合成行情回测", "Synthetic paper trading": "合成模拟交易", "Estimated completion": "预计完成时间", "Green · Strategy　 Gray · Equal-weight benchmark": "绿色：投资策略　灰色：等权基准"};
+Object.assign(zh,{
+ 'Find a strategy.':'发现好策略，','Test your ideas.':'验证你的想法。',
+ 'Explore strategies, backtest your ideas and track':'从历史回测到模拟跟踪，在一个工作台上',
+ 'every decision in a simulated portfolio.':'看懂策略表现，验证投资想法。',
+ 'Explore strategies':'探索策略','Open Studio':'进入工作台','Featured strategies':'精选策略','View all strategies':'查看全部策略',
+ 'Explore':'策略广场','Studio':'工作台','My Pilot':'我的领航员','Search':'搜索','Log in':'登录','Log out':'退出登录',
+ 'US · Demo':'美股 · 演示','Crypto · Demo':'加密资产 · 演示','China A-Shares':'A 股','View strategy':'查看策略',
+ 'Close':'关闭','Log in instead':'已有账号，去登录','Register':'注册','Continue as Alex':'以 Alex 身份体验',
+ 'Create account':'注册账号','Try demo / Log in':'演示 / 登录','Annualized':'年化收益','Max drawdown':'最大回撤','Sharpe':'夏普比率',
+ 'No public strategies yet.':'暂无公开策略。','Chart unavailable':'曲线暂不可用','合成数据':'合成数据','Synthetic':'合成数据','Return':'收益',
+ 'Blue · Strategy　 Gray · Equal-weight benchmark':'蓝色 · 策略　灰色 · 等权基准'
+});
 let currentLang=storage.getItem('oip-language')==='zh-CN'?'zh-CN':'en';
 Object.assign(zh,{'OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.':'本社区仅供投资者学习与交流。社区展示的策略、观点及收益数据仅供参考，不构成投资建议。回测与模拟交易结果均为模拟表现，过往业绩不保证未来收益。投资有风险，请独立判断，谨慎决策。','Sharpe Ratio':'夏普比率','Strategy':'策略','Equal-weight benchmark':'等权基准','Synthetic data':'模拟数据'});
 Object.assign(zh,{"Our philosophy": "我们的理念", "Our goal is to explore how AI can autonomously analyze markets, translate trading logic into executable code, accumulate experience through experiments, and use that experience to guide continuous improvement.": "我们希望探索 AI 如何自主分析市场，将交易逻辑转化为可执行代码，通过实验积累经验，并用这些经验指导策略持续改进。", "AI-Driven Recursive Self-Evolution Through a Shared Codebase": "AI 在共享代码库中驱动策略递归自进化", "Each round starts from the previous strategy’s code. The AI uses what it learned in earlier experiments to decide which trading rule to revise next.": "每轮迭代都从上一版策略代码出发。AI 根据以往实验的结果，判断下一步值得修改哪条交易规则。", "Reproducible and Testable Investment Logic": "可复现、可检验的投资逻辑", "Entry, exit and position-sizing rules are written in code. Running the same version with the same data and assumptions lets you reproduce its decisions and test when the rules hold up.": "买入、卖出和仓位调整规则均写入代码。使用相同的数据和假设运行同一版本，即可复现交易决策，并检验这些规则在什么条件下有效。", "Traceable and Versioned Strategy Optimization": "可追溯、有版本记录的策略优化", "Comparing two versions shows which rule changed. Testing both on the same period reveals how that change affected returns and drawdowns.": "对比两个代码版本，可以定位具体改动的规则。在同一区间回测两个版本，可以观察这项改动对收益和回撤的影响。"});
@@ -895,18 +2355,56 @@ function localized(value){
 }
 function localize(){
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
- while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,#language,.bubble,.planname,#discussion p'))continue;
+ while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,#language,.bubble,.planname,.strategyName,.avatar,.username,#discussion p'))continue;
  const src=originals.get(n)||n.data;if(!originals.has(n))originals.set(n,src);
  const val=currentLang==='en'?src:localized(src);if(n.data!==val)n.data=val}
  for(const el of document.querySelectorAll('[placeholder]')){if(!fields.has(el))fields.set(el,el.placeholder);el.placeholder=currentLang==='en'?fields.get(el):localized(fields.get(el))}
 }
-function setLanguage(lang){currentLang=lang;document.documentElement.lang=lang;storage.setItem('oip-language',lang);localize();if(viewSerial&&!me()&&['Explore','Studio','My Pilot','A-Shares'].includes(page))render()}
+let editingSnapshot=null;
+async function setLanguage(lang){
+  $('language').value=lang;
+  currentLang=lang;
+  document.documentElement.lang=lang;
+  storage.setItem('oip-language',lang);
+  localize();
+  if(!viewSerial)return;
+  if(page==='Home'){render();return}
+  if(me()||!['Explore','Studio','My Pilot','A-Shares'].includes(page))return;
+  const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
+  const pending=$('saveCode')?{
+    version:find('#sourceEditor [data-version]')?.dataset.version,
+    code:Array.from(document.querySelectorAll('.sourceBlocks textarea'),t=>t.value),
+    note:$('saveCode').elements.note.value
+  }:null;
+  const form=$('paramsForm')||$('generateForm');
+  const values=form?new FormData(form):null;
+  const q=$('pilotSearch')?.value,filter=$('sourceFilter')?.value;
+  const next=render(),serial=viewSerial;
+  editingSnapshot=pending;
+  await next;
+  if(serial!==viewSerial)return;
+  if(selectedTab&&$('tab-follows'))setPilotSection(selectedTab);
+  if(q!==undefined&&$('pilotSearch')){
+    $('pilotSearch').value=q;
+    if($('sourceFilter'))$('sourceFilter').value=filter||'';
+    if(q||filter)filterPilots();
+  }
+  if(values&&$(form.id)){
+    for(const field of $(form.id).elements){
+      if(!field.name||!values.has(field.name))continue;
+      if(field.multiple){
+        const selected=new Set(values.getAll(field.name));
+        for(const choice of field.options)choice.selected=selected.has(choice.value);
+      }else field.value=values.get(field.name);
+    }
+  }
+}
 $('language').value=currentLang;setLanguage(currentLang);
 new MutationObserver(localize).observe(document.body,{childList:true,subtree:true});
 
 const themeMedia=window.matchMedia('(prefers-color-scheme: dark)');
 let themePreference=storage.getItem('oip-theme');
-function syncTheme(){const night=themePreference?themePreference==='dark':themeMedia.matches;document.documentElement.dataset.theme=night?'dark':'light';const b=$('themeToggle'),cn=document.documentElement.lang==='zh-CN';b.title=cn?(night?'切换到日间模式':'切换到夜间模式'):(night?'Switch to day mode':'Switch to night mode');b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(night));terrain()}
+function syncTheme(){const night=themePreference?themePreference==='dark':themeMedia.matches;document.documentElement.dataset.theme=night?'dark':'light';const b=$('themeToggle'),cn=document.documentElement.lang==='zh-CN';b.innerHTML=ic(night?'sun':'moon');b.title=cn?(night?'切换到日间模式':'切换到夜间模式'):(night?'Switch to day mode':'Switch to night mode');b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(night));terrain()}
 function toggleTheme(){themePreference=document.documentElement.dataset.theme==='dark'?'light':'dark';storage.setItem('oip-theme',themePreference);syncTheme()}
 $('language').addEventListener('change',syncTheme);themeMedia.addEventListener('change',syncTheme);syncTheme();
 boot();window.addEventListener('resize',terrain);
