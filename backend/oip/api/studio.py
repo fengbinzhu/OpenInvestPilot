@@ -10,7 +10,7 @@ from oip.api.handlers import describe, missing, readable, versions, visible
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Comment, Job, Paper, Project, Session, User, Version, now
 from oip.generate import placeholder
-from oip.market import Market
+from oip.market import current_market
 from oip.projects import create, revision
 
 
@@ -224,7 +224,7 @@ async def progress(db, job):
 
 
 async def studio(user):
-    market = await asyncio.to_thread(Market)
+    market = await asyncio.to_thread(current_market)
     async with Session() as db:
         jobs = await db.scalars(
             select(Job)
@@ -240,7 +240,7 @@ async def studio(user):
 
 
 async def generate(user, body, **kwargs):
-    market = await asyncio.to_thread(Market)
+    market = await asyncio.to_thread(current_market)
     if (
         not body["constraints"].strip()
         or not set(body["pool"]) <= market.pool

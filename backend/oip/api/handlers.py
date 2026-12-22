@@ -9,7 +9,7 @@ from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
@@ -188,15 +188,57 @@ def summary(job):
 
 
 async def describe(session, user, project, version):
-    latest = None
-    public = None
-    following = False
-    if project.official or project.community:
-        close = await session.scalar(
-            select(Close)
-            .join(Shared, Shared.close_id == Close.id)
-            .where(Shared.version_id == version.id)
+    return (await describe_all(session, user, [(project, version)]))[0]
+
+
+async def describe_all(session, user, pairs):
+    """Read everything the list needs in a fixed number of queries."""
+    ids = [version.id for _, version in pairs]
+    closes = dict(
+        (
+            await session.execute(
+                select(Shared.version_id, Close)
+                .join(Close, Shared.close_id == Close.id)
+                .where(Shared.version_id.in_(ids))
+            )
         )
+        .tuples()
+        .all()
+    )
+    follows, jobs, results = set(), {}, {}
+    if user:
+        follows = set(
+            await session.scalars(
+                select(Follow.strategy_id).where(Follow.user_id == user)
+            )
+        )
+        rank = func.row_number().over(
+            partition_by=Job.version_id, order_by=(Job.created.desc(), Job.id.desc())
+        )
+        ranked = (
+            select(Job.id, rank.label("rank"))
+            .where(Job.owner == user, Job.kind == "backtest", Job.version_id.in_(ids))
+            .subquery()
+        )
+        latest = select(ranked.c.id).where(ranked.c.rank == 1)
+        for job in await session.scalars(select(Job).where(Job.id.in_(latest))):
+            jobs[job.version_id] = job
+        done = [job.id for job in jobs.values() if job.status == "succeeded"]
+        results = dict(
+            (
+                await session.execute(
+                    select(Result.job_id, Result.metrics).where(Result.job_id.in_(done))
+                )
+            )
+            .tuples()
+            .all()
+        )
+    synthetic = (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file()
+    items = []
+    for project, version in pairs:
+        public = latest = None
+        shown = project.official or project.community
+        close = closes.get(version.id) if shown else None
         if close:
             public = {
                 "status": "succeeded",
@@ -205,23 +247,18 @@ async def describe(session, user, project, version):
                 "metrics": close.metrics,
                 "signal": present(close.signal),
             }
-        if user:
-            following = bool(await session.get(Follow, (user, project.id)))
-    if user:
-        job = await session.scalar(
-            select(Job)
-            .where(
-                Job.owner == user, Job.kind == "backtest", Job.version_id == version.id
-            )
-            .order_by(Job.created.desc(), Job.id.desc())
-            .limit(1)
-        )
-        if job:
+        if job := jobs.get(version.id):
             latest = summary(job)
             if job.status == "succeeded":
-                latest["metrics"] = personal_metrics(
-                    (await session.get(Result, job.id)).metrics
-                )
+                latest["metrics"] = personal_metrics(results[job.id])
+        following = shown and project.id in follows
+        items.append(
+            entry(user, project, version, synthetic, public, latest, following)
+        )
+    return items
+
+
+def entry(user, project, version, synthetic, public, latest, following):
     return {
         "id": project.id,
         "name": project.name,
@@ -240,9 +277,7 @@ async def describe(session, user, project, version):
         if version.standard_end
         else None,
         "benchmark": benchmark_code(),
-        "synthetic": await asyncio.to_thread(
-            (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file
-        ),
+        "synthetic": synthetic,
         "version_id": version.id,
         "revision": version.revision,
         "kind": version.kind,
@@ -275,7 +310,7 @@ async def strategies(user=None):
         pairs = (
             await session.execute(query.order_by(Project.official.desc(), Project.name))
         ).all()
-        return [await describe(session, user, *pair) for pair in pairs]
+        return await describe_all(session, user, pairs)
 
 
 async def detail(id, user=None):

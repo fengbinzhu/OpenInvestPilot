@@ -11,6 +11,27 @@ from pathlib import Path
 from oip.config import benchmark_code
 from oip.data import Constituents, constituents, symbol
 
+_cached = (None, None)
+
+
+def current_market():
+    """Reuse the parsed calendar until a feed file or setting changes. Read-only."""
+    global _cached
+    root = Path(os.environ["OIP_DATA_DIR"]).resolve()
+    suffix = ".synthetic.csv" if (root / "SYNTHETIC").exists() else ".csv"
+    code = symbol(benchmark_code())
+    stamps = [str(root), suffix, code]
+    stamps += [os.getenv("OIP_COLUMNS"), os.getenv("OIP_ASOF")]
+    folder = root / "index_rebalance_dates" / "CSI300"
+    for file in [root / "CN_index" / (code + suffix), *folder.glob("*" + suffix)]:
+        stat = file.stat() if file.is_file() else None
+        stamps.append((file.name, stat and (stat.st_size, stat.st_mtime_ns)))
+    stamp, market = _cached
+    if stamp != stamps:
+        market = Market()
+        _cached = stamps, market
+    return market
+
 
 class Market:
     def __init__(self):

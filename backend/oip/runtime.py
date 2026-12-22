@@ -2,6 +2,7 @@
 
 import json
 import logging
+import multiprocessing
 import os
 import sys
 import time
@@ -118,9 +119,14 @@ def setup(role):
     if os.getenv("OIP_LOG_DIR"):
         folder = Path(os.environ["OIP_LOG_DIR"])
         folder.mkdir(parents=True, exist_ok=True)
+        # Each API process rotates its own file: api-1.log, api-2.log and so on.
+        process = multiprocessing.current_process()
+        name = role
+        if multiprocessing.parent_process():
+            name += "-" + process.name.rsplit("-", 1)[-1]
         handlers.append(
             RotatingFileHandler(
-                folder / f"{role}.log",
+                folder / f"{name}.log",
                 maxBytes=10 * 1024 * 1024,
                 backupCount=5,
                 encoding="utf8",

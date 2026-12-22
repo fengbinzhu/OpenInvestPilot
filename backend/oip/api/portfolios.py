@@ -1,11 +1,16 @@
 """Official results and owner-scoped paper accounts have separate access paths."""
 
 import asyncio
+import hashlib
+import json
 import os
+from collections import OrderedDict
 from datetime import date, timedelta
 from decimal import Decimal
 
+from connexion import request
 from sqlalchemy import delete, select
+from starlette.responses import Response
 
 from oip.api.handlers import describe, missing, visible
 from oip.db import (
@@ -19,7 +24,7 @@ from oip.db import (
     User,
     Version,
 )
-from oip.market import Market
+from oip.market import current_market
 from oip.metrics import present
 from oip.series import Series, payload
 
@@ -32,7 +37,7 @@ async def daily_status(user=None):
     async with Session() as db:
         state = await db.get(DailyState, 1) or DailyState()
         admin = bool(user and (await db.get(User, user)).is_admin)
-    market = await asyncio.to_thread(Market)
+    market = await asyncio.to_thread(current_market)
     return {
         "asof": iso(state.asof),
         "pending": iso(state.pending),
@@ -55,16 +60,44 @@ async def result(close, day):
         return {"detail": "Portfolio files unavailable"}, 503
 
 
+# Published results by close id, already encoded. The id covers the series, day and
+# boundary, so an entry never goes stale. Access is still checked on every request.
+encoded = OrderedDict()
+
+
+async def published(db, id):
+    if id not in encoded:
+        found = await result(await db.get(Close, id), None)
+        if isinstance(found, tuple):
+            return found
+        body = await asyncio.to_thread(
+            lambda: json.dumps(
+                found, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            ).encode()
+        )
+        encoded[id] = body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+        while len(encoded) > 64:
+            encoded.popitem(last=False)
+    encoded.move_to_end(id)
+    body, tag = encoded[id]
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
+    # nginx marks the tag as weak when it compresses the reply.
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
+
+
 async def shared(id, day=None, **kwargs):
     async with Session() as db:
         pair = (await db.execute(visible(None).where(Project.id == id))).first()
         if not pair:
             return missing
-        close = await db.scalar(
-            select(Close)
-            .join(Shared, Shared.close_id == Close.id)
-            .where(Shared.version_id == pair[1].id)
-        )
+        pointer = await db.get(Shared, pair[1].id)
+        if not pointer:
+            return missing
+        if not day:
+            return await published(db, pointer.close_id)
+        close = await db.get(Close, pointer.close_id)
     return await result(close, day)
 
 
@@ -187,7 +220,7 @@ async def create_account(user, body, **kwargs):
         if not project:
             return missing
         state = await db.get(DailyState, 1)
-        market = await asyncio.to_thread(Market)
+        market = await asyncio.to_thread(current_market)
         replay = "start" in body
         pending = False
         if replay:

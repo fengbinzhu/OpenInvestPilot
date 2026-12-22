@@ -1,0 +1,226 @@
+// Strategy lists, search and small curves.
+'use strict';
+// Compact, bounded previews use existing result endpoints. No simulated fallback
+// for missing data. Keep raw series out of the page after drawing.
+// Retain all sortable metrics, with a narrower default directory on small screens.
+function toggleColumns(button){
+ const expanded=button.getAttribute('aria-pressed')!=='true';
+ button.setAttribute('aria-pressed',String(expanded));
+ button.classList.toggle('on',expanded);
+ $('pilotHead').closest('table').classList.toggle('expanded',expanded)
+}
+function setPilotSection(next){
+ for(const key of ['papers','follows','library']){
+   const selected=next===key;
+   $('area-'+key).hidden=!selected;
+   const b=$('tab-'+key);
+   b.classList.toggle('on',selected);
+   b.setAttribute('aria-pressed',String(selected));
+ }
+}
+function portfolioNav(papers,followed){
+ const names={papers:tr('Paper trading','模拟交易')+' · '+papers.length,follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略')};
+ return `<div class="titleRow"><h2>My Pilot</h2>
+    ${iconButton('compass',tr('Explore strategies','探索策略'),'browseMarket()')}
+   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers'}[k])}${t}</button>`).join('')}</div>`
+}
+function emptyPortfolio(msg){
+ return `<div class="panel emptyPortfolio">${ic('chart')}<p>${msg}</p><button onclick="browseMarket()" class="dark">${tr('Explore strategies','探索策略')}${ic('arrow')}</button></div>`
+}
+function browseMarket(){
+ go('Explore');
+}
+const glyph=v=>hash(v.id)%colors.length;
+function identity(v){
+ return tile(glyph(v))+'<div class="identity"><h3 class="strategyName">'+esc(v.name)+'</h3><small>'+sourceName(v)+' · '+(v.kind==='cross'?tr('Cross section','截面选股'):tr('Timing','择时'))+'</small></div>';
+}
+function followStar(v){
+ const label=v.following?tr('Unfollow','取消关注'):tr('Follow','关注');
+ return `<button aria-pressed="${!!v.following}" aria-label="${label}" title="${label}" class="ib star ${v.following?'chosen':''}"
+   onclick="event.stopPropagation();backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`;
+}
+function signed(n){return n>0?'pos':n<0?'neg':''}
+function tinyCurve(values,k,mark=null){
+ if(!values?.length)return '—';
+ const stride=Math.max(1,Math.ceil(values.length/110));
+ return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k],true,mark);
+}
+async function featured(serial){
+ const box=$('homeStrategies');
+ homeItems=[];
+ const ready=()=>{
+  scene?.show(0);
+  paintDemo([...homeItems].sort((a,b)=>(b.m.sharpe??-9)-(a.m.sharpe??-9))[0]);
+ };
+ try{
+  const visible=(await api('/strategies')).filter(v=>isPublic(v)&&!v.hidden);
+  if(serial!==viewSerial)return;
+  const items=visible.sort((a,b)=>Number(!!b.shared)-Number(!!a.shared)||Number(b.official)-Number(a.official)).slice(0,6);
+  box.innerHTML=items.map((v,i)=>featureCard({v,m:v.shared?.metrics?.full},'<span id="mini'+i+'"></span>')).join('')||'<p>'+tr('No public strategies yet.','暂无公开策略。')+'</p>';
+  const loaded=await Promise.all(items.map(async(v,i)=>{
+   if(!v.shared)return null;
+   try{
+    const result=await api('/strategies/'+v.id+'/shared');
+    if(serial!==viewSerial)return null;
+    $('mini'+i).innerHTML=tinyCurve(result.curve.map(p=>p.nav),glyph(v));
+    return {v,result,m:v.shared.metrics.full||v.shared.metrics,synthetic:v.shared.snapshot.synthetic,points:smoothCurve(result)};
+   }catch{if(serial===viewSerial)$('mini'+i).textContent=tr('Chart unavailable','曲线暂不可用');return null}
+  }));
+  if(serial!==viewSerial)return;
+  homeItems=loaded.filter(Boolean);
+  if(homeItems.length)ready();
+ }catch(e){if(serial===viewSerial)box.textContent=e.message}
+}
+async function quickSearch(){
+ const d=$('searchDialog');
+ d.innerHTML=`<div class="spread mb"><h3>${tr('Search strategies','搜索策略')}</h3><button class="ib" onclick="this.closest('dialog').close()" aria-label="Close · 关闭">${ic('close')}</button></div>
+ <label class="field">${ic('search')}<input id="quickInput" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}"></label><div class="pickList"></div>`;
+ const input=$('quickInput'),list=d.querySelector('.pickList');
+ d.showModal();input.focus();
+ try{
+  const catalog=await api('/strategies');
+  if(!input.isConnected)return;
+  function populate(){
+   list.replaceChildren();
+   for(const v of catalog.filter(s=>!s.hidden&&[s.name,...(s.pool||[]),...(s.tags||[])].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).slice(0,30)){
+    const b=document.createElement('button');b.className='pickResult';
+    b.innerHTML=tile(glyph(v))+'<span class="strategyName">'+esc(v.name)+'</span><small>'+sourceName(v)+'</small>';
+    b.onclick=()=>{d.close();showPilot(v.id)};
+    list.append(b);
+   }
+   if(!list.children.length)list.textContent=tr('No matches','没有匹配的策略');
+  }
+  input.oninput=populate;input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)list.querySelector('button')?.click()};populate()
+ }catch(e){list.textContent=e.message}
+}
+document.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!find('dialog[open]')){e.preventDefault();quickSearch()}
+});
+const performanceFields=()=>({
+  cumulative:tr('Return','累计收益'),annualized:tr('Annualized','年化收益'),excess:tr('Excess','超额收益'),
+  max_drawdown:tr('Max drawdown','最大回撤'),sharpe:tr('Sharpe','夏普比率'),volatility:tr('Volatility','波动率'),
+  calmar:'Calmar',return_1m:'1M',return_3m:'3M',return_1y:'1Y',alpha:'Alpha',beta:'Beta',r_squared:'R²'
+});
+function metricText(key,value){
+  if(value==null)return '—';
+  return ['beta','sharpe','calmar','r_squared'].includes(key)?value.toFixed(3):percent(value);
+}
+let pilotSort='sharpe',pilotDirection=-1;
+const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','annual_turnover','cost_initial','return_1m','return_3m'];
+const isPublic=v=>v.official||v.community;
+const sourceName=v=>v.official?tr('Official','官方'):v.community?tr('Community','社区'):tr('Private','私有');
+const placeholderTag=()=>`<b class="warning">${tr('Placeholder generator · not AI','占位生成器，非 AI 结果')}</b>`;
+const costTag=m=>m?.cost_initial>feed.cost_threshold?tip('alert',tr('High cost: ','高成本：成本占初始资金 ')+percentPlain(m.cost_initial)+tr(' of starting cash',''),'warn'):'';
+const frozenTag=p=>p.frozen?`<p class="warning">${tr('Strategy withdrawn by its author','策略已被作者撤回')}</p>`:'';
+// Chart previews are loaded lazily, with bounded concurrency and one cache per listing.
+let miniObserver;
+const listCurves=new Map();
+function watchCurves(){
+ miniObserver?.disconnect();
+ const serial=viewSerial,queue=[];
+ let pending=0;
+ function flush(){
+  while(serial===viewSerial && pending<2 && queue.length){
+   const cell=queue.shift();
+   if(!cell.isConnected)continue;
+   const {path,color}=cell.dataset;
+   if(listCurves.has(path)){cell.innerHTML=listCurves.get(path);continue}
+   pending++;
+   api(path).then(result=>{
+    if(serial!==viewSerial)return;
+    const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>=oos):-1;
+    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color),at>0?at/Math.max(1,result.curve.length-1):null);
+    listCurves.set(path,svg);
+    cell.innerHTML=svg;
+   }).catch(()=>cell.textContent='—').finally(()=>{pending--;flush()});
+  }
+ }
+ miniObserver=new IntersectionObserver(entries=>{
+   for(const entry of entries)if(entry.isIntersecting){
+     miniObserver?.unobserve(entry.target);
+     queue.push(entry.target);
+   }
+   flush()
+ },{rootMargin:'140px 0px'});
+ $('app').querySelectorAll('[data-path]').forEach(el=>miniObserver.observe(el));
+}
+function miniature(v,j){
+ if(j?.status!=='succeeded')return '—';
+ const path=isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
+ return `<span data-path="${esc(path)}" data-color="${glyph(v)}">…</span>`;
+}
+function pilotList(){
+ const mine=page==='My Pilot',exploring=page==='Explore';
+ const title=mine?tr('My strategies','我的策略'):tr('Explore strategies','策略广场');
+ return `<section id="area-library" class="live" ${mine?'hidden':''}>
+    <div class="titleRow"><h2>${title}</h2></div>
+    <div class="bar dirTools">
+      <label class="field">${ic('search')}<input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()"></label>
+      <div class="row">
+      ${exploring?`<select id="sourceFilter" aria-label="${tr('Source','来源')}" onchange="filterPilots()">
+       <option value="">${tr('All sources','全部来源')}</option><option value="official">${tr('Official','官方')}</option><option value="community">${tr('Community','社区')}</option></select>`:''}
+      <button class="ib" onclick="toggleColumns(this)" aria-pressed="false" title="${tr('Show or hide all metrics','显示或收起全部指标')}">${ic('sliders')}</button>
+      ${tip('info',tr('Ranked by out-of-sample results. Strategies without them show the full period and are not ranked.\nEngine: AKQuant, daily bars.','按样本外结果排名。没有样本外数据的策略显示全区间，不参与排名。\n回测引擎：AKQuant，日线。'))}</div></div>
+    <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
+}
+function sortPilots(key){
+  pilotDirection=key===pilotSort?-pilotDirection:key==='name'?1:-1;
+  pilotSort=key; filterPilots();
+}
+function filterPilots(){
+  const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
+  fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
+  fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
+  const headingCell=key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
+  const metricCell=key=>['annual_turnover','cost_initial'].includes(key)?headingCell(key).replace('</button>','<small class="basis">'+tr('Full','全区间')+'</small></button>'):headingCell(key);
+  const groups=new Map(),unranked=[];
+  for(const v of pilotCatalog){
+    if(page==='Explore'&&(v.hidden||!isPublic(v)||($('sourceFilter').value&&!v[$('sourceFilter').value])))continue;
+    if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
+    if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
+    const j=isPublic(v)?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
+    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
+    if(v.hidden||!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
+    const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(item);
+  }
+  const compare=(a,b)=>{
+    const x=a[pilotSort]??a.o?.[pilotSort],y=b[pilotSort]??b.o?.[pilotSort];
+    if(x==null||y==null)return (x==null)-(y==null);
+    return pilotDirection*(typeof x==='string'?x.localeCompare(y):x-y);
+  };
+  function row({v,j,m,s,o},rank){
+    let note=j?stateLabel(j.status):tr('Awaiting update','等待更新');
+    if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
+    else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
+    else if(m&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
+    return `<tr onclick="showPilot('${v.id}')">
+     <td><div class="sid">${tile(glyph(v))}<div class="identity">
+      <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
+      <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Placeholder generator, not AI','占位生成器，非 AI 结果'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
+      </div>${isPublic(v)?followStar(v):''}</div></td>
+     <td class="miniCell">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
+     <td>${j?.status==='succeeded'&&m?.oos&&o.observations>=m.min_oos_observations?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
+     ${columns.map(k=>'<td class="'+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
+  }
+  const heading=label=>`<tr class="cohort"><td colspan="${columns.length+3}">${label}</td></tr>`;
+  let html='';
+  for(const rows of groups.values()){
+    const {s,m,o}=rows[0];
+    html+=heading(tr('Out-of-sample metrics · ','样本外指标 · ')+o.start+' — '+o.end+' '+tip('info',tr('Ranked by out-of-sample results, ','按样本外排名，共 ')+o.observations+tr(' days',' 日')+'\n'+tr('Full period ','全区间 ')+s.start+' — '+s.end+'\n'+tr('Benchmark ','基准 ')+instrument(s.benchmark)+' · '+tr('Slippage ','滑点 ')+m.slippage_bps+' bp'));
+    html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
+  }
+  if(unranked.length){
+    const buckets=new Map();
+    for(const item of unranked){
+      const label=item.s?.start?item.s.start+' — '+item.s.end:'';
+      if(!buckets.has(label))buckets.set(label,[]);
+      buckets.get(label).push(item);
+    }
+    for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+tr('Metrics are full period ','右侧指标为全区间 ')+label)+items.sort(compare).map(v=>row(v,null)).join('');
+  }
+  $('pilotHead').innerHTML='<tr>'+headingCell('name')+headingCell('full_cumulative').replace('</button>','<small class="basis">'+tr('NAV · return','净值 · 累计')+'</small></button>')+headingCell('status')+columns.map(groups.size?metricCell:headingCell).join('')+'</tr>';
+  $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
+  watchCurves();
+}

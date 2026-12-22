@@ -1,5 +1,7 @@
 **
 !index.html
+!web/
+!web/*
 !backend/
 !backend/pyproject.toml
 !backend/alembic.ini
