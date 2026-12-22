@@ -67,6 +67,7 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
         first = (await guest.get(public)).json()
         assert first["snapshot"]["pythonhashseed"] == "0"
         assert first["snapshot"]["end"] == day(4)
+        assert first["trade_days"] and max(first["trade_days"]) <= day(4)
         assert (await guest.get(public + "?day=" + day(5))).status_code == 404
         async with Session() as db:
             close = await db.scalar(

@@ -406,6 +406,7 @@ def read_result(result, day, snapshot):
         ),
         "curve": read("curve"),
         "snapshot": snapshot,
+        "trade_days": sorted({t["date"] for t in read("trades")}),
     }
 
 

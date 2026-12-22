@@ -387,6 +387,7 @@ paths:
                   metrics: {$ref: '#/components/schemas/Metrics'}
                   snapshot: {$ref: '#/components/schemas/Snapshot'}
                   curve: {type: array, items: {$ref: '#/components/schemas/Point'}}
+                  trade_days: {type: array, items: {type: string, format: date}}
                   positions: {type: array, items: {$ref: '#/components/schemas/Position'}}
                   trades: {type: array, items: {$ref: '#/components/schemas/Trade'}}
         '503': {description: Result files unavailable}
