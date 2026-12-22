@@ -50,7 +50,9 @@ Answer in the language of the user. Be brief and plain: say what you changed and
 
 When code should change, end with the COMPLETE new file in one ```python block. Change only what was asked and keep the rest as it is. Do not output a full file when no change is needed.
 
-The file must follow these rules or it is rejected:
+"""
+
+LIMITS = """The file must follow these rules or it is rejected:
 - Top level: an optional docstring, imports, constants, helper functions and exactly one class that directly inherits akquant.Strategy.
 - Timing strategies trade one instrument and implement on_bar(self, bar). Cross-section strategies select stocks and implement on_cross_section(self, trading_date, timestamp). An existing strategy cannot switch between them.
 - Allowed imports only, at top level: {imports}. The names np, pd, aq and math must refer to these modules. Built-in functions such as max, min, abs, sum, sorted and len work without an import. Never import those names from numpy, because numpy.max(a, b) fails.
@@ -65,9 +67,14 @@ The user has no strategy open. If they describe an idea, write a new strategy. S
 """
 
 
-def rules():
+def limits():
+    """What a strategy file may contain. Evolution uses the same rules."""
     imports = "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in ALLOWED.items())
-    return RULES.replace("{imports}", imports)
+    return LIMITS.replace("{imports}", imports)
+
+
+def rules():
+    return RULES + limits()
 
 
 def template(name):

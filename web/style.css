@@ -1485,3 +1485,54 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
 /* Developer mode needs a wide screen, so phones do not offer it. */
 @media(max-width:899px){.s-mode{display:none}}
 @media(prefers-reduced-motion:reduce){.s-wave:has(path){animation:none}}
+
+/* Self-evolution and notifications */
+.s-pill{height:28px;padding:0 11px 0 8px;gap:5px;border:1px solid var(--edge);border-radius:99px;font-size:12.5px;color:var(--fg);white-space:nowrap;flex:none}
+.s-pill .icon{width:15px;height:15px}
+.s-pill[aria-pressed=true]{background:var(--tint);border-color:var(--blue);color:var(--blue)}
+#studio .s-bar .ib{width:28px;height:28px;margin-left:-4px}
+.s-bar .s-about{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-send{flex:none}
+.s-evo p{margin:10px 0 0}
+.s-evo .evoLive{width:8px;height:8px;flex:none;border-radius:50%;background:var(--blue);animation:aiPulse 1.2s ease-in-out infinite}
+.s-evo>div:first-child .s-btn{height:28px;padding:0 11px;font-size:12.5px}
+.evoBars{position:relative;display:flex;gap:6px;height:112px;margin-top:12px;font-size:11px;color:var(--muted)}
+.evoBars>:is(button,span){flex:1;min-width:0;height:100%;padding:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:4px;text-align:center;font-size:11px;font-weight:400;color:var(--muted);line-height:16px;border-radius:6px}
+.evoBars i{display:block;height:3px;max-height:92px;border-radius:4px 4px 0 0;background:var(--edge);transition:height .4s}
+.evoBars button{--room:92px}
+.evoBars button i{background:var(--faint)}
+.evoBars button:hover{color:var(--ink)}
+.evoBars button:hover i{background:var(--muted)}
+.evoBars .off i{background:var(--line)}
+.evoBars .best{color:var(--blue);font-weight:600}
+.evoBars .best i,.evoBars button.best:hover i{background:var(--blue)}
+.evoBars .now i{background:var(--blue);animation:aiPulse 1.2s ease-in-out infinite}
+.evoBars em{position:absolute;inset:auto 0 calc(20px + var(--base)*92px) 0;border-top:1px dashed var(--muted);font-style:normal;height:0;pointer-events:none}
+.evoBars em span{position:absolute;right:0;bottom:2px;padding:0 4px;background:var(--paper);border-radius:4px;line-height:15px}
+.evoTable{width:100%;margin-top:12px;font-size:13px;border-collapse:collapse}
+.evoTable :is(td,th){padding:5px 0;text-align:right;border:0;font-weight:400}
+.evoTable :is(td,th):first-child{text-align:left}
+.evoTable tbody th{background:none;padding:14px 0 5px;font-weight:600;border-bottom:1px solid var(--line)}
+.evoTable thead td{color:var(--muted)}
+#evolveForm fieldset{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;border:0;padding:0;margin:0 0 18px}
+#evolveForm legend{font-weight:600;padding:0;margin-bottom:6px}
+#evolveForm .row{justify-content:flex-end;gap:10px}
+#evolveForm .evoRounds input{margin-left:auto;flex:0 1 120px;width:auto;min-width:60px;opacity:.5}
+.evoRounds>:is(div,b){flex:none}
+.bell{position:relative}
+.bell .count{position:absolute;top:0;right:-1px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--red);color:var(--bg);font-size:10.5px;font-weight:600;line-height:16px;text-align:center}
+.notices{max-height:min(62vh,560px);overflow:auto;margin-top:8px}
+.notice{display:flex;width:100%;gap:12px;align-items:flex-start;padding:13px 6px;border-top:1px solid var(--line);border-radius:0;text-align:left;white-space:normal;font-weight:400;color:var(--ink)}
+.notice:hover{background:var(--ghost)}
+.notice>.icon{flex:none;width:18px;margin-top:1px;color:var(--muted)}
+.notice.new>.icon{color:var(--blue)}
+.notice>span{flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.notice .s-tag{margin-left:7px}
+.notice small,.notice time{color:var(--muted);font-size:12px}
+.notice time{flex:none}
+.switch.ready{opacity:1;margin-left:auto;cursor:pointer;padding:0}
+.switch.ready:after{transition:transform .2s}
+.switch[aria-checked=true]{background:var(--blue)}
+.switch[aria-checked=true]:after{transform:translateX(16px)}
+@media (prefers-reduced-motion:reduce){.s-evo .evoLive,.evoBars .now i{animation:none}}
+@media (max-width:640px){.s-bar .s-about{display:none}.evoBars{gap:4px}}

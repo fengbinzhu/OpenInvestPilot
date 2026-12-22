@@ -80,7 +80,7 @@ function render(){
   $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
   $('footLinks').innerHTML='<button class="brand" onclick="go(\'Home\')">'+find('header .brand svg').outerHTML+'OpenInvestPilot</button>'+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
   $('account').title=name||'Log in · 登录';
-  $('searchToggle').innerHTML=ic('search');
+  $('searchToggle').innerHTML=ic('search');paintBell();
   const remote=page!=='Home';
   const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:''):'';
   const shell=remote&&page==='Studio';

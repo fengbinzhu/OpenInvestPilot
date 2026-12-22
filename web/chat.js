@@ -60,7 +60,7 @@ function changeCard(r){
     const about=r.kind==='cross'?tr('Stock selection, CSI 300 members','选股，沪深 300 成分股'):tr('Timing, ','择时，')+instrument(r.symbol||feed.benchmark||'sh.000300');
     return `<div class="s-chip s-change"><div>${ic('file')}<b class="strategyName">${esc(r.name||tr('New strategy','新策略'))}</b><span class="s-gap"></span><span class="muted">${about}</span></div>
       <details><summary>${tr('View code','查看代码')} · ${r.code.split('\n').length-1} ${tr('lines','行')}</summary><pre>${highlightPy(r.code)}</pre></details>
-      ${state==='new'?`<div class="s-acts">${act('make',tr('Save as my strategy','保存为我的策略'))}${act('makeRun',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`:state==='made'?`<div class="muted">${tr('Saved to my strategies','已保存到我的策略')}</div>`:''}</div>`;
+      ${state==='new'?`<div class="s-acts">${act('make',tr('Save as my strategy','保存为我的策略'))}${ws.evolve.on?act('makeEvolve',tr('Save and evolve','保存并开始自进化'),'s-btn main'):act('makeRun',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`:state==='made'?`<div class="muted">${tr('Saved to my strategies','已保存到我的策略')}</div>`:''}</div>`;
   }
   // Applying replaces the whole draft. If that would drop manual edits, the comparison comes first.
   const edited=state==='waiting'&&dirty()&&ws.draft!==r.base;
@@ -210,7 +210,8 @@ async function makeStrategy(r,run){
     if(state!==ws)return;
     r.made=true;
     moveChat('',v.id);
-    if(run){ws.autorun=v.version_id;ws.panel='test'}
+    if(run==='evolve')ws.evolve.next={id:v.id,goal:''};
+    else if(run){ws.autorun=v.version_id;ws.panel='test'}
     showPilot(v.id,true);
   }catch(e){toast(faultLine(e.message))}
   finally{ws.making=false}
@@ -242,5 +243,6 @@ studioActions.ai=arg=>{
   if(name==='undo'){r.taken=false;setDraft(r.before);ws.note=r.note||'';studioLayout()}
   if(name==='copy')copyWith(r);
   if(name==='make'||name==='makeRun')makeStrategy(r,name==='makeRun');
+  if(name==='makeEvolve')makeStrategy(r,'evolve');
   if(name==='retry'&&!ws.reply){r.state='stopped';paintReply(r);sendChat(r.ask)}
 };

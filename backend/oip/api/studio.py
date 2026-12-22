@@ -243,7 +243,7 @@ async def progress(db, job):
         position = 1 + await db.scalar(
             select(func.count())
             .select_from(Job)
-            .where(Job.status == "queued", Job.id < job.id)
+            .where(Job.status == "queued", Job.kind != "evolve", Job.id < job.id)
         )
     return {
         "id": job.id,

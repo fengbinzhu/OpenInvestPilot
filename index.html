@@ -10,6 +10,7 @@
   <nav id="nav"></nav>
   <div class="row utilities">
     <button class="ib" id="searchToggle" onclick="quickSearch()" aria-label="Search · 搜索" title="Ctrl / ⌘ + K"></button>
+    <button class="ib bell" onclick="openAlerts()" hidden></button>
     <button class="ib" id="themeToggle" onclick="toggleTheme()"></button>
     <select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">EN</option><option value="zh-CN">中文</option></select>
     <button id="account" onclick="auth()"></button>
@@ -26,9 +27,11 @@
 <script src="/web/strategy.js"></script>
 <script src="/web/studio.js"></script>
 <script src="/web/chat.js"></script>
+<script src="/web/evolve.js"></script>
 <script src="/web/portfolio.js"></script>
 <script src="/web/forum.js"></script>
 <script src="/web/account.js"></script>
+<script src="/web/alerts.js"></script>
 <script src="/web/legal.js"></script>
 <script src="/web/router.js"></script>
 <script src="/web/i18n.js"></script>

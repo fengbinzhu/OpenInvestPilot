@@ -12,7 +12,8 @@ function auth(create=false){
   if(account){
     d.innerHTML=`<div class="bar"><h2 class="username">${esc(account.username)}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
     <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(account.name||tr('Not set, the forum shows your username','未设置，论坛显示用户名'))}</small></div><button style="margin-left:auto" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Set','设置')}</button></div>
-    <div class="setting">${ic('bell')}<div>${tr('E-mail on rebalancing','换仓邮件通知')}<small>${tr('For strategies you follow or simulate','关注或模拟的策略换仓时提醒')}</small></div><em class="soon" style="font-style:normal">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${tr('E-mail on rebalancing','换仓邮件通知')}"></span></div>
+    <div class="setting">${ic('bell')}<div>${tr('Rebalance notices','换仓提醒')}<small>${tr('On this site, for strategies you follow or simulate','站内提醒，针对关注或模拟的策略')}</small></div><button type="button" class="sb switch ready" role="switch" aria-checked="${inbox.enabled}" aria-label="${tr('Rebalance notices','换仓提醒')}" onclick="switchAlerts(this)"></button></div>
+    <div class="setting">${ic('doc')}<div>${tr('E-mail on rebalancing','换仓邮件通知')}<small>${tr('Needs a mail service first','需要先接入发信服务')}</small></div><em class="soon" style="font-style:normal">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${tr('E-mail on rebalancing','换仓邮件通知')}"></span></div>
     <button onclick="logout()">Log out</button>`;
   }else{
     d.innerHTML=`<div class="bar"><h2>${create?'Create account':'Log in'}</h2><button onclick="modal.close()">×</button></div>
@@ -42,12 +43,14 @@ function forget(){
   Object.assign(forum,{drafts:{},prefill:undefined,catalog:[],strategy:null});forum.picked.clear();
   feedbackDraft.text='';commentDrafts.clear();
   for(const k in browse)delete browse[k];
+  clearAlerts();
 }
 // Returns whether another user was here before.
 function signedIn(user){
   const changed=!!owner&&owner!==user.username;
   if(changed)forget();
   owner=user.username;account=user;
+  loadAlerts();
   return changed;
 }
 function sessionLost(){

@@ -1,0 +1,425 @@
+"""Evolution jobs. A base version is rewritten by the model for several rounds.
+
+Every round is checked and backtested like any other strategy. The winner is chosen by its
+training score alone, the later test period is only used to report how it held up."""
+
+import asyncio
+import json
+import logging
+import os
+import shutil
+from datetime import date, timedelta
+
+import httpx
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError, IntegrityError
+
+from oip.api import chat
+from oip.config import strategy_dir
+from oip.db import Job, Session, Version, now
+from oip.evolve import score
+from oip.evolve.search import Search, Unusable
+from oip.metrics import period
+from oip.runtime import beat
+from oip.strategy import fingerprint
+
+log = logging.getLogger(__name__)
+ROUNDS = 10
+TRAIN = ("2018-01-01", "2023-12-31")
+TEST = ("2024-01-01", "2025-12-31")
+LEASE = 120  # Seconds without a sign of life before another worker takes over
+STARTS = 5
+REPAIRS = 2
+WAITS = (5, 20, 60)
+POINTS = 160
+DAYS = (120, 60)  # Fewest sessions to train and to test
+
+
+class Stopped(Exception):
+    """The job was cancelled or taken over."""
+
+
+class Silent(Exception):
+    """The model service did not answer after several attempts."""
+
+
+def folder(job, n):
+    return strategy_dir() / "evolve" / job / str(n)
+
+
+def daily():
+    return int(os.getenv("OIP_EVOLVE_DAILY") or "3")
+
+
+def ranges(market):
+    """Default periods, cut to the data that exists."""
+    first, last = market.first, market.last
+    train, test = list(TRAIN), [TEST[0], min(TEST[1], last)]
+    if first > TRAIN[0] or last <= TEST[0]:
+        days = sorted(d for d in market.dates if first <= d <= last)
+        cut = len(days) * 3 // 4
+        train, test = [days[0], days[cut - 1]], [days[cut], last]
+    return train, test
+
+
+async def claim():
+    async with Session.begin() as db:
+        # A worker that died keeps its rounds. The job continues where it stopped.
+        await db.execute(
+            update(Job)
+            .where(Job.kind == "evolve", Job.status == "running", Job.deadline < now())
+            .values(status="queued", slot=None)
+        )
+        id = await db.scalar(
+            select(Job.id)
+            .where(Job.kind == "evolve", Job.status == "queued")
+            .order_by(Job.created, Job.id)
+            .limit(1)
+        )
+        if not id:
+            return None
+        try:
+            changed = await db.execute(
+                update(Job)
+                .where(Job.id == id, Job.status == "queued")
+                .values(
+                    status="running",
+                    slot=2,
+                    started=now(),
+                    deadline=now() + timedelta(seconds=LEASE),
+                )
+            )
+        except IntegrityError:
+            await db.rollback()
+            return None
+        if not changed.rowcount:
+            return None
+        job = await db.get(Job, id)
+        return job, await db.get(Version, job.version_id)
+
+
+class Run:
+    def __init__(self, job, version):
+        self.job, self.version = job, version
+        self.state = json.loads(json.dumps(job.snapshot))
+        self.usage = self.state.setdefault("tokens", {"input": 0, "output": 0})
+        self.lock = asyncio.Lock()
+
+    async def save(self, step=None, **values):
+        """Store the progress. Raises if the job no longer belongs to this run."""
+        if step:
+            self.state["step"] = step
+        async with self.lock, Session.begin() as db:
+            changed = await db.execute(
+                update(Job)
+                .where(Job.id == self.job.id, Job.status == "running")
+                .values(
+                    snapshot=json.loads(json.dumps(self.state)),
+                    deadline=now() + timedelta(seconds=LEASE),
+                    **values,
+                )
+            )
+            if not changed.rowcount:
+                raise Stopped
+
+    async def alive(self):
+        """Keep the lease and notice a cancellation within a few seconds."""
+        ticks = 0
+        while True:
+            await asyncio.sleep(2)
+            ticks += 1
+            beat("evolve")
+            try:
+                async with Session.begin() as db:
+                    if ticks % 10 == 0:
+                        await db.execute(
+                            update(Job)
+                            .where(Job.id == self.job.id, Job.status == "running")
+                            .values(deadline=now() + timedelta(seconds=LEASE))
+                        )
+                    status = await db.scalar(
+                        select(Job.status).where(Job.id == self.job.id)
+                    )
+            except DBAPIError:
+                continue
+            if status != "running":
+                raise Stopped
+
+    async def ask(self, system, request):
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": request},
+        ]
+        for wait in (*WAITS, None):
+            usage, parts = {}, []
+            try:
+                async with asyncio.timeout(chat.TOTAL), chat.connect() as http:
+                    async for text in chat.ask(http, messages, usage):
+                        parts.append(text)
+                if answer := "".join(parts).strip():
+                    return answer
+                reason = "empty answer"
+            except chat.Upstream as e:
+                reason = str(e)
+            except (TimeoutError, httpx.HTTPError) as e:
+                reason = type(e).__name__
+            finally:
+                for key in self.usage:
+                    self.usage[key] += usage.get(key) or 0
+            log.warning("Model failed: %s", reason, extra={"job": self.job.id})
+            if wait is not None:
+                await asyncio.sleep(wait)
+        raise Silent
+
+    def write(self, n, code):
+        """Install one program next to the unchanged parameters of the base version."""
+        target = folder(self.job.id, n)
+        target.mkdir(parents=True, exist_ok=True)
+        source = strategy_dir() / self.version.code_ref
+        for name in ("params.json", "version.json"):
+            if (source / name).is_file():
+                shutil.copyfile(source / name, target / name)
+        (target / "strategy.py").write_bytes(code.encode("utf8"))
+        return target
+
+    async def backtest(self, path, span):
+        from oip.worker import compute
+
+        id = f"{self.job.id}-{span[0]}"
+        output = path / "runs" / id
+        await asyncio.to_thread(shutil.rmtree, output, True)
+        args = {
+            "path": str(path),
+            "job_id": id,
+            "digest": await asyncio.to_thread(fingerprint, path),
+            "start": span[0],
+            "end": span[1],
+            "params": self.version.params,
+            "slippage_bps": None,
+            "oos_start": None,
+        }
+        try:
+            await compute(args, float(os.getenv("OIP_TIMEOUT", "900")), self.job.id)
+            return [
+                json.loads((output / f"{k}.json").read_text("utf8"))
+                for k in ("curve", "trades")
+            ]
+        finally:
+            # Positions of every round would fill the disk. Only the code is kept.
+            await asyncio.to_thread(shutil.rmtree, path / "runs", True)
+
+    async def measure(self, n, code):
+        path = await asyncio.to_thread(self.write, n, code)
+        curve, trades = await self.backtest(path, self.state["train"])
+        result = score.evaluate(curve, trades, self.state.get("floor"))
+        self.state["floor"] = result.pop("floor")
+        result.setdefault("error", None)
+        full = period(curve) or {}
+        for key in ("annualized", "max_drawdown", "sharpe", "cumulative"):
+            result[key] = full.get(key)
+        return result
+
+    async def round(self, search, items, n):
+        """Add one round to `items`. A round that cannot be repaired counts as failed."""
+        await self.save("thinking")
+        base, large, feedback = await search.step(items, n)
+        self.state["memory"] = search.memory
+        item = {
+            "n": n,
+            "parent": base["n"],
+            "large": large,
+            "note": "",
+            "score": None,
+            "windows": [],
+            "error": None,
+        }
+        await self.save("writing")
+        code = None
+        try:
+            item["note"], code = await search.revise(base, large, feedback)
+            for attempt in range(REPAIRS + 1):
+                if code.strip() == base["code"].replace("\r\n", "\n").strip():
+                    raise Unusable("No change")
+                _, error = await asyncio.to_thread(
+                    chat.inspect, code, self.version.kind
+                )
+                if not error:
+                    await self.save("testing")
+                    try:
+                        item.update(await self.measure(n, code))
+                        error = item["error"]
+                    except TimeoutError:
+                        error = "Backtest timed out"
+                    except ValueError as e:
+                        error = str(e)
+                item["error"] = error
+                if not error or attempt == REPAIRS:
+                    break
+                await self.save("repairing")
+                code = await search.repair(code, error)
+        except Unusable as e:
+            item["error"] = str(e)
+        if item["error"]:
+            item.update(score=None, windows=[])
+        if code:
+            await asyncio.to_thread(self.write, n, code)
+        self.state["items"].append(item)
+        await self.save()
+        items.append(dict(item, code=code or base["code"]))
+
+    async def report(self, items):
+        """Run the original and the winner on the period the search never saw."""
+        best = max(
+            (i for i in items if not i["error"]),
+            key=lambda i: (i["score"], -i["n"]),
+            default=items[0],
+        )
+        self.state["best"] = best["n"]
+        await self.save("checking")
+        result = {}
+        for name, item in (("base", items[0]), ("best", best)):
+            if name == "best" and best is items[0]:
+                break
+            path = await asyncio.to_thread(self.write, item["n"], item["code"])
+            try:
+                curve, trades = await self.backtest(path, self.state["test"])
+            except (ValueError, TimeoutError) as e:
+                result[name] = {"error": str(e) or "Backtest timed out"}
+                continue
+            stats = period(curve) or {}
+            keep = ("annualized", "cumulative", "max_drawdown", "sharpe", "excess")
+            step = max(1, len(curve) // POINTS)
+            shown = curve[::step]
+            if shown[-1] is not curve[-1]:
+                shown.append(curve[-1])
+            result[name] = {k: stats.get(k) for k in keep} | {
+                "trades": len(trades),
+                "curve": [
+                    [p["date"], round(p["nav"], 4), round(p["benchmark"], 4)]
+                    for p in shown
+                ],
+            }
+        self.state["test_result"] = result
+
+    async def restore(self):
+        items = []
+        for item in self.state["items"]:
+            path = folder(self.job.id, item["n"]) / "strategy.py"
+            code = path.read_bytes().decode("utf8") if path.is_file() else ""
+            items.append(dict(item, code=code))
+        return items
+
+    async def work(self):
+        self.state["starts"] = self.state.get("starts", 0) + 1
+        if self.state["starts"] > STARTS:
+            raise ValueError("Interrupted too often")
+        await self.save("base")
+        items = await self.restore()
+        if not items:
+            source = strategy_dir() / self.version.code_ref / "strategy.py"
+            code = source.read_bytes().decode("utf8")
+            item = {"n": 0, "note": "", **await self.measure(0, code)}
+            self.state["items"].append(item)
+            items.append(dict(item, code=code))
+            await self.save()
+        inputs = self.job.inputs
+        search = Search(
+            self.ask,
+            chat.limits()
+            + "\nself.params holds fixed values: "
+            + json.dumps(self.version.params),
+            goal=inputs.get("goal", ""),
+            language="English" if inputs.get("lang") == "en" else "Chinese",
+            memory=self.state.get("memory", ""),
+            seed=self.job.id,
+        )
+        for n in range(len(items), self.state["rounds"] + 1):
+            try:
+                await self.round(search, items, n)
+            except Silent:
+                if len(items) == 1:
+                    raise ValueError("The AI service did not answer") from None
+                self.state["stopped"] = "service"
+                break
+        await self.report(items)
+
+
+async def finish(run, status, error=None):
+    from oip.alerts import evolved
+
+    run.state["step"] = None
+    async with Session.begin() as db:
+        changed = await db.execute(
+            update(Job)
+            .where(Job.id == run.job.id, Job.status == "running")
+            .values(
+                status=status,
+                slot=None,
+                finished=now(),
+                error=error,
+                snapshot=json.loads(json.dumps(run.state)),
+            )
+        )
+        if changed.rowcount:
+            await evolved(db, run.job, run.version, run.state, status)
+
+
+async def once():
+    """Run one evolution. Returns False when nothing is waiting."""
+    found = await claim()
+    if not found:
+        return False
+    run = Run(*found)
+    log.info("Claimed evolution", extra={"job": run.job.id})
+    work, alive = asyncio.create_task(run.work()), asyncio.create_task(run.alive())
+    try:
+        await asyncio.wait({work, alive}, return_when=asyncio.FIRST_COMPLETED)
+        await (work if work.done() else alive)
+        await finish(run, "succeeded")
+    except Stopped:
+        log.info("Evolution stopped", extra={"job": run.job.id})
+    except DBAPIError:
+        # The lease runs out and the job continues from its last round.
+        log.warning("Database unavailable", extra={"job": run.job.id})
+    except (ValueError, TimeoutError) as e:
+        await finish(run, "failed", str(e)[:500] or "Backtest timed out")
+    except Exception:
+        log.exception("Evolution failed", extra={"job": run.job.id})
+        await finish(run, "failed", "Worker failed. Check logs.")
+    finally:
+        for task in (work, alive):
+            task.cancel()
+        await asyncio.gather(work, alive, return_exceptions=True)
+    return True
+
+
+async def poll():
+    while True:
+        beat("evolve")
+        pause = 1
+        try:
+            if await once():
+                pause = 0
+        except Exception:
+            log.exception("Evolution loop failed, retrying")
+            pause = 5
+        await asyncio.sleep(pause)
+
+
+def valid(market, train, test):
+    """Return why two periods cannot be used, or None."""
+    for value in (*train, *test):
+        date.fromisoformat(value)
+    if not train[0] < train[1] < test[0] <= test[1]:
+        return "The test period must start after the training period"
+    if train[0] < market.first or test[1] > market.last:
+        return "Outside the available data"
+    for (low, high), days in zip((train, test), DAYS):
+        if sum(low <= d <= high for d in market.dates) < days:
+            return f"Use at least {DAYS[0]} trading days to train and {DAYS[1]} to test"
+    return None
+
+
+def read(job, n):
+    path = folder(job, n) / "strategy.py"
+    return path.read_bytes().decode("utf8") if path.is_file() else None
