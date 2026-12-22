@@ -49,6 +49,7 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="0")
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    real_name: Mapped[str | None]
 
 
 class DeviceSession(Base):
@@ -212,6 +213,30 @@ class Feedback(Base):
     kind: Mapped[str]
     text: Mapped[str] = mapped_column(Text)
     created: Mapped[datetime] = mapped_column(default=now)
+
+
+class Post(Base):
+    __tablename__ = "posts"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("posts.id"), index=True)
+    text: Mapped[str | None] = mapped_column(Text)  # NULL after deletion
+    created: Mapped[datetime] = mapped_column(default=now, index=True)
+
+
+class PostLike(Base):
+    __tablename__ = "post_likes"
+    post_id: Mapped[str] = mapped_column(ForeignKey("posts.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+
+
+class Mention(Base):
+    __tablename__ = "post_mentions"
+    post_id: Mapped[str] = mapped_column(ForeignKey("posts.id"), primary_key=True)
+    strategy_id: Mapped[str] = mapped_column(
+        ForeignKey("strategies.id"), primary_key=True, index=True
+    )
+    label: Mapped[str] = mapped_column(String(128))  # Name as written in the text
 
 
 class DailyState(Base):

@@ -150,7 +150,7 @@ nav button{font-size:14px}
 }
 @media(max-width:760px){:root{--h:60px;--gutter:5vw;--radius:13px}
 nav{position:fixed;bottom:0;left:0;right:0;justify-content:space-evenly;gap:0;margin:0;height:calc(62px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--paper);border-top:1px solid var(--line)}
-nav button{font-size:11px;flex-direction:column;justify-content:center;gap:4px;width:25%}
+nav button{font-size:11px;flex-direction:column;justify-content:center;gap:4px;width:20%}
 nav svg.icon{display:block;height:21px;width:21px}
 nav button:after{display:none}
 body{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
@@ -1085,8 +1085,79 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .setting{display:flex;align-items:center;gap:12px;padding:16px 0;margin:16px 0;border-block:1px solid var(--line)}
 .setting>.icon{width:18px;height:18px;color:var(--muted);flex:none}
 .setting small{display:block}
+.setting+.setting{margin-top:-17px}
 .switch{flex:none;width:38px;height:22px;border-radius:99px;background:var(--edge);position:relative;opacity:.6}
 .switch:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--paper)}
+
+/* Forum */
+.forum{display:grid;grid-template-columns:minmax(0,660px) 290px;gap:40px;justify-content:center;align-items:start}
+.feed{border-inline:1px solid var(--line);min-height:70vh;margin:0}
+.feedHead{position:sticky;top:var(--h);z-index:5;display:flex;align-items:center;gap:10px;min-height:58px;padding:0 20px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 93%,transparent);backdrop-filter:blur(16px)}
+.feedHead h2{font-size:19px;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feedHead .tabs{display:flex;gap:4px;margin:0 0 0 auto;flex:none}
+.feedHead .tabs button{height:36px;padding:0 15px;border-radius:99px;font-size:14px;color:var(--muted)}
+.feedHead .tabs button:hover{background:var(--ghost)}
+.feedHead .tabs button.on{background:var(--ghost);color:var(--ink);font-weight:600}
+.post,.compose{display:grid;grid-template-columns:40px minmax(0,1fr);gap:13px;padding:16px 20px 10px;border-bottom:1px solid var(--line);margin:0}
+.post>.avatar,.compose>.avatar{width:40px;height:40px;font-size:16px}
+.compose>.avatar .icon{width:18px;height:18px}
+.post[data-open]{cursor:pointer;transition:background .15s}
+.post[data-open]:hover{background:color-mix(in srgb,var(--ghost) 45%,transparent)}
+.by{display:flex;align-items:baseline;gap:6px;font-size:14.5px;color:var(--muted);min-width:0}
+.by b{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.by time{flex:none}
+.post p{margin:3px 0 0;font-size:15.5px;line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.post[data-open] p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:10;overflow:hidden}
+.post.brief p{-webkit-line-clamp:4!important;font-size:15px}
+.post.full p{font-size:18px}
+.at{color:var(--blue);text-decoration:none;font-weight:500}
+a.at:hover{text-decoration:underline}
+.at.off{color:var(--muted);font-weight:400}
+.quote{display:flex;align-items:center;gap:11px;margin-top:11px;padding:11px 14px;border:1px solid var(--line);border-radius:14px;color:var(--ink);text-decoration:none;font-size:14.5px;transition:border-color .15s}
+.quote:hover{border-color:var(--edge);background:var(--paper)}
+.quote>span:not(.tile){display:grid;min-width:0}
+.quote small{font-size:12.5px;color:var(--muted)}
+.quote .end{margin-left:auto;text-align:right;flex:none}
+.acts{display:flex;align-items:center;gap:26px;margin:7px 0 0 -8px;color:var(--muted);min-height:34px}
+.acts .sb{display:inline-flex;align-items:center;gap:5px;min-width:34px;height:34px;padding:0 8px;border-radius:99px;font-size:13.5px;color:var(--muted)}
+.acts .sb .icon{width:18px;height:18px}
+.acts .sb:hover{background:var(--ghost);color:var(--blue)}
+.acts .like:hover,.acts .like.on{color:var(--red)}
+.acts .like.on .icon{fill:currentColor}
+.compose textarea{display:block;width:100%;border:0!important;outline:0!important;background:none;padding:7px 0;font-size:17px;line-height:1.55;resize:none;min-height:0;max-height:50vh}
+.compose>div{position:relative;min-width:0}
+.compose .acts{gap:10px}
+.compose .dark{margin-left:auto;height:38px;padding:0 20px;flex:none}
+.compose .dark:disabled{opacity:.4;pointer-events:none}
+.compose .fault{color:var(--red);font-size:13px}
+.linked{display:flex;flex-wrap:wrap;gap:6px}
+.linked span{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--blue);background:var(--tint);padding:3px 10px;border-radius:99px}
+.linked .icon{width:13px;height:13px}
+.atList{position:absolute;z-index:8;left:0;right:0;margin-top:2px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.atList button{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border-radius:9px;font-size:14.5px;text-align:left}
+.atList button.on,.atList button:hover{background:var(--ghost)}
+.atList small{margin-left:auto;color:var(--muted)}
+.feedNote{padding:44px 20px;text-align:center;color:var(--muted);margin:0}
+.aboutCard{padding:4px 20px 15px;border-bottom:1px solid var(--line)}
+.feed .more{display:block;width:100%;padding:18px;color:var(--blue);font-size:14.5px}
+.feed .more:hover{background:var(--ghost)}
+.feedSide{position:sticky;top:calc(var(--h) + 16px);display:grid}
+.feedSide:not(:empty){border:1px solid var(--line);border-radius:18px;padding:16px 8px 8px}
+.feedSide h3{font-size:16px;margin:0 12px 8px}
+.feedSide button{display:grid;gap:1px;justify-items:start;justify-content:start;text-align:left;padding:9px 12px;border-radius:11px;font-size:14.5px}
+.feedSide button:hover{background:var(--ghost)}
+.feedSide small{color:var(--muted);font-size:12.5px}
+#nameForm .dark{margin-top:14px}
+#hotPosts .post{padding-inline:0}
+#hotPosts .post:last-child{border:0}
+#hotPosts .bar{margin:0}
+#hotPosts .bar .sb{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;border-radius:99px;font-size:14px;color:var(--fg)}
+#hotPosts .bar .sb:hover{background:var(--ghost)}
+#hotPosts .bar .icon{width:16px;height:16px}
+#hotPosts .feedNote{padding:22px}
+@media(max-width:1040px){.forum{grid-template-columns:minmax(0,660px)}.feedSide{display:none}}
+@media(max-width:760px){.feed{border:0;margin-inline:calc(var(--gutter)*-1)}.post,.compose{padding-inline:var(--gutter)}.feedHead{padding-inline:var(--gutter)}}
 
 /* Studio: one shell, two modes. Agent is chat first, developer is code first. */
 body.studioOn{overflow:hidden;padding:0;height:100dvh}
@@ -1289,7 +1360,7 @@ let page='Home',afterLogin=null;
 function toast(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('notice').hidden=true,2600)}
 function go(n,keepPilot=false){
  if(!account&&['Studio','My Pilot'].includes(n))return backendAction(()=>go(n));
- if(!keepPilot)pilot=null;
+ if(!keepPilot){pilot=null;forum.strategy=null;if(forum.drafts['']===forum.prefill)delete forum.drafts['']}
  page=n;render();scrollTo(0,0)}
 $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
@@ -1322,6 +1393,9 @@ const seals={'Tsinghua University':'https://upload.wikimedia.org/wikipedia/commo
 const leadingInstitutions=['National University of Singapore','Nanyang Technological University','Singapore Management University'];institutions.sort(([a],[b])=>(leadingInstitutions.includes(a)?leadingInstitutions.indexOf(a):3)-(leadingInstitutions.includes(b)?leadingInstitutions.indexOf(b):3));
 const find = selector => document.querySelector(selector);
 const paths={
+heart:'M12 20.500 4.200 12.700a4.900 4.900 0 0 1 6.900-6.900l.9.9.9-.9a4.900 4.900 0 0 1 6.900 6.900Z',
+link:'M10 14a4.500 4.500 0 0 0 6.400 0l3.200-3.200a4.500 4.500 0 0 0-6.400-6.400L12 5.600M14 10a4.500 4.500 0 0 0-6.400 0l-3.200 3.200a4.500 4.500 0 0 0 6.400 6.400l1.200-1.200',
+at:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm0-4v5.500a2.500 2.500 0 0 0 5 0V12a9 9 0 1 0-4 7.500',
 home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
 compass:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16.5 7.5l-3 6-6 3 3-6Z',
 work:'m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
@@ -1664,6 +1738,7 @@ function auth(create=false){
   const d=$('modal');
   if(account){
     d.innerHTML=`<div class="bar"><h2 class="username">${esc(account.username)}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
+    <div class="setting">${ic('user')}<div>${tr('Name','姓名')}<small class="username">${esc(account.name||tr('Needed to post in the forum','论坛发帖前需要填写'))}</small></div><button style="margin-left:auto" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Add','填写')}</button></div>
     <div class="setting">${ic('bell')}<div>${tr('E-mail on rebalancing','换仓邮件通知')}<small>${tr('For strategies you follow or simulate','关注或模拟的策略换仓时提醒')}</small></div><em class="soon" style="font-style:normal">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${tr('E-mail on rebalancing','换仓邮件通知')}"></span></div>
     <button onclick="logout()">Log out</button>`;
   }else{
@@ -1689,6 +1764,7 @@ async function logout(){
   try{if(account)await api('/auth/logout',null)}
   catch(e){if(e.status!==401)return toast(e.message)}
   account=pilot=activeRun=afterLogin=null; pilotCatalog=[];ws=newStudio();
+  forum.drafts={};feedbackDraft.text='';
   $('modal').close();go('Explore');
 }
 function backendAction(fn){
@@ -1937,7 +2013,7 @@ function settingsForm(v){
 }
 function studioShell(v){
   const names=panels(),icons={code:'work',diff:'diff',test:'chart'};
-  const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
+  const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['Forum','users',tr('Forum','论坛')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
   const views=[['files','file',tr('Strategies and code','策略与代码')],['diff','diff',names.diff],['test','chart',names.test]];
   return `<div id="studio">
   <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home">${find('header .brand svg').outerHTML}<b>OpenInvestPilot</b></button>
@@ -2295,7 +2371,7 @@ async function discussion(v,serial){
     ${c.can_delete?`<button class="ib" data-remove="${c.id}" title="${tr('Delete','删除')}">${ic('trash')}</button>`:''}
     ${c.parent_id?'':`<div class="replies">${rows.filter(x=>x.parent_id===c.id).map(renderComment).join('')}</div>${c.text&&account?`${iconButton('reply',tr('Reply','回复'),'const f=this.nextElementSibling;f.hidden=!f.hidden;if(!f.hidden)f.querySelector(\'input\').focus()')}${form(c.id).replace('<form','<form hidden')}`:''}`}</article>`;
   const area=$('discussion');
-  area.innerHTML=`<h3>${tr('Discussion','讨论')} · v${v.revision}</h3>${form('')}${rows.filter(x=>!x.parent_id).map(renderComment).join('')||tr('No comments yet','暂无评论')}`;
+  area.innerHTML=`<h3>${tr('Version comments','版本评论')} · v${v.revision}</h3>${form('')}${rows.filter(x=>!x.parent_id).map(renderComment).join('')||tr('No comments yet','暂无评论')}`;
   area.querySelectorAll('form').forEach(f=>f.onsubmit=async e=>{
     e.preventDefault();
     try{await api(path,{text:f.querySelector('input').value,parent_id:f.dataset.parent||undefined});await discussion(v,serial)}catch(e){toast(e.message)}
@@ -2550,7 +2626,7 @@ function liveDetail(v){
     ${paperForm(v)}${plainProfile(v)}${signalPanel(v.shared?.signal)}
     <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>
     ${publication(v)}${adminForm(v)}
-    ${isPublic(v)?'<div id="discussion" class="panel"></div>':''}
+    ${isPublic(v)?'<div id="hotPosts" class="panel"></div><div id="discussion" class="panel"></div>':''}
   </section>`;
 }
 async function runForm(e,v,serial){
@@ -2907,8 +2983,9 @@ async function livePage(serial,quiet){
       if(serial!==viewSerial)return;
       $('app').innerHTML=asOf()+liveDetail(v);
       bindTools(v);bindPublication(v);
-      if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
       if(isPublic(v)){
+        discussion(v,serial).catch(e=>toast(e.message));
+        hotPosts(v,serial).catch(e=>toast(e.message));
         if(v.shared){
           const path='/strategies/'+pilot+'/shared';
           const result=await api(path);
@@ -2943,15 +3020,15 @@ function navSpots(){
     const root=$('studio');
     if(!root)return null;
     const all=q=>[...root.querySelectorAll(q)].find(shown),home=all('[data-do="site:Explore"]')||all('[data-do=fold]');
-    for(const key of ['Home','Explore','My Pilot']){const el=all('.s-item[data-do="site:'+key+'"]');add(key,el||home,!el)}
+    for(const key of ['Home','Explore','Forum','My Pilot']){const el=all('.s-item[data-do="site:'+key+'"]');add(key,el||home,!el)}
     add('Studio',root.querySelector('.s-mode'),true);
-  }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Studio','My Pilot'][i],el));
+  }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Forum','Studio','My Pilot'][i],el));
   return Object.keys(spots).length?spots:null;
 }
 function flyNav(from,into){
   const to=navSpots();
   if(!to)return;
-  const names={Home:['home',tr('Home','首页')],Explore:['compass',tr('Explore','策略广场')],Studio:['work',tr('Studio','工作台')],'My Pilot':['pilot',tr('My Pilot','我的领航员')]};
+  const names={Home:['home',tr('Home','首页')],Explore:['compass',tr('Explore','策略广场')],Forum:['users',tr('Forum','论坛')],Studio:['work',tr('Studio','工作台')],'My Pilot':['pilot',tr('My Pilot','我的领航员')]};
   const calm=reducedMotion.matches||!document.body.animate,time=720;
   let last=0;
   if(!calm){
@@ -3001,7 +3078,7 @@ function render(){
   clearTimeout(pollTimer);
   const serial=++viewSerial;
   const current=page==='A-Shares'?'Explore':page;
-  const menus=[['Home','home'],['Explore','compass'],['Studio','work'],['My Pilot','pilot']];
+  const menus=[['Home','home'],['Explore','compass'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
   $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
   const name=account?.username||'';
   $('account').className=name?'user':'guest';
@@ -3011,7 +3088,7 @@ function render(){
   $('account').title=name||'Log in · 登录';
   $('searchToggle').innerHTML=ic('search');
   const remote=page!=='Home';
-  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot'].includes(page)?'/'+pilot:''):'';
+  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:''):'';
   const shell=remote&&page==='Studio';
   // Entering Studio keeps the old page, dimmed, until the shell can be drawn, so the menu has a place to fly to.
   if(shell&&!leaving&&flight)entering=flight;
@@ -3023,16 +3100,19 @@ function render(){
   if(!shell)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
   if(page==='Feedback')return feedbackPage(serial);
+  if(page==='Forum')return forumPage(serial);
   if(page==='Terms'||page==='Privacy'){$('app').innerHTML=legalPage(page);return}
   if(remote)return livePage(serial);
   $('app').innerHTML=landing();
   initScene();featured(serial);
 }
 function readRoute(){
-  const [slug,id]=location.hash.slice(1).split('/');
-  pilot=null;
-  page=['Explore','Studio','My-Pilot','A-Shares','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
-  if(['Studio','My Pilot','A-Shares'].includes(page)&&/^[a-z0-9-]{1,36}$/.test(id||''))pilot=id;
+  const [slug,id,about]=location.hash.slice(1).split('/');
+  pilot=null;forum.strategy=null;
+  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  const known=/^[a-z0-9-]{1,36}$/;
+  if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
+  else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&known.test(id||''))pilot=id;
   if(!account&&['Studio','My Pilot'].includes(page))return backendAction(readRoute);
   render();
 }
@@ -3046,17 +3126,17 @@ const legalText=()=>({
     ['chart',tr('Data and results','数据与结果'),tr('Market data may be late, incomplete or wrong. Backtests rely on assumptions about prices, fees and slippage, so real trading would differ.','行情数据可能延迟、缺失或有误。回测依赖成交价格、费用和滑点等假设，与真实交易会有差异。')],
     ['user',tr('Your account','账号'),tr('Keep your password safe and do not share your account. Let us know through the feedback page if you think someone else has used it.','请妥善保管密码，不要与他人共用账号。如果怀疑账号被他人使用，请通过反馈页告诉我们。')],
     ['users',tr('What you publish','你发布的内容'),tr('Strategies are private until you publish them. Once published, other members can view and copy that version, and its code if you make the code public. Copies made before you withdraw a strategy stay with their owners. Publish only what you have the right to share.','策略默认私有，由你决定是否发布。发布后，其他用户可以查看和复制该版本；如果你选择公开代码，代码也会可见。撤回发布后，他人此前复制的副本仍会保留。请只发布你有权分享的内容。')],
-    ['shield',tr('Acceptable use','使用规范'),tr('Do not attack the service, bypass code checks, access other people’s data, run code unrelated to strategies, or post unlawful, misleading or abusive content. We may remove content or suspend accounts that do.','不得攻击平台、绕过代码检查、获取他人数据或运行与策略无关的程序，也不得发布违法、误导或侵害他人的内容。违反时，我们可能移除内容或停用账号。')],
+    ['shield',tr('Acceptable use','使用规范'),tr('Post under your real name. Do not attack the service, bypass code checks, access other people’s data, run code unrelated to strategies, or post unlawful, misleading or abusive content. We may remove content or suspend accounts that do.','论坛发帖请使用真实姓名。不得攻击平台、绕过代码检查、获取他人数据或运行与策略无关的程序，也不得发布违法、误导或侵害他人的内容。违反时，我们可能移除内容或停用账号。')],
     ['loop',tr('Changes to the service','服务调整'),tr('This is an internal test version. Features may change or pause, and test data may be cleared. Keep your own copy of important code.','当前为内部测试版，功能可能调整或暂停，测试数据也可能被清理。重要代码请自行备份。')]]],
   Privacy:[tr('Privacy','隐私说明'),'shield',tr('What we store, why, and who can see it.','我们保存什么、用来做什么、谁能看到。'),[
-    ['user',tr('Account','账号信息'),tr('We store your username and a one-way hash of your password. We do not ask for your name, phone number, e-mail address or bank details.','我们保存用户名，以及经过单向加密处理的密码。我们不收集真实姓名、手机号、邮箱或银行卡信息。')],
-    ['layers',tr('What you create','你创建的内容'),tr('Strategies and their code, backtests, paper accounts, follows, comments and feedback are stored so the features work.','策略与代码、回测结果、模拟账户、关注、评论和反馈会保存在平台，用于提供相应功能。')],
-    ['users',tr('Who can see it','谁能看到'),tr('Other members see only what you publish and your comments, together with your username. Your feedback is visible to you and the administrators. Staff who maintain the server can access stored data when needed to run or repair it.','其他用户只能看到你发布的策略和评论，以及对应的用户名。反馈只有你和管理员能看到。维护服务器的人员在运行和排查问题时可能接触到已保存的数据。')],
+    ['user',tr('Account','账号信息'),tr('We store your username and a one-way hash of your password. If you post in the forum we also store the name you enter. We do not ask for your phone number, e-mail address or bank details.','我们保存用户名，以及经过单向加密处理的密码。在论坛发帖时，还会保存你填写的姓名。我们不收集手机号、邮箱或银行卡信息。')],
+    ['layers',tr('What you create','你创建的内容'),tr('Strategies and their code, backtests, paper accounts, follows, forum posts, likes, comments and feedback are stored so the features work.','策略与代码、回测结果、模拟账户、关注、论坛帖子、点赞、评论和反馈会保存在平台，用于提供相应功能。')],
+    ['users',tr('Who can see it','谁能看到'),tr('Forum posts and comments on public strategies are visible to everyone, including guests, with your username. Your name is shown only to signed-in members. Strategies are visible to others only after you publish them. Your feedback is visible to you and the administrators. Staff who maintain the server can access stored data when needed to run or repair it.','论坛帖子和公开策略下的评论对所有人可见，包括未登录的访客，并显示你的用户名。姓名只对登录用户显示。策略在你发布后才对他人可见。反馈只有你和管理员能看到。维护服务器的人员在运行和排查问题时可能接触到已保存的数据。')],
     ['lock',tr('Cookies and browser storage','Cookie 与浏览器存储'),tr('One sign-in cookie keeps you logged in for up to 24 hours. Language, theme and Studio layout are saved in your browser. We use no advertising or tracking cookies.','登录后使用一个 Cookie 保持登录状态，最长 24 小时。语言、主题和工作台布局保存在你的浏览器中。我们不使用广告或跟踪 Cookie。')],
     ['terminal',tr('Logs','访问日志'),tr('Server logs may record IP address, time and requested address. They are used for security and troubleshooting.','服务器日志可能记录 IP 地址、访问时间和请求地址，用于安全防护和排查问题。')],
     ['compass',tr('Other websites','第三方网站'),tr('Some institution logos on the home page load from openfinarena.com, Google and Wikimedia. Those sites receive your IP address when the images load.','首页的部分机构标识从 openfinarena.com、Google 和 Wikimedia 加载，加载图片时这些网站会获得你的 IP 地址。')],
     ['chat',tr('AI features','AI 功能'),tr('AI chat is not connected yet. We will update this page before it is, to explain what is sent to the model.','AI 对话尚未接入。接入前我们会更新本页，说明哪些内容会发送给模型。')],
-    ['trash',tr('Deleting your data','删除数据'),tr('You can delete your comments and withdraw published strategies yourself. To delete your account, ask us through the feedback page.','你可以自行删除评论、撤回已发布的策略。如需删除账号，请通过反馈页联系我们。')]]]
+    ['trash',tr('Deleting your data','删除数据'),tr('You can delete your posts and comments and withdraw published strategies yourself. To delete your account, ask us through the feedback page.','你可以自行删除帖子和评论、撤回已发布的策略。如需删除账号，请通过反馈页联系我们。')]]]
 });
 function legalPage(name){
   const [title,icon,lead,items]=legalText()[name];
@@ -3102,6 +3182,259 @@ async function feedbackList(serial){
     $('feedbackList').innerHTML=`<h3>${all?tr('All feedback','全部反馈'):tr('Sent by you','我提交的')} · ${items.length}</h3>${items.map(f=>`<section><i data-tip="${kinds[f.kind]?.[1]||''}">${ic(kinds[f.kind]?.[0]||'chat')}</i><div><small>${all?`<span class="username">${esc(f.author)}</span> · `:''}${new Date(f.created).toLocaleString(currentLang)}</small><p class="strategyName">${esc(f.text)}</p></div></section>`).join('')}`;
   }catch(e){if(serial===viewSerial)$('feedbackList').textContent=e.message}
 }
+// Forum. Drafts live here so that logging in or switching pages does not lose them.
+const forum={sort:'hot',strategy:null,items:[],next:null,drafts:{},picked:new Map(),catalog:[]};
+const postLimit=1000;
+function ago(value){
+  const minutes=Math.floor((Date.now()-new Date(value))/60000);
+  if(minutes<1)return tr('now','刚刚');
+  if(minutes<60)return tr(minutes+'m',minutes+' 分钟');
+  if(minutes<1440)return tr(Math.floor(minutes/60)+'h',Math.floor(minutes/60)+' 小时');
+  if(minutes<10080)return tr(Math.floor(minutes/1440)+'d',Math.floor(minutes/1440)+' 天');
+  return new Date(value).toLocaleDateString(currentLang);
+}
+// Splits text at "@name", longest names first, so one name inside another is not cut short.
+function splitMentions(text,names){
+  const parts=[],known=[...names].sort((a,b)=>b.length-a.length);
+  let from=0,at=text.indexOf('@');
+  while(at>=0){
+    const name=known.find(n=>text.startsWith(n,at+1));
+    if(name){
+      if(at>from)parts.push({text:text.slice(from,at)});
+      parts.push({name});from=at+1+name.length;
+    }
+    at=text.indexOf('@',Math.max(from,at+1));
+  }
+  if(from<text.length)parts.push({text:text.slice(from)});
+  return parts;
+}
+function postText(p){
+  const ids=new Map(p.strategies.map(s=>[s.label,s.id]));
+  return splitMentions(p.text,ids.keys()).map(x=>x.name===undefined?esc(x.text):ids.get(x.name)?`<a class="at" href="#A-Shares/${esc(ids.get(x.name))}">@${esc(x.name)}</a>`:`<span class="at off" title="${tr('No longer public','该策略已不再公开')}">@${esc(x.name)}</span>`).join('');
+}
+function mentioned(text){
+  const byName=new Map();
+  for(const v of forum.catalog)if(!byName.has(v.name))byName.set(v.name,v.id);
+  for(const [name,id] of forum.picked)byName.set(name,id);
+  return [...new Set(splitMentions(text,byName.keys()).filter(x=>x.name!==undefined).map(x=>x.name))].map(name=>({name,id:byName.get(name)}));
+}
+function strategyQuote(id){
+  const v=forum.catalog.find(x=>x.id===id);
+  if(!v)return '';
+  const annual=v.shared?.metrics?.full?.annualized;
+  return `<a class="quote" href="#A-Shares/${esc(id)}">${tile(glyph(v))}<span><b class="strategyName">${esc(v.name)}</b><small>${sourceName(v)}</small></span>${annual==null?'':`<span class="end"><b class="${signed(annual)}">${percentShort(annual)}</b><small>${tr('Annualized','年化收益')}</small></span>`}</a>`;
+}
+function postCard(p,view='list'){
+  const name=p.name||'@'+p.username,open=view==='list'||view==='brief';
+  const count=n=>n?`<span>${n}</span>`:'';
+  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(p.id)}"`:''}><span class="avatar">${esc([...(p.name||p.username)][0].toUpperCase())}</span><div>
+    <div class="by"><b class="username">${esc(name)}</b>${p.name?`<span class="username">@${esc(p.username)}</span>`:''}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
+    <p class="strategyName">${postText(p)}</p>
+    ${view==='brief'?'':p.strategies.filter(s=>s.id).slice(0,2).map(s=>strategyQuote(s.id)).join('')}
+    <div class="acts">${view==='reply'?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
+     <button class="sb like ${p.liked?'on':''}" data-like="${esc(p.id)}" aria-pressed="${p.liked}" title="${tr('Like','点赞')}" aria-label="${tr('Like','点赞')} ${p.likes}">${ic('heart')}${count(p.likes)}</button>
+     ${view==='reply'?'':`<button class="sb" data-link="${esc(p.id)}" title="${tr('Copy link','复制链接')}" aria-label="${tr('Copy link','复制链接')}">${ic('link')}</button>`}
+     ${p.can_delete?`<button class="sb" data-drop="${esc(p.id)}" title="${tr('Delete','删除')}" aria-label="${tr('Delete','删除')}">${ic('trash')}</button>`:''}</div></div></article>`;
+}
+function composer(key){
+  const reply=!!key,initial=account?[...(account.name||account.username)][0].toUpperCase():'';
+  return `<form class="compose" data-key="${esc(key)}"><span class="avatar">${account?esc(initial):ic('user')}</span><div>
+    <textarea rows="${reply?1:2}" maxlength="${postLimit}" aria-label="${reply?tr('Your reply','回复内容'):tr('Your post','帖子内容')}" placeholder="${reply?tr('Post your reply','写下你的回复'):tr('What are you thinking about? Type @ to mention a strategy','想聊点什么？输入 @ 可以提到策略')}">${esc(forum.drafts[key]||'')}</textarea>
+    <div class="atList" role="listbox" hidden></div>
+    <div class="linked"></div>
+    <div class="acts"><button type="button" class="sb" data-at title="${tr('Mention a strategy','提到策略')}" aria-label="${tr('Mention a strategy','提到策略')}">${ic('at')}</button><small class="left"></small><small class="fault" role="alert"></small><button class="dark">${!account?tr('Log in','登录'):reply?tr('Reply','回复'):tr('Post','发布')}</button></div></div></form>`;
+}
+function bindComposer(form){
+  const key=form.dataset.key,area=form.querySelector('textarea'),list=form.querySelector('.atList');
+  let options=[],active=0;
+  const close=()=>{list.hidden=true;options=[]};
+  const query=()=>/@([^@\n]{0,40})$/.exec(area.value.slice(0,area.selectionStart));
+  const mark=()=>[...list.children].forEach((n,i)=>{n.setAttribute('aria-selected',i===active);n.classList.toggle('on',i===active)});
+  const suggest=()=>{
+    const found=query(),q=found?.[1].toLowerCase();
+    options=found&&!forum.catalog.some(v=>q.startsWith(v.name.toLowerCase()))?forum.catalog.filter(v=>v.name.toLowerCase().includes(q)).slice(0,6):[];
+    active=0;list.hidden=!options.length;
+    list.innerHTML=options.map((v,i)=>`<button type="button" class="sb" role="option" data-i="${i}">${tile(glyph(v))}<span class="strategyName">${esc(v.name)}</span><small>${sourceName(v)}</small></button>`).join('');
+    mark();
+  };
+  const paint=()=>{
+    area.style.height='';area.style.height=area.scrollHeight+'px';
+    const left=postLimit-area.value.length;
+    form.querySelector('.left').textContent=left<=100?left:'';
+    form.querySelector('.dark').disabled=!!account&&!area.value.trim();
+    form.querySelector('.linked').innerHTML=mentioned(area.value).map(s=>`<span class="strategyName">${ic('link')}${esc(s.name)}</span>`).join('');
+  };
+  const pick=v=>{
+    const end=area.selectionStart,start=query()?end-query()[0].length:end;
+    area.setRangeText('@'+v.name+' ',start,end,'end');
+    forum.picked.set(v.name,v.id);forum.drafts[key]=area.value;
+    close();paint();area.focus();
+  };
+  area.oninput=()=>{forum.drafts[key]=area.value;form.querySelector('.fault').textContent='';paint();suggest()};
+  area.onclick=suggest;
+  area.onkeydown=e=>{
+    if(e.isComposing)return;
+    if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();form.requestSubmit();return}
+    if(list.hidden)return;
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();active=(active+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;mark()}
+    else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();pick(options[active])}
+    else if(e.key==='Escape'){e.preventDefault();close()}
+  };
+  area.onblur=()=>setTimeout(()=>{if(!form.contains(document.activeElement))close()},150);
+  list.onmousedown=e=>e.preventDefault();
+  list.onclick=e=>{const b=e.target.closest('[data-i]');if(b)pick(options[+b.dataset.i])};
+  form.querySelector('[data-at]').onclick=()=>{
+    area.focus();
+    if(!query()){area.setRangeText('@',area.selectionStart,area.selectionEnd,'end');forum.drafts[key]=area.value}
+    paint();suggest();
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!account)return backendAction(()=>render());
+    if(area.value.trim())sendPost(key);
+  };
+  paint();
+}
+async function sendPost(key){
+  if(!account.name)return nameDialog(()=>sendPost(key),tr('Save and post','保存并发布'));
+  const form=find(`.compose[data-key="${key}"]`),button=form?.querySelector('.dark'),text=forum.drafts[key]||'';
+  if(button?.disabled||!text.trim())return;
+  if(button)button.disabled=true;
+  try{
+    await api('/posts',{text,parent_id:key||undefined,strategies:mentioned(text).map(s=>s.id)});
+    delete forum.drafts[key];
+    if(!key)forum.sort='new';
+    toast(key?tr('Reply posted','已回复'):tr('Posted','已发布'));
+    if(page==='Forum')render();
+  }catch(e){
+    if(!form?.isConnected){toast(e.message);return}
+    button.disabled=false;
+    form.querySelector('.fault').textContent=e.status===429?tr('Too many posts. Try again in a minute.','发布太频繁，请一分钟后再试'):e.status===404?tr('This post was removed.','这条帖子已被删除'):e.status===400?tr('A mentioned strategy is not available, or there are more than five.','提到的策略不可用，或超过了 5 个'):e.message;
+  }
+}
+function nameDialog(then,label=tr('Save','保存')){
+  const d=$('modal');
+  d.innerHTML=`<div class="bar"><h2>${tr('Your name','你的姓名')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
+    <form id="nameForm"><p>${tr('The forum uses real names. Members see it next to your username. Guests see only the username.','论坛采用实名发帖。登录用户会看到你的姓名和用户名，访客只能看到用户名。')}</p>
+    <label>${tr('Real name','真实姓名')}<input id="realName" autocomplete="name" required minlength="2" maxlength="40" value="${esc(account.name||'')}"></label>
+    <button class="dark">${label}</button><p role="alert" id="nameErr"></p></form>`;
+  $('nameForm').onsubmit=async e=>{
+    e.preventDefault();
+    try{
+      account=await api('/me/name',{name:$('realName').value});
+      d.close();then();
+    }catch(err){$('nameErr').textContent=err.status===400?tr('Use letters only, at least two.','请填写真实姓名，至少两个字，不含数字和符号'):err.message}
+  };
+  if(!d.open)d.showModal();
+  $('realName').focus();
+}
+function showPost(id,reply){forum.focus=!!reply;pilot=id;go('Forum',true)}
+function forumAbout(id){pilot=null;forum.strategy=id;page='Forum';render();scrollTo(0,0)}
+function discuss(id,name){
+  if(!forum.drafts['']?.trim()){forum.drafts['']=forum.prefill='@'+name+' ';forum.picked.set(name,id)}
+  forumAbout(id);
+}
+function removePost(id){
+  const d=$('modal');
+  d.innerHTML=`<h2>${tr('Delete this?','确定删除？')}</h2><p>${tr('It cannot be restored. Replies to a deleted post are hidden too.','删除后无法恢复。删除帖子时，下面的回复也不再显示。')}</p><div class="row"><button class="dark" id="dropPost">${tr('Delete','删除')}</button><button onclick="modal.close()">${tr('Cancel','取消')}</button></div>`;
+  $('dropPost').onclick=async()=>{
+    $('dropPost').disabled=true;
+    try{
+      await api('/posts/'+id+'/delete',null);d.close();toast(tr('Deleted','已删除'));
+      if(page==='Forum'&&pilot===id)go('Forum');else render();
+    }catch(e){d.close();toast(e.message)}
+  };
+  d.showModal();
+}
+async function likePost(id){
+  const buttons=[...document.querySelectorAll(`[data-like="${id}"]`)],liked=!buttons[0].classList.contains('on');
+  if(buttons[0].disabled)return;
+  buttons.forEach(b=>b.disabled=true);
+  try{
+    const r=await api('/posts/'+id+'/like',{liked});
+    for(const b of buttons){
+      b.classList.toggle('on',r.liked);b.setAttribute('aria-pressed',r.liked);
+      b.setAttribute('aria-label',tr('Like','点赞')+' '+r.likes);
+      b.innerHTML=ic('heart')+(r.likes?`<span>${r.likes}</span>`:'');
+    }
+  }catch(e){toast(e.status===404?tr('This post was removed.','这条帖子已被删除'):e.message)}
+  buttons.forEach(b=>b.disabled=false);
+}
+async function copyPostLink(id){
+  const url=location.origin+location.pathname+'#Forum/'+id;
+  try{await navigator.clipboard.writeText(url);toast(tr('Link copied','链接已复制'))}catch{toast(url)}
+}
+document.addEventListener('click',e=>{
+  const post=e.target.closest?.('.post');
+  if(!post)return;
+  const b=e.target.closest('button');
+  if(b){
+    const {like,reply,link,drop}=b.dataset;
+    if(like)account?likePost(like):backendAction(()=>render());
+    else if(link)copyPostLink(link);
+    else if(drop)removePost(drop);
+    else if(reply){const box=pilot===reply&&page==='Forum'&&find('.compose textarea');if(box)box.focus();else showPost(reply,true)}
+  }else if(post.dataset.open&&!e.target.closest('a')&&!String(getSelection()))showPost(post.dataset.open);
+});
+async function forumPage(serial){
+  const app=$('app'),id=pilot;
+  app.innerHTML=`<div class="forum"><section class="feed" aria-label="${tr('Forum','论坛')}"><div class="feedHead">${id||forum.strategy?iconButton('back',tr('All posts','返回论坛'),"go('Forum')"):''}<h2 id="feedTitle">${id?tr('Post','帖子'):tr('Forum','论坛')}</h2>
+     ${id?'':`<div class="tabs" role="group" aria-label="${tr('Order','排序')}">${[['hot',tr('Popular','热门')],['new',tr('Latest','最新')]].map(([k,n])=>`<button class="sb ${forum.sort===k?'on':''}" aria-pressed="${forum.sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>`}</div>
+     <div id="feedTop">${id?'':composer('')}</div><div id="feedList" aria-live="polite"><p class="feedNote">${tr('Loading…','加载中…')}</p></div></section>
+    <aside class="feedSide" id="feedSide"></aside></div>`;
+  app.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{forum.sort=b.dataset.sort;render()});
+  const root=find('#feedTop .compose');
+  if(root)bindComposer(root);
+  const query=offset=>'/posts?sort='+forum.sort+'&offset='+offset+(forum.strategy?'&strategy='+encodeURIComponent(forum.strategy):'');
+  try{
+    const [data,top,list]=await Promise.all([api(id?'/posts/'+id:query(0)),api('/posts/trending'),api('/strategies')]);
+    if(serial!==viewSerial)return;
+    pilotCatalog=list;
+    forum.catalog=list.filter(v=>isPublic(v)&&!v.hidden);
+    $('feedSide').innerHTML=top.length?`<h3>${tr('Being discussed','正在热议')}</h3>${top.map(s=>`<button class="sb" data-about="${esc(s.id)}"><b class="strategyName">${esc(s.name)}</b><small>${tr(s.posts+(s.posts===1?' post':' posts'),s.posts+' 条帖子')}</small></button>`).join('')}`:'';
+    $('feedSide').onclick=e=>{const b=e.target.closest('[data-about]');if(b)forumAbout(b.dataset.about)};
+    if(id){
+      $('feedTop').innerHTML=postCard(data.post,'full')+composer(id);
+      bindComposer(find('#feedTop .compose'));
+      $('feedList').innerHTML=data.replies.map(p=>postCard(p,'reply')).join('')||`<p class="feedNote">${tr('No replies yet','还没有回复')}</p>`;
+      if(forum.focus)find('#feedTop textarea').focus();
+      forum.focus=false;
+      return;
+    }
+    if(forum.strategy){
+      const v=forum.catalog.find(x=>x.id===forum.strategy);
+      $('feedTitle').textContent=v?v.name:tr('Strategy','策略');$('feedTitle').className='strategyName';
+      if(v)$('feedTop').insertAdjacentHTML('afterbegin','<div class="aboutCard">'+strategyQuote(v.id)+'</div>');
+    }
+    bindComposer(find('#feedTop .compose'));
+    const show=({items,next},more)=>{
+      const box=$('feedList'),seen=new Set([...box.querySelectorAll('.post')].map(n=>n.dataset.post));
+      if(!more)box.innerHTML='';
+      box.querySelector('.more')?.remove();
+      box.insertAdjacentHTML('beforeend',items.filter(p=>!more||!seen.has(p.id)).map(p=>postCard(p)).join('')+(next==null?'':`<button class="sb more">${tr('Show more','加载更多')}</button>`));
+      if(!box.children.length)box.innerHTML=`<p class="feedNote">${forum.strategy?tr('No posts about this strategy yet','还没有讨论这个策略的帖子'):tr('No posts yet. Write the first one.','还没有帖子，来发第一条吧')}</p>`;
+      const button=box.querySelector('.more');
+      if(button)button.onclick=async()=>{
+        button.disabled=true;
+        try{const page=await api(query(next));if(serial===viewSerial)show(page,true)}catch(e){button.disabled=false;toast(e.message)}
+      };
+    };
+    show(data);
+  }catch(e){
+    if(serial!==viewSerial)return;
+    $('feedTop').innerHTML=id?'':$('feedTop').innerHTML;
+    $('feedList').innerHTML=`<p class="feedNote">${id&&e.status===404?tr('This post was removed or does not exist.','这条帖子已被删除或不存在'):esc(e.message)}</p>`;
+  }
+}
+async function hotPosts(v,serial){
+  const {items,next}=await api('/posts?limit=3&strategy='+encodeURIComponent(v.id));
+  const box=$('hotPosts');
+  if(serial!==viewSerial||!box)return;
+  box.innerHTML=`<div class="bar"><h3>${tr('Popular posts','热门帖子')}</h3><div class="row"><button class="sb" id="hotWrite">${ic('chat')}${tr('Write a post','发帖讨论')}</button>${items.length?`<button class="sb" id="hotAll">${next==null?tr('Open in forum','在论坛查看'):tr('View all','查看全部')}${ic('arrow')}</button>`:''}</div></div>
+    ${items.map(p=>postCard(p,'brief')).join('')||`<p class="feedNote">${tr('Nobody has posted about this strategy yet','还没有人讨论这个策略')}</p>`}`;
+  $('hotWrite').onclick=()=>discuss(v.id,v.name);
+  if($('hotAll'))$('hotAll').onclick=()=>forumAbout(v.id);
+}
 async function boot(){
   try{account=await api('/me')}catch(e){if(e.status!==401)toast(e.message)}
   readRoute();
@@ -3110,6 +3443,7 @@ const zh={
  "Home":"首页",
  "Explore":"策略广场",
  "Studio":"工作台",
+ "Forum":"论坛",
  "My Pilot":"我的领航员",
  "National University of Singapore":"新加坡国立大学",
  "Nanyang Technological University":"南洋理工大学",
@@ -3184,7 +3518,7 @@ async function setLanguage(lang){
   storage.setItem('oip-language',lang);
   localize();
   if(!viewSerial)return;
-  if(['Home','Terms','Privacy','Feedback'].includes(page)){render();return}
+  if(['Home','Forum','Terms','Privacy','Feedback'].includes(page)){render();return}
   const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
   const form=$('paramsForm')||$('generateForm');
   const values=form?new FormData(form):null;

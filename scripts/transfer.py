@@ -16,7 +16,7 @@ from oip.db import Base, engine
 from sqlalchemy.ext.asyncio import create_async_engine
 
 TABLES = Base.metadata.sorted_tables
-REVISION = "8b1f4e60c2d7"
+REVISION = "3e7a91d5f4b8"
 
 
 def encode(obj):

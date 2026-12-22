@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import secrets
+import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -51,6 +52,10 @@ async def authenticate(apikey, required_scopes=None):
             return {"sub": uid, "session": digest(apikey)}
 
 
+def profile(account):
+    return {"username": account.username, "name": account.real_name}
+
+
 async def issue(session, account, status):
     token = secrets.token_urlsafe(32)
     await session.flush()
@@ -62,7 +67,7 @@ async def issue(session, account, status):
             expires=now() + timedelta(seconds=lifetime),
         )
     )
-    response = JSONResponse({"username": account.username}, status_code=status)
+    response = JSONResponse(profile(account), status_code=status)
     response.set_cookie(
         "oip",
         token,
@@ -116,7 +121,20 @@ async def logout(user, token_info, **kwargs):
 
 async def me(user):
     async with Session() as session:
-        return {"username": (await session.get(User, user)).username}
+        return profile(await session.get(User, user))
+
+
+async def rename(user, body, **kwargs):
+    """Store the name shown to members next to forum posts. It is not verified."""
+    name = " ".join(body["name"].split())
+    if sum(c.isalpha() for c in name) < 2 or not all(
+        c.isalpha() or unicodedata.category(c) == "Mn" or c in " .·'’-" for c in name
+    ):
+        return {"detail": "Enter your real name using letters only"}, 400
+    async with Session.begin() as session:
+        account = await session.get(User, user)
+        account.real_name = name
+        return profile(account)
 
 
 def access(user):
