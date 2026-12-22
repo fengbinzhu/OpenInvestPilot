@@ -36,13 +36,14 @@ OIP_TIMEOUT=900
 OIP_GENERATION_TIMEOUT=21600
 OIP_REPLAY=0
 OIP_AUTH_LIMIT=30
+OIP_API_WORKERS=4
 EOF
 dc() { docker compose -p oip --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
 dc config -q
 dc build api
 ```
 
-生产模式强制安全 Cookie。MySQL 连接由 Compose 注入，使用随机十六进制密码避免 URL 转义问题。新版本构建前更新 OIP_SHA。不要输出完整的 compose config 或容器环境。nginx 监听 HTTP 并跳转 HTTPS，静态页直接从只读 index.html 提供，/api 转发到内部 API。MySQL 和 API 不发布主机端口。跨主机数据库另配受信 TLS 和访问控制。
+生产模式强制安全 Cookie。MySQL 连接由 Compose 注入，使用随机十六进制密码避免 URL 转义问题。新版本构建前更新 OIP_SHA。不要输出完整的 compose config 或容器环境。nginx 监听 HTTP 并跳转 HTTPS，静态页和 web 目录以只读方式直接提供，/api 转发到内部 API。MySQL 和 API 不发布主机端口。跨主机数据库另配受信 TLS 和访问控制。
 
 ## 首启、导入和管理员
 

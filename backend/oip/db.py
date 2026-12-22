@@ -251,6 +251,13 @@ class Media(Base):
     created: Mapped[datetime] = mapped_column(default=now)
 
 
+class AuthAttempt(Base):
+    __tablename__ = "auth_attempts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(index=True)
+    created: Mapped[datetime] = mapped_column(default=now, index=True)
+
+
 class DailyState(Base):
     __tablename__ = "daily_state"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)

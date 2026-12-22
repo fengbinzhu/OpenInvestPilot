@@ -1,10 +1,12 @@
 """Release checks on synthetic data only."""
 
+import re
+
 import pytest
-from oip.api.system import attempts
-from oip.db import Session, User
+from oip.config import ROOT
+from oip.db import AuthAttempt, Session, User
 from oip.runtime import validate
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from test_api import client, register
 
 
@@ -42,9 +44,31 @@ async def test_system_endpoints(monkeypatch, tmp_path):
         assert (await c.get("/api/health")).status_code == 503
 
 
+async def test_page_files():
+    async with client() as c:
+        page = await c.get("/")
+        files = re.findall(r'(?:src|href)="(/web/[^"]+)"', page.text)
+        assert page.headers["cache-control"] == "no-cache"
+        assert {p.name for p in (ROOT / "web").iterdir()} == {
+            f.rsplit("/", 1)[1] for f in files
+        }
+        for file in files:
+            reply = await c.get(file)
+            assert reply.status_code == 200, file
+            assert reply.headers["cache-control"] == "no-cache"
+            assert reply.headers["content-type"].startswith(
+                "text/css" if file.endswith(".css") else "text/javascript"
+            )
+        tag = {"If-None-Match": reply.headers["etag"]}
+        assert (await c.get(file, headers=tag)).status_code == 304
+        assert (await c.get("/web/..%2findex.html")).status_code == 404
+        assert (await c.get("/web/none.js")).status_code == 404
+
+
 @pytest.mark.parametrize("route", ["register", "login"])
 async def test_auth_rate_limit(monkeypatch, route):
-    attempts.clear()
+    async with Session.begin() as db:
+        await db.execute(delete(AuthAttempt))
     monkeypatch.setenv("OIP_AUTH_LIMIT", "1")
     try:
         async with client() as c:
@@ -52,7 +76,8 @@ async def test_auth_rate_limit(monkeypatch, route):
             assert (await c.post(path, json={})).status_code == 400
             assert (await c.post(path, json={})).status_code == 429
     finally:
-        attempts.clear()
+        async with Session.begin() as db:
+            await db.execute(delete(AuthAttempt))
 
 
 async def test_feedback():

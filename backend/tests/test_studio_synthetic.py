@@ -297,7 +297,7 @@ async def test_studio_and_community(monkeypatch):
         text = "<img src=x onerror=alert(1)>"
         c = (await b.post(thread, json={"text": text})).json()["id"]
         assert (await guest.get(thread)).json()[0]["text"] == text
-        assert "esc(c.text" in (ROOT / "index.html").read_text("utf8")
+        assert "esc(c.text" in (ROOT / "web/strategy.js").read_text("utf8")
         reply = (await a.post(thread, json={"text": "reply", "parent_id": c})).json()[
             "id"
         ]

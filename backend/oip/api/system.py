@@ -1,37 +1,44 @@
 import asyncio
 import logging
 import os
-from collections import defaultdict, deque
-from time import monotonic
+from datetime import timedelta
 
-from oip.db import DailyState, Session
-from oip.market import Market
+from sqlalchemy import delete, func, select
 
-attempts = defaultdict(deque)
+from oip.api.handlers import digest
+from oip.db import AuthAttempt, DailyState, Session, now
+from oip.market import current_market
 
 
-def limited(key):
-    now = monotonic()
-    if len(attempts) > 4096:
-        for old in list(attempts):
-            if attempts[old][-1] <= now - 60:
-                del attempts[old]
-        if key not in attempts and len(attempts) > 4096:
-            return True
-    queue = attempts[key]
-    while queue and queue[0] <= now - 60:
-        queue.popleft()
-    if len(queue) >= int(os.getenv("OIP_AUTH_LIMIT", "30")):
+async def limited(route, client):
+    """Count recent attempts in the database, so all API processes share one limit."""
+    key = digest(f"{route} {client}")  # The address itself is not stored
+    since = now() - timedelta(seconds=60)
+    async with Session.begin() as db:
+        old = select(AuthAttempt.id).where(AuthAttempt.created <= since).limit(500)
+        if ids := (await db.scalars(old)).all():
+            await db.execute(delete(AuthAttempt).where(AuthAttempt.id.in_(ids)))
+    async with Session.begin() as db:
+        attempt = AuthAttempt(key=key)
+        db.add(attempt)
+    async with Session.begin() as db:
+        count = await db.scalar(
+            select(func.count()).where(
+                AuthAttempt.key == key, AuthAttempt.created > since
+            )
+        )
+        if count <= int(os.getenv("OIP_AUTH_LIMIT", "30")):
+            return False
+        # A refused attempt does not extend the wait.
+        await db.execute(delete(AuthAttempt).where(AuthAttempt.id == attempt.id))
         return True
-    queue.append(now)
-    return False
 
 
 async def health():
     try:
         async with Session() as db:
             state = await db.get(DailyState, 1)
-        market = await asyncio.to_thread(Market)
+        market = await asyncio.to_thread(current_market)
         asof = state.asof.isoformat() if state and state.asof else None
         ok = bool(
             market.last and (not asof or (asof in market.dates and asof <= market.last))
