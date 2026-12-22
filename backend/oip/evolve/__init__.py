@@ -31,6 +31,7 @@ LEASE = 120  # Seconds without a sign of life before another worker takes over
 STARTS = 5
 REPAIRS = 2
 WAITS = (5, 20, 60)
+ANSWER = 1200  # Seconds. Reasoning models can take over ten minutes for a whole file
 POINTS = 160
 DAYS = (120, 60)  # Fewest sessions to train and to test
 
@@ -153,8 +154,9 @@ class Run:
         for wait in (*WAITS, None):
             usage, parts = {}, []
             try:
-                async with asyncio.timeout(chat.TOTAL), chat.connect() as http:
-                    async for text in chat.ask(http, messages, usage):
+                async with asyncio.timeout(ANSWER), chat.connect() as http:
+                    effort = os.getenv("OIP_EVOLVE_EFFORT")
+                    async for text in chat.ask(http, messages, usage, effort):
                         parts.append(text)
                 if answer := "".join(parts).strip():
                     return answer

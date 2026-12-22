@@ -34,7 +34,9 @@ def split(answer):
 def note(answer):
     text = re.split(r"```|<{3,}\s*SEARCH", answer, maxsplit=1)[0].strip()
     lines = [x.strip(" *#->") for x in text.splitlines() if x.strip(" *#->")]
-    return lines[0][:200] if lines else ""
+    text = lines[0] if lines else ""
+    # Drop a closing "Here is the full code:".
+    return re.sub(r"(?<=[。.!！])[^。.!！]*[:：]$", "", text)[:200]
 
 
 def apply(code, answer):

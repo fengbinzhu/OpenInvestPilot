@@ -34,6 +34,10 @@ def test_edits():
     answer = "<think>x</think>\n**Fewer trades.**\n```python\nclass A:\n    pass\n```"
     assert split(answer) == ("Fewer trades.", "class A:\n    pass\n")
     assert split("nothing")[1] is None
+    assert (
+        split("卖得更早。以下是完整代码：\n```python\nclass A: 1\n```")[0]
+        == "卖得更早。"
+    )
 
 
 def curve(days, growth):
@@ -159,6 +163,7 @@ async def begin(c, code=GOOD, **changes):
 async def test_evolution(monkeypatch, quick):
     model = Writer(monkeypatch)
     model.broken = True
+    monkeypatch.setenv("OIP_EVOLVE_EFFORT", "low")
     async with client() as c, client() as other:
         assert (await c.get("/api/evolutions")).status_code == 401
         await register(c)
@@ -192,6 +197,7 @@ async def test_evolution(monkeypatch, quick):
         assert done["best"] == max(done["items"], key=lambda i: i["score"])["n"] > 0
         assert set(done["test_result"]) == {"base", "best"}
         assert done["tokens"]["input"] > 0
+        assert all(s["reasoning_effort"] == "low" for s in model.seen)
         assert not {"memory", "floor"} & set(done)
         # The test period is only touched after the search has ended.
         assert [s for _, s in quick] == ["2025-03-03"] * 4 + ["2025-03-21"] * 2

@@ -59,7 +59,7 @@ LIMITS = """The file must follow these rules or it is rejected:
 - No files, network, printing, format(), global, nonlocal, match, nested classes or names starting with two underscores except __init__. Never read attributes starting with an underscore unless this file sets them on self. getattr and hasattr need one plain public string.
 
 Useful Strategy members: self.subscribe(symbol) in on_start; self.get_history(count=, symbol=, field="close") returns an array, oldest first, possibly shorter than count; self.get_history_map(count=, symbols=, field=) returns a dict of arrays; fields are open, high, low, close, volume; self.get_position(symbol); self.positions; self.equity; self.cash; self.buy(symbol=, quantity=); self.sell(symbol=, quantity=); self.order_target_percent(symbol=, target_percent=); self.close_position(symbol=). At most 252 past bars are available. Orders fill on the next session, lots are 100 shares, T+1 applies and there is no short selling. No fundamentals, news or minute bars exist. Prices are backward adjusted and therefore higher than market quotes. For example sh.600519 (Kweichow Moutai) is near 10,000 per share, so one lot costs more than the starting cash of 1,000,000 and a strategy on it never trades. Warn the user and suggest another stock in that case.
-Timing: subscribe to "target_symbol" and use bar.symbol and bar.close. Cross section: subscribe to every code in self.all_symbols; self.date2symbols[trading_date] lists the CSI 300 members on that day. trading_date is a datetime.date, so for example trading_date.isocalendar()[:2] identifies a week and trading_date.month a month. In on_bar the same date is self.now.date(). Guard against short histories and missing codes. Sell before buying when rotating.
+Timing: subscribe to "target_symbol" and use bar.symbol and bar.close. Cross section: subscribe to every code in self.all_symbols; self.date2symbols[trading_date] lists the CSI 300 members on that day (only this lookup works, it has no get method). trading_date is a datetime.date, so for example trading_date.isocalendar()[:2] identifies a week and trading_date.month a month. In on_bar the same date is self.now.date(). Guard against short histories and missing codes. Sell before buying when rotating.
 """
 
 NEW = """
@@ -200,13 +200,15 @@ class Upstream(Exception):
     pass
 
 
-async def ask(http, messages, usage):
+async def ask(http, messages, usage, effort=None):
     """Yield text pieces of one model answer."""
     url = os.environ["OIP_AI_URL"].rstrip("/")
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"
     headers = {"Authorization": "Bearer " + os.environ["OIP_AI_KEY"]}
     body = {"model": os.environ["OIP_AI_MODEL"], "messages": messages, "stream": True}
+    if effort:
+        body["reasoning_effort"] = effort
     size = 0
     async with http.stream("POST", url, headers=headers, json=body) as reply:
         if reply.status_code != 200:

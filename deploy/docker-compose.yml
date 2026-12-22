@@ -121,6 +121,7 @@ services:
       OIP_AI_URL: ${OIP_AI_URL:-}
       OIP_AI_KEY: ${OIP_AI_KEY:-}
       OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+      OIP_EVOLVE_EFFORT: ${OIP_EVOLVE_EFFORT:-}
     command: ["python","-m","oip.evolve"]
     healthcheck:
       <<: *probe

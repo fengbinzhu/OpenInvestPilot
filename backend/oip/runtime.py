@@ -101,6 +101,8 @@ def validate(role):
     ai = [os.getenv(k) or "" for k in ("OIP_AI_URL", "OIP_AI_KEY", "OIP_AI_MODEL")]
     if any(ai) and not (all(ai) and ai[0].startswith(("https://", "http://"))):
         raise ValueError("Set OIP_AI_URL, OIP_AI_KEY and OIP_AI_MODEL together")
+    if os.getenv("OIP_EVOLVE_EFFORT") not in {None, "", "low", "medium", "high"}:
+        raise ValueError("Invalid OIP_EVOLVE_EFFORT")
     tolerance()
     slippage()
     generation_timeout()
