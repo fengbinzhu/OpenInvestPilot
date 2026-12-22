@@ -117,6 +117,45 @@ paths:
       responses:
         '200': {description: delete comment response}
         '404': {description: Resource not visible}
+  /feedback:
+    get:
+      operationId: oip.api.feedback.items
+      responses:
+        '200':
+          description: Own messages, or every message for administrators. Newest first, at most 200
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  all: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        author: {type: string}
+                        kind: {type: string}
+                        text: {type: string}
+                        created: {type: string, format: date-time}
+    post:
+      operationId: oip.api.feedback.create
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, text]
+              properties:
+                kind: {type: string, enum: [idea, experience, problem, other]}
+                text: {type: string, minLength: 1, maxLength: 2000}
+      responses:
+        '201': {description: New message identifier}
+        '429': {description: Five messages per minute per user}
   /studio:
     get:
       operationId: oip.api.studio.studio

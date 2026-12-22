@@ -205,6 +205,15 @@ class Comment(Base):
     created: Mapped[datetime] = mapped_column(default=now)
 
 
+class Feedback(Base):
+    __tablename__ = "feedback"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str]
+    text: Mapped[str] = mapped_column(Text)
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
 class DailyState(Base):
     __tablename__ = "daily_state"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
