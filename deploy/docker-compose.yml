@@ -93,6 +93,7 @@ services:
       OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
+      OIP_MEDIA_TOTAL_MB: ${OIP_MEDIA_TOTAL_MB:-5120}
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:

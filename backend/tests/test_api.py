@@ -61,7 +61,10 @@ async def test_account():
         ).status_code == 403
         creds = await register(c)
         assert (await c.post("/api/auth/register", json=creds)).status_code == 409
-        assert (await c.get("/api/me")).json() == {"username": creds["username"]}
+        assert (await c.get("/api/me")).json() == {
+            "username": creds["username"],
+            "name": None,
+        }
         token = c.cookies["oip"]
         assert (await c.post("/api/auth/logout")).status_code == 204
         assert (

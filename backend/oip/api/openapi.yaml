@@ -117,6 +117,112 @@ paths:
       responses:
         '200': {description: delete comment response}
         '404': {description: Resource not visible}
+  /me/name:
+    post:
+      operationId: oip.api.handlers.rename
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 30, description: Empty restores the username}
+      responses:
+        '200': {description: Username and nickname}
+        '400': {description: Unsupported characters}
+  /posts:
+    get:
+      operationId: oip.api.forum.items
+      parameters:
+        - {name: sort, in: query, schema: {type: string, enum: [hot, new], default: hot}}
+        - {name: strategy, in: query, schema: {type: string, maxLength: 36}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+      responses:
+        '200':
+          description: Top-level posts. The popular order covers the latest 500
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Post'}}
+                  next: {type: integer, nullable: true}
+    post:
+      operationId: oip.api.forum.create
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 1000, description: May be empty when media is attached}
+                media: {type: array, maxItems: 4, uniqueItems: true, items: {type: string, maxLength: 36}}
+                parent_id: {type: string, maxLength: 36}
+                strategies: {type: array, maxItems: 5, uniqueItems: true, items: {type: string, maxLength: 36}}
+      responses:
+        '201': {description: New post identifier}
+        '400': {description: 'Nothing to post, unknown mention or unusable media'}
+        '404': {description: Parent post not visible}
+        '429': {description: Five posts or replies per minute per user}
+  /posts/mine:
+    get:
+      operationId: oip.api.forum.mine
+      responses:
+        '200': {description: "Own totals: posts, replies and likes received"}
+  /posts/trending:
+    get:
+      operationId: oip.api.forum.trending
+      responses:
+        '200': {description: Up to five strategies most mentioned in the last 30 days}
+  /posts/{id}:
+    get:
+      operationId: oip.api.forum.detail
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Post with up to 500 replies, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  post: {$ref: '#/components/schemas/Post'}
+                  replies: {type: array, items: {$ref: '#/components/schemas/Post'}}
+        '404': {description: Post not visible}
+  /posts/{id}/like:
+    post:
+      operationId: oip.api.forum.like
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [liked]
+              properties:
+                liked: {type: boolean}
+      responses:
+        '200': {description: Current like state and count}
+        '404': {description: Post not visible}
+  /posts/{id}/delete:
+    post:
+      operationId: oip.api.forum.remove
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Post removed}
+        '403': {description: Neither author nor administrator}
+        '404': {description: Post not visible}
   /feedback:
     get:
       operationId: oip.api.feedback.items
@@ -480,6 +586,30 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Job'}
   schemas:
+    Post:
+      type: object
+      properties:
+        id: {type: string}
+        parent_id: {type: string, nullable: true}
+        text: {type: string}
+        created: {type: string, format: date-time}
+        username: {type: string}
+        name: {type: string, nullable: true, description: Nickname if set}
+        replies: {type: integer}
+        likes: {type: integer}
+        liked: {type: boolean}
+        can_delete: {type: boolean}
+        media:
+          type: array
+          description: Files served by GET /api/media/{id}
+          items: {type: object}
+        strategies:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string, nullable: true, description: Null once the strategy is no longer public}
+              label: {type: string}
     Generation:
       type: object
       required: [id, status, placeholder, position, limit]

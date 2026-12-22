@@ -1,11 +1,15 @@
 from connexion import AsyncApp
 from starlette.responses import FileResponse, JSONResponse
 
+from oip.api import media
 from oip.config import ROOT
 from oip.runtime import setup
 
 setup("api")
 api = AsyncApp(__name__)
+# Outside the specification, because its validator would buffer whole uploads.
+api.add_url_rule("/api/media", "upload", media.upload, methods=["POST"])
+api.add_url_rule("/api/media/{id}", "media", media.read, methods=["GET"])
 api.add_api("api/openapi.yaml", strict_validation=True)
 
 

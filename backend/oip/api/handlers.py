@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import secrets
+import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -51,6 +52,10 @@ async def authenticate(apikey, required_scopes=None):
             return {"sub": uid, "session": digest(apikey)}
 
 
+def profile(account):
+    return {"username": account.username, "name": account.nickname}
+
+
 async def issue(session, account, status):
     token = secrets.token_urlsafe(32)
     await session.flush()
@@ -62,7 +67,7 @@ async def issue(session, account, status):
             expires=now() + timedelta(seconds=lifetime),
         )
     )
-    response = JSONResponse({"username": account.username}, status_code=status)
+    response = JSONResponse(profile(account), status_code=status)
     response.set_cookie(
         "oip",
         token,
@@ -116,7 +121,21 @@ async def logout(user, token_info, **kwargs):
 
 async def me(user):
     async with Session() as session:
-        return {"username": (await session.get(User, user)).username}
+        return profile(await session.get(User, user))
+
+
+async def rename(user, body, **kwargs):
+    """Set the nickname shown in the forum. An empty one falls back to the username."""
+    name = " ".join(body["name"].split())
+    # Control and invisible characters could disguise a nickname. Emoji need the joiner.
+    if any(unicodedata.category(c)[0] == "C" and c != "\u200d" for c in name) or (
+        name and not any(unicodedata.category(c)[0] in "LNPS" for c in name)
+    ):
+        return {"detail": "Nickname contains unsupported characters"}, 400
+    async with Session.begin() as session:
+        account = await session.get(User, user)
+        account.nickname = name or None
+        return profile(account)
 
 
 def access(user):
