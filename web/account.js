@@ -36,7 +36,7 @@ async function logout(){
   if(ws.drafts.size&&!confirm(tr('You have unsaved code. Log out and discard it?','还有未保存的代码，退出登录会丢失。确认退出？')))return;
   try{if(account)await api('/auth/logout',null)}
   catch(e){if(e.status!==401)return toast(e.message)}
-  account=pilot=activeRun=afterLogin=null; pilotCatalog=[];ws=newStudio();
+  account=pilot=activeRun=afterLogin=null; pilotCatalog=[];ws.reply?.abort();ws=newStudio();
   Object.keys(forum.media).forEach(dropPicks);forum.drafts={};feedbackDraft.text='';
   $('modal').close();go('Explore');
 }

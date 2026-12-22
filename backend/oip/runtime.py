@@ -62,6 +62,7 @@ def validate(role):
         "OIP_SIGNAL_THRESHOLD",
         "OIP_AUTH_LIMIT",
         "OIP_MEDIA_TOTAL_MB",
+        "OIP_AI_DAILY",
         "OIP_CHILD_MEMORY_MB",
         "OIP_EQUITY_TOLERANCE",
         "OIP_SLIPPAGE_BPS",
@@ -88,12 +89,16 @@ def validate(role):
                 "OIP_CHILD_MEMORY_MB",
                 "OIP_AUTH_LIMIT",
                 "OIP_MEDIA_TOTAL_MB",
+                "OIP_AI_DAILY",
             }:
                 int(os.getenv(key, "1"))
             if key == "OIP_SIGNAL_THRESHOLD" and value > 1:
                 raise ValueError
         except ValueError:
             raise ValueError(f"Invalid {key}") from None
+    ai = [os.getenv(k) or "" for k in ("OIP_AI_URL", "OIP_AI_KEY", "OIP_AI_MODEL")]
+    if any(ai) and not (all(ai) and ai[0].startswith(("https://", "http://"))):
+        raise ValueError("Set OIP_AI_URL, OIP_AI_KEY and OIP_AI_MODEL together")
     tolerance()
     slippage()
     generation_timeout()
@@ -144,6 +149,8 @@ def setup(role):
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+    # Otherwise every chat message writes the address of the AI service to the log.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger(__name__).info("Starting %s", role)
 
 

@@ -258,6 +258,18 @@ class AuthAttempt(Base):
     created: Mapped[datetime] = mapped_column(default=now, index=True)
 
 
+class AICall(Base):
+    """Usage only. Messages and answers are not stored."""
+
+    __tablename__ = "ai_calls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    status: Mapped[str]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
 class DailyState(Base):
     __tablename__ = "daily_state"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)

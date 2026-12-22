@@ -1,7 +1,9 @@
 """Validate trusted AKQuant source without executing it in the API process."""
 
+import ast
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from oip.data import symbol
@@ -28,6 +30,25 @@ def fingerprint(path):
         if file.is_file():
             h.update(file.read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()
+
+
+def heading(code):
+    """Name, description and stock from the opening docstring of a new strategy."""
+    lines = (ast.get_docstring(ast.parse(code.removeprefix("\ufeff"))) or "").split(
+        "\n"
+    )
+    lines = [" ".join(line.split()) for line in lines if line.strip()]
+    stock = None
+    for line in lines[1:]:
+        if found := re.fullmatch(r"symbol: ?((?:[Ss][Hh]|[Ss][Zz])\.\d{6})", line):
+            stock = found[1].lower()
+            lines.remove(line)
+            break
+    return {
+        "name": lines[0][:60] if lines else "",
+        "summary": " ".join(lines[1:])[:500],
+        "symbol": stock,
+    }
 
 
 def validate_strategy(path):

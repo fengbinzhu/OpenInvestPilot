@@ -17,7 +17,7 @@ function landing(){
   <button class="mid reveal" onclick="go('Studio')">${head('work',tr('Code','策略代码'))}<code class="demoCode" id="demoCode" aria-label="${tr('Sample code','示意代码')}"></code></button>
   <button class="reveal" onclick="go('My Pilot')">${head('pulse',tr('Simulated trading','模拟交易'))}<span class="radar"><i></i><i></i><i></i><span>${ic('bell')}</span></span></button>
   <button class="reveal" onclick="browseMarket()">${head('users',tr('Community','策略社区'))}<span class="orbit"><i>${tile(0)}${tile(2)}${tile(3)}</i><i>${tile(1)}${tile(4)}${tile(5)}</i><span>${ic('compass')}</span></span></button>
-  <button class="reveal" onclick="go('Studio')">${head('chat','Agent',`<em class="soon" style="font-style:normal">${tr('Coming soon','即将接入')}</em>`)}<span class="talk"><span>${ic('sliders')}1.2 → 1.0</span><span><i></i><i></i><i></i></span></span></button></div></div></section>
+  <button class="reveal" onclick="go('Studio')">${head('chat','Agent',`<em class="soon" id="aiSoon" style="font-style:normal">${tr('Coming soon','即将接入')}</em>`)}<span class="talk"><span>${ic('sliders')}1.2 → 1.0</span><span><i></i><i></i><i></i></span></span></button></div></div></section>
  <section class="band"><div class="wrap"><div class="bandHead reveal"><h2>${tr('Strategies','精选策略')}</h2><button class="round" onclick="browseMarket()" aria-label="${tr('View all','查看全部')}" title="${tr('View all','查看全部')}">${ic('arrow')}</button></div><div id="homeStrategies" class="cards" aria-live="polite"></div></div></section>
  <section class="band"><div class="wrap"><p class="creed" id="creed" aria-label="${creedText()}">${words.map(w=>`<span aria-hidden="true">${w}</span>`).join('')}</p>
   <div class="values reveal"><div>${ic('loop')}${tr('Keeps improving','持续进化')}</div><div>${ic('shield')}${tr('Reproducible','结果可复现')}</div><div>${ic('layers')}${tr('Every version traceable','版本可追溯')}</div></div></div></section>
@@ -136,6 +136,7 @@ function initScene(){
  function start(){cancelAnimationFrame(frame);if(paused){intro=shift=1}draw();if(!paused)frame=requestAnimationFrame(loop);const b=find('.sceneBtn');b.innerHTML=ic(paused?'play':'pause');b.setAttribute('aria-pressed',String(!paused))}
  scene={start,draw,show};start();
  homeMotion();
+ api('/daily').then(s=>{if(s.ai)$('aiSoon')?.remove()}).catch(()=>{});
  $('askForm').onsubmit=e=>{e.preventDefault();ws.text=$('askInput').value.trim();go('Studio')};
 }
 // Scroll effects: sections rise in, numbers count, the sample code types and the statement lights up.

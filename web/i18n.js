@@ -67,7 +67,7 @@ function localized(value){
 }
 function localize(){
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
- while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,#language,.bubble,.planname,.strategyName,.avatar,.username,#discussion p'))continue;
+ while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,.s-ai,.s-me,#language,.bubble,.planname,.strategyName,.avatar,.username,#discussion p'))continue;
  const src=originals.get(n)||n.data;if(!originals.has(n))originals.set(n,src);
  const val=currentLang==='en'?src:localized(src);if(n.data!==val)n.data=val}
  for(const el of document.querySelectorAll('[placeholder]')){if(!fields.has(el))fields.set(el,el.placeholder);el.placeholder=currentLang==='en'?fields.get(el):localized(fields.get(el))}

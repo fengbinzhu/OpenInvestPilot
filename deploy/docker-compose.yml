@@ -94,6 +94,10 @@ services:
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
       OIP_MEDIA_TOTAL_MB: ${OIP_MEDIA_TOTAL_MB:-5120}
+      OIP_AI_URL: ${OIP_AI_URL:-}
+      OIP_AI_KEY: ${OIP_AI_KEY:-}
+      OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+      OIP_AI_DAILY: ${OIP_AI_DAILY:-100}
       # Read by uvicorn as its number of processes
       WEB_CONCURRENCY: ${OIP_API_WORKERS:-4}
     depends_on:

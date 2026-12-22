@@ -12,6 +12,7 @@ from connexion import request
 from sqlalchemy import delete, select
 from starlette.responses import Response
 
+from oip.api.chat import configured
 from oip.api.handlers import describe, missing, visible
 from oip.db import (
     Close,
@@ -48,6 +49,7 @@ async def daily_status(user=None):
         "cost_threshold": float(os.getenv("OIP_COST_THRESHOLD", "0.05")),
         "signal_threshold": float(os.getenv("OIP_SIGNAL_THRESHOLD", "0.01")),
         "synthetic": market.synthetic,
+        "ai": configured(),
     }
 
 

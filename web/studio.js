@@ -66,9 +66,11 @@ function highlightPy(code){
 // so switching modes only moves panels and keeps the strategy, chat, unsaved code and results.
 const wide=window.matchMedia('(min-width:900px)');
 const newStudio=()=>({mode:storage.getItem('oip-studio-mode')==='dev'?'dev':'agent',view:'files',panel:'',rail:wide.matches,side:true,
-  drafts:new Map(),chats:new Map(),forms:new Map(),list:[],v:null,src:null,saved:'',draft:'',note:'',text:'',changes:[],fault:null,saving:false,last:null,before:null,autorun:null});
+  drafts:new Map(),chats:new Map(),forms:new Map(),list:[],v:null,src:null,saved:'',draft:'',note:'',text:'',changes:[],fault:null,saving:false,last:null,before:null,autorun:null,
+  talks:new Map(),lastReply:new Map(),reply:null,replies:0,making:false});
 let ws=newStudio();
 const devMode=()=>ws.mode==='dev'&&wide.matches&&!!ws.v;
+const talking=()=>!ws.v&&!!ws.chats.get('')?.length;
 const dirty=()=>ws.draft!==ws.saved;
 const sb=(act,label,cls='s-btn',extra='')=>`<button type="button" class="sb ${cls}" data-do="${act}" ${extra}>${label}</button>`;
 const si=(act,icon,label,extra='')=>`<button type="button" class="ib" data-do="${act}" title="${label}" aria-label="${label}" ${extra}>${ic(icon)}</button>`;
@@ -176,7 +178,7 @@ async function studioLive(serial){
     if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
     mountCode();
   }
-  studioLayout();paintChat();
+  studioLayout();paintChat();paintSend();
   if(flight)requestAnimationFrame(()=>{if(serial===viewSerial&&$('studio'))flyNav(flight,true)});
   if(!v){heroWave(serial);return}
   if(ws.autorun===v.version_id){ws.autorun=null;submitBacktest()}
@@ -234,9 +236,9 @@ function studioShell(v){
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
       <div class="s-head">${v?`<h1 class="strategyName">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
-      <div class="s-compose"><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar"><span class="s-tag">${tr('AI not connected','AI 未接入')}</span><span>${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
-        <div class="s-note">${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
+      <div class="s-compose"><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
+        <div class="s-bar">${aiOn()?'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span>${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
@@ -280,13 +282,16 @@ function bindStudio(){
   const input=$('chatInput'),fit=()=>{input.style.height='';input.style.height=Math.min(160,input.scrollHeight)+'px'};
   input.value=ws.text;fit();
   input.oninput=()=>{ws.text=input.value;fit()};
-  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('chatForm').requestSubmit()}};
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!ws.reply)$('chatForm').requestSubmit()}};
   $('chatForm').onsubmit=e=>{
     e.preventDefault();
+    if(ws.reply)return ws.reply.abort();
     const text=input.value.trim();
     if(!text)return;
     input.value=ws.text='';fit();
     say(ws.v?.id||'',()=>`<div class="s-me">${esc(text)}</div>`);
+    if(aiOn()&&(!ws.v||ws.v.readable))return sendChat(text);
+    if(aiOn())return say(ws.v.id,()=>`<p>${tr('The source code of this strategy is private, so the AI cannot read or change it.','这个策略的源码未公开，AI 无法读取或修改。')}</p>`);
     say(ws.v?.id||'',()=>`<p>${tr('The AI service is not connected yet, so this message was not sent to any model.','AI 对话服务还没有接入，这条消息没有发送给任何模型。')} ${ws.v?tr('You can still edit the code yourself, save a version and run a backtest.','你仍然可以直接修改代码、保存版本并运行回测。'):tr('Pick a strategy to edit its code and run a backtest.','你可以先打开一个策略，修改代码并运行回测。')}</p>${ws.v?.readable?`<div class="s-acts">${sb('panel:code',tr('Open code','打开代码'))}</div>`:''}`);
   };
   const grip=$('grip');
@@ -318,7 +323,7 @@ const studioActions={
   theme(){toggleTheme()},
   account(){auth()},
   site(n){go(n)},
-  new(){ws.chats.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';go('Studio')},
+  new(){if(ws.reply&&ws.lastReply.get('')?.state==='busy')ws.reply.abort();for(const m of [ws.chats,ws.talks,ws.lastReply])m.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';go('Studio')},
   open(id){if(!wide.matches)ws.rail=false;showPilot(id,true)},
   edit(id){ws.panel='code';showPilot(id,true)},
   panel(p){ws.panel=p;studioLayout();if(p==='code')$('paneCode').querySelector('textarea')?.focus({preventScroll:true})},
@@ -349,7 +354,7 @@ function studioLayout(){
   if(!root)return;
   const dev=devMode(),{v}=ws;
   if(dev&&!ws.panel)ws.panel='code';
-  root.className=[dev?'dev':'agent',v?'':'home',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
+  root.className=[dev?'dev':'agent',v?'':'home',talking()?'talking':'',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
   studioWidths();
   root.querySelectorAll('.s-mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.do===(dev?'mode:dev':'mode:agent')));
   if(!v)return;
@@ -396,7 +401,7 @@ function paintStudio(){
     ${src?`<div class="s-label">${tr('Outline','代码结构')}</div>${outline.map(([m,n])=>sb('jump:'+n,`<span><code>${m[2]}</code></span><span class="end">${n}</span>`,'s-item',m[1]?'style="padding-left:24px"':'')).join('')}`:''}
     ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>`<div class="s-item" title="${esc(r.note||'')}"><span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span></div>`).join('')}`:''}`;
   changes.innerHTML=`<h2>${names.diff}</h2>${changed?sb('panel:diff',ic('file')+'<span>strategy.py</span><span class="end">'+count+'</span>','s-item')+`<div class="s-label">${tr('Not saved yet','还没有保存')}</div>`:src?.diff?sb('panel:diff',ic('file')+'<span>strategy.py</span>','s-item')+`<div class="s-label">${tr('Compared with source','与来源版本相比')}</div>`:`<div class="s-label">${tr('No changes','没有改动')}</div>`}`;
-  paintLatest();
+  paintLatest();paintProposal();
   root.querySelector('.s-status').innerHTML=`<span class="strategyName">${esc(v.name)} v${v.revision}</span><span class="${fault?'bad':''}">${fault?esc(faultText(fault)):src?.editable?changed?tr('Local check passed','本地检查通过'):tr('Checks passed on save','已通过规范检查'):tr('Read only','只读')}</span><span>${changed?tr('Unsaved','未保存'):tr('Saved','已保存')}</span><span class="s-gap"></span><span>${feed.synthetic?tr('Synthetic data','合成数据'):tr('Daily bars','日线')}${tr(' to ','，至 ')}${feed.asof||feed.available||'—'}</span>${legalLinks()}`;
 }
 const percentShort=n=>n==null?'—':(n>0?'+':'')+(n*100).toFixed(2)+'%';
@@ -468,7 +473,8 @@ async function saveVersion(run){
   if(!src?.editable||ws.saving)return;
   if(!dirty())return run?submitBacktest():toast(tr('No changes to save','代码没有改动'));
   const changed=ws.changes.filter(r=>r.t!==' '),plus=changed.filter(r=>r.t==='+').length,minus=changed.length-plus;
-  const note=ws.note.trim()||tr('Edited around line ','修改第 ')+changed[0].b+tr('',' 行附近')+` (+${plus} -${minus})`;
+  const ai=ws.lastReply.get(v.id);
+  const note=ws.note.trim()||(ai&&proposal(ai)==='applied'?aiNote(ai):'')||tr('Edited around line ','修改第 ')+changed[0].b+tr('',' 行附近')+` (+${plus} -${minus})`;
   ws.saving=true;paintStudio();
   try{
     const next=await api('/versions/'+v.version_id+'/edit',{note,code:withLineEndings(ws.changes,src.code)});
@@ -539,9 +545,10 @@ function paintChat(follow){
   const box=$('chat');
   if(!box)return;
   const log=ws.chats.get(ws.v?.id||'')||[];
+  $('studio').classList.toggle('talking',talking());
   const latest=!ws.v?'':ws.last?`<div class="s-latest">${resultCard(ws.last.result,ws.last.job?tr('Latest backtest','最近一次回测'):tr('Shared backtest','共享历史回测'))}</div>`:'';
   const hero=`<div class="s-hero"><h2>${tr('What do you want to test today?','今天想验证什么策略？')}</h2><p>${tr('Describe an idea, or continue from an existing strategy','用一句话描述想法，或从已有策略继续改')}</p></div>`;
-  const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
+  const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?aiOn()?tr('Say what to change, or edit the code yourself. Nothing is saved until you confirm.','说出想怎么改，或直接编辑代码。确认之后才会保存。'):tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
   box.innerHTML=(ws.v?(ws.v.placeholder?`<p>${placeholderTag()}</p>`:'')+latest+hint:log.length?'':hero)+log.map(f=>'<div>'+f()+'</div>').join('');
   if(follow)$('chatScroll').scrollTop=$('chatScroll').scrollHeight;
 }
