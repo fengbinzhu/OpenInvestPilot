@@ -203,7 +203,7 @@ async function watch(job,serial){
         if(fresh)followRun=null;
         paintResult(job.id,result);studioResult(job,result,fresh);
       }
-    }
+    }else if(job.status==='failed'&&job.id===followRun){followRun=null;studioFailed(job)}
   }catch(e){watchError(e,serial)}
 }
 // A failed poll must not replace the Studio, which may hold unsaved code.

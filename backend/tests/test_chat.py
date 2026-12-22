@@ -13,7 +13,7 @@ from test_api import client, register
 GOOD = chat.template("trend")
 NEW = GOOD.replace(
     '"""Public example: a one-lot filter on a single stock."""',
-    '"""Quiet trend\nHolds above the average.\nsymbol: sz.000001\n"""',
+    '"""Quiet trend.\nHolds above the average.\nsymbol: sz.000001\n"""',
 ).replace('self.params["window"]', "4")
 
 

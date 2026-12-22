@@ -571,7 +571,8 @@ function studioResult(job,result,fresh){
       const a=before.result.metrics,b=result.metrics;
       text=`v${before.revision} → v${v.revision}${tr(', same settings: return ','，相同设置下累计收益 ')}${percentShort(a.cumulative)} → ${percentShort(b.cumulative)}${tr(', trades ','，成交笔数 ')}${a.trades} → ${b.trades}`;
     }
-    say(v.id,()=>(text?`<p>${text}</p>`:'')+resultCard(result,label));
+    const idle=result.metrics.trades===0;
+    say(v.id,()=>(text?`<p>${text}</p>`:'')+resultCard(result,label)+(idle?`<p>${tr('No trades were made. The signal may never have fired, or one lot of 100 shares costs more than the available cash.','这次回测没有成交。可能是信号没有触发，也可能是一手 100 股的金额超过了可用资金。')}</p>`:''));
   }else paintChat();
   paintLatest();
 }

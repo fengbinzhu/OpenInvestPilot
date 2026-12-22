@@ -65,7 +65,7 @@ function changeCard(r){
   return `<div class="s-chip s-change"><div>${ic('diff')}<code>strategy.py</code><span class="s-gap"></span>${count}</div>${label?`<div class="muted">${label}</div>`:''}${buttons?`<div class="s-acts">${buttons}</div>`:''}</div>`;
 }
 function replyBody(r){
-  const busy=r.state==='busy',note=r.fixing?tr('Fixing a failed code check','代码没有通过检查，正在修正')+(r.lines?` · ${r.lines} `+tr('lines','行'):''):r.lines!=null?tr('Writing code','正在写代码')+` · ${r.lines} `+tr('lines','行'):r.text?'':tr('Thinking','正在思考');
+  const busy=r.state==='busy',note=r.fixing?tr('Fixing a failed code check','代码没有通过检查，正在修正')+(r.lines?` · ${r.lines} `+tr('lines','行'):''):r.lines!=null?tr('Writing code','正在写代码')+` · ${r.lines} `+tr('lines','行'):r.text?'':tr('Thinking','正在思考')+(busy&&Date.now()-r.at>4000?` · ${Math.round((Date.now()-r.at)/1000)} `+tr('s','秒'):'');
   let html=prose(r.text);
   if(busy&&note)html+=`<p class="s-busy" role="status"><i></i>${note}</p>`;
   if(r.state==='stopped')html+=`<p class="muted">${tr('Stopped','已停止')}</p>`;
@@ -114,7 +114,7 @@ function applyProposal(r){
 }
 async function sendChat(text){
   const state=ws,id=ws.v?.id||'',talk=talkOf(id),prior=ws.lastReply.get(id);
-  const r={n:++ws.replies,id,version:ws.v?.version_id||null,kind:null,base:ws.draft,ask:text,text:'',lines:null,state:'busy'};
+  const r={n:++ws.replies,id,version:ws.v?.version_id||null,kind:null,base:ws.draft,ask:text,text:'',lines:null,state:'busy',at:Date.now()};
   // Kept until the answer is complete, so a failed message is not repeated to the model.
   const messages=[...talk.messages,{role:'user',text}].slice(-20);
   const body={messages};
@@ -126,6 +126,7 @@ async function sendChat(text){
   paintSend();
   let queued=false;
   const show=()=>{if(!queued&&state===ws){queued=true;setTimeout(()=>{queued=false;if(state===ws)paintReply(r)},60)}};
+  const clock=setInterval(show,1000);
   try{
     const reply=await fetch('/api/chat',{method:'POST',signal:abort.signal,headers:{'X-OIP':'browser','Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!reply.ok){
@@ -155,7 +156,7 @@ async function sendChat(text){
     r.state=e.name==='AbortError'?'stopped':'error';
     r.reason=e.reason||'network';
     r.code=null;r.fault=null;
-  }
+  }finally{clearInterval(clock)}
   state.reply=null;
   if(state!==ws)return;
   if(r.state==='done'){
@@ -176,6 +177,18 @@ async function sendChat(text){
   }
   paintSend();paintReply(r);
 }
+// A failed run is reported in the chat, where the AI can be asked to repair it.
+function studioFailed(job){
+  if(!$('studio')||!ws.v)return;
+  const version=ws.v.version_id;
+  say(ws.v.id,()=>`<p class="bad">${tr('Backtest failed: ','回测失败：')}${esc(job.error||'')}</p>${aiOn()&&ws.src?.editable&&ws.v.version_id===version?`<div class="s-acts">${sb('fix:'+(job.error||''),tr('Ask AI to fix it','让 AI 修正'))}</div>`:''}`);
+}
+studioActions.fix=error=>{
+  if(ws.reply)return;
+  const text=tr('The backtest failed with this error. Please fix it: ','回测失败，请修正。报错：')+error;
+  say(ws.v.id,()=>`<div class="s-me">${esc(text)}</div>`);
+  sendChat(text);
+};
 async function makeStrategy(r,run){
   if(ws.making)return;
   ws.making=true;

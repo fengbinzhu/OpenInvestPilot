@@ -1346,7 +1346,7 @@ html[data-theme=dark] .s-me{background:var(--paper)}
 .s-ai li{margin:3px 0}
 .s-ai p code,.s-ai li code{font:.92em var(--mono);background:var(--rail);border-radius:5px;padding:1px 5px}
 .s-ai pre{font:12.5px/1.6 var(--mono);background:var(--rail);border-radius:10px;padding:10px 12px;margin:8px 0;overflow:auto;max-height:420px;overflow-wrap:normal}
-.s-ai .bad{color:var(--red)}
+:is(.s-ai,.s-thread) .bad{color:var(--red)}
 .s-busy{display:flex;align-items:center;gap:9px;color:var(--muted)}
 .s-busy i{width:8px;height:8px;border-radius:50%;background:var(--blue);animation:aiPulse 1.2s ease-in-out infinite}
 @keyframes aiPulse{50%{opacity:.25;transform:scale(.7)}}

@@ -45,7 +45,7 @@ def heading(code):
             lines.remove(line)
             break
     return {
-        "name": lines[0][:60] if lines else "",
+        "name": lines[0].rstrip("。.")[:60] if lines else "",
         "summary": " ".join(lines[1:])[:500],
         "symbol": stock,
     }
