@@ -30,7 +30,6 @@ paths:
                 type: object
                 properties:
                   code: {type: string}
-                  regions: {type: array, items: {type: array, items: {type: integer}}}
                   editable: {type: boolean}
                   base_id: {type: string}
                   diff: {type: string}
@@ -475,7 +474,6 @@ components:
         history: {type: array, description: Private publication previews for the author, items: {type: object}}
         revision: {type: integer}
         kind: {type: string, nullable: true, enum: [time, cross, null]}
-        edit_regions: {type: array, items: {type: array, items: {type: integer}}}
         source_id: {type: string, nullable: true}
         name: {type: string}
         profile_draft: {type: boolean}

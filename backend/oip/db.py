@@ -76,7 +76,7 @@ class Version(Base):
     strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"))
     source_id: Mapped[str | None] = mapped_column(ForeignKey("strategy_versions.id"))
     revision: Mapped[int] = mapped_column(server_default="1", default=1)
-    edit_regions: Mapped[list | None]
+    edit_regions: Mapped[list | None]  # Unused since whole files became editable
     kind: Mapped[str | None]
     code_ref: Mapped[str] = mapped_column(String(200))
     digest: Mapped[str]

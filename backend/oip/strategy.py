@@ -1,12 +1,11 @@
 """Validate trusted AKQuant source without executing it in the API process."""
 
-import ast
 import hashlib
 import json
 from pathlib import Path
 
 from oip.data import symbol
-from oip.editing import validate_edit
+from oip.editing import check_code
 
 
 def check_params(limits, params):
@@ -35,45 +34,11 @@ def validate_strategy(path):
     path = Path(path)
     code = path if path.is_file() else path / "strategy.py"
     try:
-        text = code.read_bytes().decode("utf-8")
-        tree = ast.parse(text.removeprefix("\ufeff"))
-        bases = set()
-        for node in tree.body:
-            if isinstance(node, ast.ImportFrom) and node.module == "akquant":
-                bases.update(
-                    item.asname or item.name
-                    for item in node.names
-                    if item.name == "Strategy"
-                )
-            if isinstance(node, ast.Import):
-                bases.update(
-                    (item.asname or item.name) + ".Strategy"
-                    for item in node.names
-                    if item.name == "akquant"
-                )
-        classes = [
-            n
-            for n in tree.body
-            if isinstance(n, ast.ClassDef)
-            and any(ast.unparse(b) in bases for b in n.bases)
-        ]
-        if len(classes) != 1:
-            raise ValueError("One class must inherit akquant.Strategy")
-        methods = {n.name: n for n in classes[0].body if isinstance(n, ast.FunctionDef)}
-        cross = "on_cross_section" in methods
-        callback = "on_cross_section" if cross else "on_bar"
-        if callback not in methods:
-            raise ValueError(
-                "Implement on_bar(bar) or on_cross_section(trading_date, timestamp)"
-            )
-        args = methods[callback].args
-        if len(args.args + args.posonlyargs) != (3 if cross else 2):
-            raise ValueError(f"Invalid signature for {callback}")
-        _, regions = validate_edit(text, text)
+        kind, _ = check_code(code.read_bytes().decode("utf-8"))
+        cross = kind == "cross"
         meta = {}
         if path.is_dir() and (path / "version.json").exists():
             meta = json.loads((path / "version.json").read_text("utf-8"))
-        kind = "cross" if cross else "time"
         if meta.get("kind", kind) != kind:
             raise ValueError("Strategy callback and kind disagree")
         pool = meta.get("pool", [])
@@ -90,7 +55,7 @@ def validate_strategy(path):
         if limits and not params and (path / "params.json").is_file():
             params = json.loads((path / "params.json").read_text("utf-8"))
         check_params(limits, params)
-        meta.update(kind=kind, pool=pool, limits=limits, edit_regions=regions)
+        meta.update(kind=kind, pool=pool, limits=limits)
         return code, meta, params
     except (OSError, SyntaxError, TypeError, ValueError) as exc:
         raise ValueError(f"Invalid strategy: {exc}") from exc

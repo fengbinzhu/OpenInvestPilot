@@ -1255,7 +1255,6 @@ html[data-theme=dark] .s-me{background:var(--paper)}
 .s-ed{display:flex;min-height:100%;font:13px/21px var(--mono);position:relative}
 .s-gut{margin:0;font:inherit;padding:12px 0 60px;flex:none;user-select:none;text-align:right;color:var(--faint);position:sticky;left:0;z-index:2;background:var(--paper)}
 .s-gut i{display:block;font-style:normal;padding:0 9px 0 14px;border-right:3px solid transparent}
-.s-gut i.free{border-color:var(--blue)}
 .s-gut i.bad{background:var(--red);color:var(--paper)}
 .s-lay{position:relative;flex:1;min-width:max-content}
 .s-lay pre,.s-lay textarea.s-code,.s-lay textarea.s-code:focus{font:inherit;letter-spacing:0;padding:12px 24px 60px 10px;margin:0;white-space:pre;tab-size:4;overflow-wrap:normal;border:0;outline:0;border-radius:0}
@@ -2058,9 +2057,7 @@ function withLineEndings(rows,original){
   return kept.map((r,i)=>r.t===' '?raw[r.a-1]:r.s+(crlf&&i<kept.length-1?'\r':'')).join('\n');
 }
 // Quick local hints while typing. The server repeats every check when saving and has the final word.
-function codeFault(code,rows,regions){
-  const locked=rows.find(r=>r.t==='-'&&!regions.some(([a,b])=>a<=r.a&&r.a<=b)||r.t==='+'&&!regions.some(([a,b])=>a-1<=r.a&&r.a<=b));
-  if(locked)return [locked.b,tr('Only lines between EDIT START and EDIT END can be changed for now','目前只能修改 EDIT START 与 EDIT END 之间的代码')];
+function codeFault(code){
   const text=code.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g,m=>m.replace(/[^\n]/g,' '));
   const lines=text.split('\n'),stack=[],pair={')':'(',']':'[','}':'{'};
   for(let i=0;i<lines.length;i++){
@@ -2077,7 +2074,32 @@ function codeFault(code,rows,regions){
   if(!/^\s+def\s+(on_bar|on_cross_section)\s*\(/m.test(text))return [1,tr('Implement on_bar or on_cross_section','缺少 on_bar 或 on_cross_section 方法')];
   return null;
 }
-const currentFault=()=>ws.fault||(ws.src?.editable&&dirty()?codeFault(ws.draft,ws.changes,ws.src.regions):null);
+// The server answers in English. These are the rules a strategy author is likely to meet.
+function serverFault(text){
+  if(currentLang==='en')return text;
+  const rules=[
+    [/^Import of (.+) is not allowed$/,'不允许导入 $1'],
+    [/^(.+) is imported twice$/,'$1 重复导入'],
+    [/^Only one class is allowed$/,'一份代码只能有一个策略类'],
+    [/^Move this statement into a function or the class$/,'请把这行放进函数或策略类里'],
+    [/^One class must inherit akquant\.Strategy$/,'须有一个继承 akquant.Strategy 的类'],
+    [/^Implement on_bar.*$/,'缺少 on_bar(bar) 或 on_cross_section(trading_date, timestamp) 方法'],
+    [/^Invalid signature for (.+)$/,'$1 的参数个数不对'],
+    [/^Strategy callback and kind disagree$/,'不能在择时（on_bar）和截面（on_cross_section）之间切换，请新建策略'],
+    [/^Forbidden (?:name|attribute) (.+)$/,'出于安全限制，不能使用 $1'],
+    [/^(\w+) is not allowed here$/,'这里不能使用 $1'],
+    [/^Module attribute outside numerical allowlist$/,'这个库函数不在允许范围内'],
+    [/^(getattr|hasattr) requires .*$/,'$1 只能直接读取固定名称的公开字段'],
+    [/^Use LF or CRLF line endings$/,'换行符格式不正确'],
+    [/^expected ':'$/,'行末缺少冒号'],
+    [/^(?:unexpected indent|expected an indented block.*|unindent does not match.*)$/,'缩进不正确'],
+    [/^'(.)' was never closed$/,'括号 $1 没有闭合'],
+    [/^(?:invalid syntax.*)$/,'语法错误']
+  ];
+  const rule=rules.find(([r])=>r.test(text));
+  return rule?text.replace(rule[0],rule[1]):text;
+}
+const currentFault=()=>ws.fault||(ws.src?.editable&&dirty()?codeFault(ws.draft):null);
 const faultText=f=>f[0]?tr('Line ','第 ')+f[0]+tr(': ',' 行：')+f[1]:f[1];
 
 async function studioLive(serial){
@@ -2311,7 +2333,7 @@ function paintStudio(){
   });
   const tabs=['code','diff','test',...(ws.panel==='info'?['info']:[])];
   root.querySelector('.s-tabs').innerHTML=tabs.map(k=>sb('panel:'+k,(k==='code'?'strategy.py':k==='test'?tr('Result','回测结果'):names[k])+(k==='code'&&changed?dot:''),'',`role="tab" aria-selected="${k===ws.panel}"`)).join('');
-  root.querySelector('.s-sub').innerHTML=ws.panel==='diff'&&changed?count:ws.panel==='code'?(src?src.editable?tr('Green bar marks editable lines','绿线标出的行可以修改'):tr('Read only','只读'):''):'';
+  root.querySelector('.s-sub').innerHTML=ws.panel==='diff'&&changed?count:ws.panel==='code'?(src?src.editable?'':tr('Read only','只读'):''):'';
   if(ws.panel==='diff')paintDiff();
   root.querySelectorAll('.s-gut i').forEach((n,i)=>n.classList.toggle('bad',fault?.[0]===i+1));
 
@@ -2358,12 +2380,7 @@ function paintSource(){
   const pane=$('paneCode'),lines=ws.draft.split('\n');
   ws.changes=lineDiff(ws.saved,ws.draft);
   pane.querySelector('.s-lay pre').innerHTML=highlightPy(ws.draft)+'\n';
-  let free=false;
-  pane.querySelector('.s-gut').innerHTML=lines.map((l,i)=>{
-    const mark=/^\s*### EDIT (START|END)\s*$/.exec(l);
-    if(mark)free=mark[1]==='START';
-    return `<i class="${free&&!mark&&ws.src.editable?'free':''}">${i+1}</i>`;
-  }).join('');
+  pane.querySelector('.s-gut').innerHTML=lines.map((l,i)=>`<i>${i+1}</i>`).join('');
 }
 function jumpTo(line){
   if(ws.panel!=='code')studioActions.panel('code');
@@ -2425,8 +2442,7 @@ async function saveVersion(run){
   }catch(e){
     if(serial!==viewSerial)return toast(e.message);
     const at=/^Line (\d+): ([\s\S]*)/.exec(e.message);
-    const known={'Read-only content outside EDIT changed':tr('Only lines between EDIT START and EDIT END can be changed for now','目前只能修改 EDIT START 与 EDIT END 之间的代码')};
-    ws.fault=at?[+at[1],known[at[2]]||at[2]]:[0,e.status===409?tr('A newer version was saved elsewhere. Copy your changes, then reload.','别处已保存了新版本。请先复制你的改动，再刷新页面。'):e.message];
+    ws.fault=at?[+at[1],serverFault(at[2])]:[0,e.status===409?tr('A newer version was saved elsewhere. Copy your changes, then reload.','别处已保存了新版本。请先复制你的改动，再刷新页面。'):e.message];
     ws.saving=false;ws.panel='code';studioLayout();
     if(at)jumpTo(+at[1]);
   }finally{ws.saving=false}
@@ -2806,7 +2822,7 @@ async function watch(job,serial){
   const busy=['queued','running'].includes(job.status);
   const button=document.querySelector('#paramsForm button');
   if(button)button.disabled=busy;
-  $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+' · '+Object.entries(job.inputs.params).map(([k,n])=>k+' '+n).join(', ')+(job.error?' · '+job.error:'');
+  $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+Object.entries(job.inputs.params).map(([k,n])=>' · '+k+' '+n).join('')+(job.error?' · '+job.error:'');
   if(job.id===followRun)runProgress(job);
   try{
     if(busy){

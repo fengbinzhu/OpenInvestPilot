@@ -31,7 +31,6 @@ async def code(id, user=None):
         body = await asyncio.to_thread(source, v)
         result = {
             "code": body,
-            "regions": v.edit_regions,
             "editable": not (p.official or p.community),
         }
         parent = await lookup(db, user, v.source_id) if v.source_id else None
