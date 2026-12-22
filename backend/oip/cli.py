@@ -64,7 +64,6 @@ def backtest(
         equity_tolerance=tolerance(),
         pythonhashseed=os.getenv("PYTHONHASHSEED"),
         engine=options,
-        edit_regions=meta["edit_regions"],
         code_digest=digest,
     )
     output = run(

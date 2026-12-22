@@ -140,6 +140,8 @@ async def test_isolation_and_worker():
         result = (await a.get(path + "/result")).json()
         assert result["metrics"]["trades"] > 0
         assert result["snapshot"]["synthetic"]
+        assert "2025-03-04" in result["trade_days"]
+        assert result["trade_days"] == sorted(set(result["trade_days"]))
         assert result["snapshot"]["missing_symbols"] == ["sz.000099"]
         assert result["snapshot"]["engine"] == response.json()["snapshot"]["engine"]
         day = (await a.get(path + "/result?day=2025-03-04")).json()

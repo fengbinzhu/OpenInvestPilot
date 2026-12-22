@@ -1,9 +1,8 @@
-"""Static checks on the editable lines. Never import a submitted module here."""
+"""Static checks on a whole strategy file. Never import a submitted module here."""
 
 import ast
 import io
 import tokenize
-from itertools import zip_longest
 
 BLOCKED = {
     "setattr",
@@ -55,6 +54,23 @@ BLOCKED = {
     "format_map",
     "attrgetter",
     "methodcaller",
+    # Table and array methods that write files or reach a database.
+    "to_clipboard",
+    "to_csv",
+    "to_excel",
+    "to_feather",
+    "to_hdf",
+    "to_html",
+    "to_json",
+    "to_latex",
+    "to_markdown",
+    "to_orc",
+    "to_parquet",
+    "to_pickle",
+    "to_sql",
+    "to_stata",
+    "to_string",
+    "to_xml",
 }
 LOOKUPS = {"getattr", "hasattr"}
 
@@ -82,6 +98,7 @@ ALLOWED = {
             "median",
             "min",
             "nan",
+            "ndarray",
             "nanmax",
             "nanmean",
             "nanmedian",
@@ -103,32 +120,19 @@ ALLOWED = {
     ),
     "pandas": {"DataFrame", "Series", "concat"},
     "math": {"sqrt", "log", "log1p", "exp", "isfinite", "isnan", "pi", "e", "nan"},
+    "akquant": {"Strategy", "Bar"},
+    "typing": {
+        "Any",
+        "Dict",
+        "Iterable",
+        "List",
+        "Optional",
+        "Sequence",
+        "Set",
+        "Tuple",
+        "Union",
+    },
 }
-
-
-def imports(tree):
-    names = {"np": "numpy", "pd": "pandas", "aq": "akquant", "math": "math"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for item in node.names:
-                names[item.asname or item.name.split(".")[0]] = item.name
-        if isinstance(node, ast.ImportFrom):
-            for item in node.names:
-                names[item.asname or item.name] = f"{node.module}.{item.name}"
-    return names
-
-
-def check_module(node, parents, module):
-    # A module cannot escape via aliases, containers, call arguments or getattr.
-    leaf = node
-    parts = []
-    while isinstance(parents.get(leaf), ast.Attribute):
-        leaf = parents[leaf]
-        parts.append(leaf.attr)
-    if not isinstance(leaf.ctx, ast.Load) or ".".join(parts) not in ALLOWED.get(
-        module, ()
-    ):
-        fail(node.lineno, "Module attribute outside numerical allowlist")
 
 
 def fail(line, message):
@@ -142,72 +146,165 @@ def parse(source):
     try:
         tree = ast.parse(source)
         compile(tree, "<strategy>", "exec")
-        markers = []
-        for t in tokenize.generate_tokens(io.StringIO(source).readline):
-            if (
-                t.type == tokenize.COMMENT
-                and t.string.strip() in {"### EDIT START", "### EDIT END"}
-                and not t.line[: t.start[1]].strip()
-            ):
-                markers.append((t.start[0], t.string.strip()))
-    except (SyntaxError, tokenize.TokenError) as e:
-        fail(getattr(e, "lineno", None) or 1, str(e))
-    if not markers or len(markers) % 2:
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
+        fail(getattr(e, "lineno", None) or 1, getattr(e, "msg", None) or str(e))
+    return tree
+
+
+def imports(tree):
+    """Map each imported name to its module, or to None for an allowed member."""
+    names = {"np": "numpy", "pd": "pandas", "aq": "akquant", "math": "math"}
+    seen = set()
+    for node in tree.body:
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        member = isinstance(node, ast.ImportFrom)
+        for item in node.names:
+            module = node.module if member else item.name
+            if (member and node.level) or module not in ALLOWED:
+                fail(node.lineno, f"Import of {module or '.'} is not allowed")
+            if member and item.name not in ALLOWED[module]:
+                fail(node.lineno, f"Import of {module}.{item.name} is not allowed")
+            name = item.asname or item.name
+            # Checks are by name, so one name must never stand for two things.
+            if name in seen:
+                fail(node.lineno, f"{name} is imported twice")
+            seen.add(name)
+            names[name] = None if member else module
+    return names
+
+
+def check_module(node, parents, module):
+    # A module cannot escape via aliases, containers, call arguments or getattr.
+    leaf = node
+    parts = []
+    while isinstance(parents.get(leaf), ast.Attribute):
+        leaf = parents[leaf]
+        parts.append(leaf.attr)
+    allowed = {""} if module is None else ALLOWED.get(module, ())
+    if not isinstance(leaf.ctx, ast.Load) or ".".join(parts) not in allowed:
+        fail(node.lineno, "Module attribute outside numerical allowlist")
+
+
+def check_layout(tree):
+    """Imports, constants, helper functions and one strategy class, nothing else."""
+    strategy = None
+    for i, node in enumerate(tree.body):
+        if isinstance(node, ast.ClassDef):
+            if strategy:
+                fail(node.lineno, "Only one class is allowed")
+            strategy = node
+        elif not isinstance(
+            node,
+            (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.Assign, ast.AnnAssign),
+        ) and not (
+            i == 0
+            and isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+        ):
+            fail(node.lineno, "Move this statement into a function or the class")
+    bases = set()
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "akquant":
+            bases.update(
+                item.asname or item.name
+                for item in node.names
+                if item.name == "Strategy"
+            )
+        if isinstance(node, ast.Import):
+            bases.update(
+                (item.asname or item.name) + ".Strategy"
+                for item in node.names
+                if item.name == "akquant"
+            )
+    if (
+        not strategy
+        or [ast.unparse(b) in bases for b in strategy.bases] != [True]
+        or strategy.keywords
+    ):
         fail(
-            markers[-1][0] if markers else 1,
-            "Require paired ### EDIT START and ### EDIT END",
+            strategy.lineno if strategy else 1,
+            "One class must inherit akquant.Strategy",
         )
-    regions = []
-    for (a, start), (b, end) in zip(markers[::2], markers[1::2]):
-        if not start.endswith("START") or not end.endswith("END") or b <= a + 1:
-            fail(a, "Invalid or empty EDIT region")
-        regions.append([a + 1, b - 1])
-    return tree, regions
+    methods = {n.name: n for n in strategy.body if isinstance(n, ast.FunctionDef)}
+    cross = "on_cross_section" in methods
+    callback = methods.get("on_cross_section" if cross else "on_bar")
+    if not callback:
+        fail(
+            strategy.lineno,
+            "Implement on_bar(bar) or on_cross_section(trading_date, timestamp)",
+        )
+    if len(callback.args.args + callback.args.posonlyargs) != (3 if cross else 2):
+        fail(callback.lineno, f"Invalid signature for {callback.name}")
+    return strategy, callback
 
 
-def fixed(text, regions):
-    # Split only on LF. Retain CR, BOM, indentation and the final newline.
-    lines = text.split("\n")
-    previous = 0
-    for a, b in regions:
-        for i in range(previous, a - 1):
-            yield i + 1, lines[i]
-        yield a, None
-        previous = b
-    for i in range(previous, len(lines)):
-        yield i + 1, lines[i]
+def check_lookup(call, name, line, source):
+    if (
+        not isinstance(call, ast.Call)
+        or not isinstance(call.func, ast.Name)
+        or call.func.id != name
+        or call.keywords
+        or len(call.args) not in ((2, 3) if name == "getattr" else (2,))
+        or any(isinstance(x, ast.Starred) for x in call.args)
+    ):
+        fail(line, f"{name} requires direct positional arguments")
+    attr = call.args[1]
+    if isinstance(attr, ast.Constant) and isinstance(attr.value, str):
+        tokens = tokenize.generate_tokens(
+            io.StringIO(ast.get_source_segment(source, attr)).readline
+        )
+        if (
+            sum(t.type == tokenize.STRING for t in tokens) == 1
+            and not attr.value.startswith("_")
+            and attr.value not in BLOCKED | LOOKUPS
+        ):
+            return
+    fail(attr.lineno, f"{name} requires one public string literal, no concatenation")
 
 
-def validate_edit(original, proposed):
-    before = original.removeprefix("\ufeff")
-    source = proposed.removeprefix("\ufeff")
-    tree, regions = parse(source)
-    old = regions if proposed == original else parse(before)[1]
-    for left, right in zip_longest(fixed(original, old), fixed(proposed, regions)):
-        if not left or not right or left[1] != right[1]:
-            fail((right or left)[0], "Read-only content outside EDIT changed")
+def check_code(text):
+    """Return the strategy kind and the line of its callback."""
+    source = text.removeprefix("\ufeff")
+    tree = parse(source)
     modules = imports(tree)
+    strategy, callback = check_layout(tree)
     parents = {child: n for n in ast.walk(tree) for child in ast.iter_child_nodes(n)}
+
+    def on_self(node):
+        return isinstance(node.value, ast.Name) and node.value.id == "self"
+
+    # Private fields are readable only when this file sets them itself.
+    own = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.ctx, ast.Store)
+        and on_self(node)
+        and not node.attr.startswith("__")
+    } | {n.name for n in strategy.body if isinstance(n, ast.FunctionDef)}
     for node in ast.walk(tree):
         line = getattr(node, "lineno", 0)
-        if not any(a <= line <= b for a, b in regions):
-            continue
-        if isinstance(
-            node,
-            (
-                ast.Import,
-                ast.ImportFrom,
-                ast.Global,
-                ast.Nonlocal,
-                ast.ClassDef,
-                ast.Match,
-            ),
+        if (
+            isinstance(node, (ast.Global, ast.Nonlocal, ast.Match))
+            or isinstance(node, (ast.Import, ast.ImportFrom, ast.ClassDef))
+            and parents[node] is not tree
         ):
-            fail(line, f"{type(node).__name__} is forbidden in EDIT")
-        if isinstance(node, ast.Attribute) and (
-            node.attr.startswith("_") or node.attr in BLOCKED | LOOKUPS
+            fail(line, f"{type(node).__name__} is not allowed here")
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("__")
+            and node.name != "__init__"
         ):
-            fail(line, f"Forbidden attribute {node.attr}")
+            fail(line, f"Forbidden name {node.name}")
+        if isinstance(node, ast.Attribute):
+            if node.attr == "__init__" and ast.unparse(node) == "super().__init__":
+                continue
+            private = node.attr.startswith("_") and not (
+                on_self(node) and node.attr in own and not node.attr.startswith("__")
+            )
+            if private or node.attr in BLOCKED | LOOKUPS:
+                fail(line, f"Forbidden attribute {node.attr}")
         if not isinstance(node, ast.Name):
             continue
         name = node.id
@@ -216,28 +313,6 @@ def validate_edit(original, proposed):
         if name.startswith("__") or name in BLOCKED:
             fail(line, f"Forbidden name {name}")
         if name in LOOKUPS:
-            call = parents[node]
-            if (
-                not isinstance(call, ast.Call)
-                or call.func is not node
-                or call.keywords
-                or len(call.args) not in ((2, 3) if name == "getattr" else (2,))
-                or any(isinstance(x, ast.Starred) for x in call.args)
-            ):
-                fail(line, f"{name} requires direct positional arguments")
-            attr = call.args[1]
-            if isinstance(attr, ast.Constant) and isinstance(attr.value, str):
-                tokens = tokenize.generate_tokens(
-                    io.StringIO(ast.get_source_segment(source, attr)).readline
-                )
-                if (
-                    sum(t.type == tokenize.STRING for t in tokens) == 1
-                    and not attr.value.startswith("_")
-                    and attr.value not in BLOCKED | LOOKUPS
-                ):
-                    continue
-            fail(
-                attr.lineno,
-                f"{name} requires one public string literal, no concatenation",
-            )
-    return tree, regions
+            check_lookup(parents[node], name, line, source)
+    kind = "cross" if callback.name == "on_cross_section" else "time"
+    return kind, callback.lineno

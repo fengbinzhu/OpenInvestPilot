@@ -134,4 +134,7 @@ def payload(close, day=None):
         "signal": present(close.signal),
         "snapshot": snapshot,
         "cash": close.cash,
+        "trade_days": sorted(
+            {t["date"] for t in read(ref, "trades") if t["date"] <= last}
+        ),
     }

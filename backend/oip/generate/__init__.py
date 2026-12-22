@@ -9,7 +9,6 @@ from tempfile import TemporaryDirectory
 
 from oip.config import ROOT, strategy_dir
 from oip.db import DailyState, Job
-from oip.editing import validate_edit
 from oip.market import Market
 from oip.projects import create
 from oip.strategy import validate_strategy
@@ -73,7 +72,6 @@ def stage(path, job, result):
         / "backend/examples"
         / ("trend" if job.inputs["kind"] == "time" else "rotation")
     )
-    validate_edit((base / "strategy.py").read_bytes().decode("utf8"), result["code"])
     meta = json.loads((base / "version.json").read_text("utf8"))
     meta.update(pool=job.inputs["pool"])
     (path / "strategy.py").write_bytes(result["code"].encode("utf8"))

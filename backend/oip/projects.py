@@ -74,7 +74,6 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
                 "rebalance_frequency",
                 "rebalance_threshold",
                 "kind",
-                "edit_regions",
             )
         }
     else:
@@ -85,7 +84,7 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
         for key in ("oos_start", "standard_start", "standard_end"):
             if fields.get(key):
                 fields[key] = date.fromisoformat(fields[key])
-        fields.update(kind=meta["kind"], edit_regions=meta["edit_regions"])
+        fields["kind"] = meta["kind"]
     await asyncio.to_thread(install, source, ref, source_id, digest)
     version = Version(
         **fields,
@@ -204,11 +203,12 @@ async def seed(source=None):
 
 
 def revision(parent, code, note):
-    from oip.editing import validate_edit
+    from oip.editing import check_code, fail
 
     src = strategy_dir() / parent.code_ref
-    original = (src / "strategy.py").read_bytes().decode("utf8")
-    _, regions = validate_edit(original, code)
+    kind, line = check_code(code)
+    if parent.kind and kind != parent.kind:
+        fail(line, "Strategy callback and kind disagree")
     ident = uid()
     ref = f"{parent.strategy_id}/{ident}"
     dst = strategy_dir() / ref
@@ -217,10 +217,7 @@ def revision(parent, code, note):
         if (src / name).exists():
             shutil.copyfile(src / name, dst / name)
     (dst / "strategy.py").write_bytes(code.encode("utf8"))
-    try:
-        _, meta, _ = validate_strategy(dst)
-    except ValueError as exc:
-        raise ValueError(f"Line {regions[0][0]}: {exc}") from exc
+    validate_strategy(dst)
     digest = fingerprint(dst)
     install(dst, ref, parent.id, digest)
     fields = {
@@ -250,6 +247,5 @@ def revision(parent, code, note):
         note=note,
         code_ref=ref,
         digest=digest,
-        edit_regions=meta["edit_regions"],
         oos_start=date.today(),
     )

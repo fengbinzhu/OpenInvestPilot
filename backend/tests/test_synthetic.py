@@ -39,8 +39,7 @@ def test_invalid_strategy(tmp_path):
     with pytest.raises(ValueError, match="on_bar"):
         validate_strategy(tmp_path)
     code.write_text(prefix + " def on_bar(self,bar): pass")
-    with pytest.raises(ValueError, match="EDIT START"):
-        validate_strategy(tmp_path)
+    assert validate_strategy(tmp_path)[1]["kind"] == "time"
     code.write_text(prefix + " def on_bar(self,x,y): pass")
     with pytest.raises(ValueError, match="signature"):
         validate_strategy(tmp_path)
@@ -116,7 +115,7 @@ def test_synthetic_source_staging(tmp_path, monkeypatch):
     (installed,) = stage(directory, temp)
     code, meta, params = validate_strategy(installed)
     assert code.read_bytes() == source.read_bytes()
-    assert meta["kind"] == "time" and meta["edit_regions"]
+    assert meta["kind"] == "time"
     assert not params and not meta["limits"]
     assert list(source.parent.iterdir()) == [source]
     with pytest.raises(ValueError, match="trusted directory"):

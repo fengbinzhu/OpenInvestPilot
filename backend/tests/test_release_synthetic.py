@@ -2,8 +2,10 @@
 
 import pytest
 from oip.api.system import attempts
+from oip.db import Session, User
 from oip.runtime import validate
-from test_api import client
+from sqlalchemy import update
+from test_api import client, register
 
 
 @pytest.mark.parametrize(
@@ -51,3 +53,29 @@ async def test_auth_rate_limit(monkeypatch, route):
             assert (await c.post(path, json={})).status_code == 429
     finally:
         attempts.clear()
+
+
+async def test_feedback():
+    path = "/api/feedback"
+    async with client() as a, client() as b, client() as guest:
+        name = (await register(a))["username"]
+        await register(b)
+        item = {"kind": "idea", "text": " <b>More charts</b> "}
+        assert (await guest.post(path, json=item)).status_code == 401
+        assert (await guest.get(path)).status_code == 401
+        assert (await a.post(path, json=dict(item, text="  "))).status_code == 400
+        assert (await a.post(path, json=dict(item, kind="x"))).status_code == 400
+        for _ in range(5):
+            assert (await a.post(path, json=item)).status_code == 201
+        assert (await a.post(path, json=item)).status_code == 429
+        own = (await a.get(path)).json()
+        assert not own["all"] and len(own["items"]) == 5
+        assert own["items"][0]["text"] == "<b>More charts</b>"
+        assert (await b.get(path)).json()["items"] == []
+        async with Session.begin() as db:
+            await db.execute(
+                update(User).where(User.username == name).values(is_admin=True)
+            )
+        assert (await b.post(path, json=item)).status_code == 201
+        seen = (await a.get(path)).json()
+        assert seen["all"] and len({x["author"] for x in seen["items"]}) == 2

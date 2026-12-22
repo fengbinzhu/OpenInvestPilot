@@ -226,7 +226,6 @@ async def describe(session, user, project, version):
         ),
         "version_id": version.id,
         "revision": version.revision,
-        "edit_regions": version.edit_regions or [],
         "kind": version.kind,
         "source_id": version.source_id,
         "pool": version.pool,
@@ -406,6 +405,7 @@ def read_result(result, day, snapshot):
         ),
         "curve": read("curve"),
         "snapshot": snapshot,
+        "trade_days": sorted({t["date"] for t in read("trades")}),
     }
 
 

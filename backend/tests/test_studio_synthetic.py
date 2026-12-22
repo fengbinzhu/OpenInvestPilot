@@ -12,20 +12,20 @@ from oip.cli import backtest
 from oip.config import ROOT
 from oip.daily import process
 from oip.db import Session, User
-from oip.editing import validate_edit
+from oip.editing import check_code
 from oip.metrics import classify, summarize
 from oip.worker import once
 from sqlalchemy import update
 from test_api import client, inputs, register
 
-BASE = "class A:\r\n    ### EDIT START\r\n    pass\r\n    ### EDIT END\r\n"
+BASE = "from akquant import Strategy\r\nclass A(Strategy):\r\n    def on_bar(self, bar):\r\n        pass\r\n"
 
 
 @pytest.mark.parametrize(
     "value", ["getattr(obj,'public')", "hasattr(obj,'ok')", "getattr(obj,'price',0)"]
 )
 def test_literal(value):
-    validate_edit(BASE, BASE.replace("pass", value))
+    check_code(BASE.replace("pass", value))
 
 
 @pytest.mark.parametrize(
@@ -52,8 +52,8 @@ def test_literal(value):
     ],
 )
 def test_invalid_edit(value):
-    with pytest.raises(ValueError, match="Line 3"):
-        validate_edit(BASE, BASE.replace("pass", value))
+    with pytest.raises(ValueError, match="Line 4"):
+        check_code(BASE.replace("pass", value))
 
 
 def test_legacy_result_is_labelled_without_rewriting():
@@ -64,9 +64,10 @@ def test_legacy_result_is_labelled_without_rewriting():
     assert "accounting_version" not in original
 
 
-def test_byte_lock():
+def test_line_endings():
+    check_code(BASE.replace("\r\n", "\n"))
     with pytest.raises(ValueError, match="Line 1"):
-        validate_edit(BASE, BASE.replace("\r\n", "\n"))
+        check_code(BASE.replace("\r\n", "\r"))
 
 
 def test_costs_and_adjustments(monkeypatch):
@@ -237,20 +238,26 @@ async def test_studio_and_community(monkeypatch):
         assert (await guest.get(version(clone) + "/code")).status_code == 404
         code = (await a.get(version(clone) + "/code")).json()["code"]
         edit = {
-            "code": code.replace("quantity=100", "quantity=200"),
+            # Constants, helpers and the class name sit outside the old markers.
+            "code": code.replace("class Trend", "LOT = 200\n\n\nclass Renamed").replace(
+                "quantity=100", "quantity=LOT"
+            ),
             "note": "Two lots",
         }
         assert edit["code"] != code
         assert (await a.post(version(original) + "/edit", json=edit)).status_code == 404
         for bad in (
-            code.replace("Trend", "Changed"),
+            code.replace("Strategy)", "object)"),
+            code.replace(
+                "on_bar(self, bar)", "on_cross_section(self, trading_date, timestamp)"
+            ),
             code.replace("quantity=100", "quantity=obj._x"),
         ):
             r = await a.post(version(clone) + "/edit", json=dict(edit, code=bad))
             assert r.status_code == 400 and "Line" in r.json()["detail"]
         saved = (await a.post(version(clone) + "/edit", json=edit)).json()
         assert saved["revision"] == 2 and saved["source_id"] == clone["version_id"]
-        assert "quantity=200" in (await a.get(version(saved) + "/code")).json()["diff"]
+        assert "LOT = 200" in (await a.get(version(saved) + "/code")).json()["diff"]
         for item in (clone, saved):
             j = (await a.post("/api/backtests", json=inputs(item))).json()
             assert await once()
