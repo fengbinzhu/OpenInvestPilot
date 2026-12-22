@@ -1090,7 +1090,7 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .switch:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--paper)}
 
 /* Forum */
-.forum{position:relative;display:grid;grid-template-columns:216px minmax(0,620px) 290px;gap:28px;justify-content:center;align-items:start}
+.forum{position:relative;display:grid;grid-template-columns:clamp(216px,17vw,290px) minmax(0,1fr) clamp(290px,22vw,380px);gap:clamp(20px,1.7vw,32px);align-items:start}
 .forum:before{content:"";position:absolute;z-index:-1;inset:-60px 0 auto;height:460px;pointer-events:none;filter:blur(70px);opacity:.5;background:radial-gradient(38% 60% at 22% 30%,#1fb79a55,transparent),radial-gradient(34% 55% at 55% 12%,#8a6be24d,transparent),radial-gradient(36% 60% at 84% 34%,#f0935a4d,transparent);animation:drift 16s ease-in-out infinite alternate}
 @keyframes drift{to{transform:translate(2%,18px) scale(1.06)}}
 .face.avatar{background:linear-gradient(135deg,var(--a),var(--b));color:#fff;font-weight:650;flex:none}
@@ -1137,8 +1137,8 @@ a.at:hover{text-decoration:underline}
 .shots img{display:block;width:100%;height:100%;object-fit:cover;transition:scale .5s cubic-bezier(.2,.7,.2,1)}
 .shots button:hover img{scale:1.035}
 .shots.n1 button{max-height:520px}
-.shots:not(.n1){grid-template-columns:1fr 1fr;grid-auto-rows:170px}
-.shots.n2{grid-auto-rows:260px}
+.shots:not(.n1){grid-template-columns:1fr 1fr;grid-auto-rows:clamp(150px,12vw,230px)}
+.shots.n2{grid-auto-rows:clamp(220px,18vw,340px)}
 .shots.n3 button:first-child{grid-row:span 2}
 .sb.clip{all:unset;box-sizing:border-box;position:relative;display:grid;place-items:center;width:100%;max-height:520px;margin-top:12px;border-radius:18px;overflow:hidden;cursor:pointer;background:#111}
 .clip img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(3px) brightness(.82);scale:1.04}
@@ -1278,8 +1278,8 @@ a.at:hover{text-decoration:underline}
 #hotPosts .bar .sb:hover{background:var(--ghost)}
 #hotPosts .bar .icon{width:16px;height:16px}
 #hotPosts .feedNote{padding:22px}
-@media(max-width:1240px){.forum{grid-template-columns:minmax(0,620px) 290px}.feedMe{display:none}}
-@media(max-width:1000px){.forum{grid-template-columns:minmax(0,640px)}.feedSide{display:none}}
+@media(max-width:1240px){.forum{grid-template-columns:minmax(0,1fr) 290px}.feedMe{display:none}}
+@media(max-width:1000px){.forum{grid-template-columns:minmax(0,720px);justify-content:center}.feedSide{display:none}}
 @media(max-width:760px){.post,.compose{grid-template-columns:38px minmax(0,1fr);gap:11px;padding:14px 14px 6px;border-radius:18px}.post>.avatar,.compose>.avatar{width:38px;height:38px;font-size:15px}.post.reply{margin-left:10px}.shots:not(.n1){grid-auto-rows:120px}.shots.n2{grid-auto-rows:180px}.compose .acts{margin-left:-49px}.compose .dark{padding:0 16px}}
 @media(prefers-reduced-motion:reduce){.forum:before,.compose:focus-within,.curve svg,.like.burst .icon,.like.burst:after,#feedNew button,#lightbox img,.ghost i{animation:none!important}}
 
@@ -3411,10 +3411,10 @@ function mediaBox(p){
   if(list[0].kind==='audio')return audioBox(list[0],src(list[0]));
   if(list[0].kind==='video'){
     const m=list[0],ratio=m.width&&m.height?Math.min(2.4,Math.max(.75,m.width/m.height)):16/9;
-    return `<button type="button" class="sb clip" style="aspect-ratio:${ratio}" data-clip="${esc(src(m))}" aria-label="${tr('Play video','播放视频')}">${m.thumb?`<img src="data:image/jpeg;base64,${esc(m.thumb)}" alt="">`:''}<i>${ic('play')}</i>${m.seconds?`<small>${clock(m.seconds)}</small>`:''}</button>`;
+    return `<button type="button" class="sb clip" style="aspect-ratio:${ratio};max-width:${Math.round(520*ratio)}px" data-clip="${esc(src(m))}" aria-label="${tr('Play video','播放视频')}">${m.thumb?`<img src="data:image/jpeg;base64,${esc(m.thumb)}" alt="">`:''}<i>${ic('play')}</i>${m.seconds?`<small>${clock(m.seconds)}</small>`:''}</button>`;
   }
-  const one=list.length===1&&list[0].width&&list[0].height?`style="aspect-ratio:${Math.min(2.4,Math.max(.8,list[0].width/list[0].height))}"`:'';
-  return `<div class="shots n${list.length}" ${one}>${list.map((m,i)=>`<button type="button" class="sb" data-shot="${i}" aria-label="${tr('View image','查看图片')} ${i+1}"><img src="${esc(src(m))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`;
+  const one=list.length===1&&list[0].width&&list[0].height?Math.min(2.4,Math.max(.8,list[0].width/list[0].height)):0;
+  return `<div class="shots n${list.length}" ${one?`style="aspect-ratio:${one};max-width:${Math.round(520*one)}px"`:''}>${list.map((m,i)=>`<button type="button" class="sb" data-shot="${i}" aria-label="${tr('View image','查看图片')} ${i+1}"><img src="${esc(src(m))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`;
 }
 function postCard(p,view='list'){
   const name=p.name||p.username,open=view==='list'||view==='brief';
@@ -3740,7 +3740,7 @@ document.addEventListener('click',e=>{
     else if(shot!==undefined)lightbox([...post.querySelectorAll('.shots img')].map(n=>n.src),+shot);
     else if(clip){
       const v=document.createElement('video');
-      v.className='clipOn';v.controls=v.playsInline=true;v.src=clip;v.style.aspectRatio=b.style.aspectRatio;
+      v.className='clipOn';v.controls=v.playsInline=true;v.src=clip;v.style.aspectRatio=b.style.aspectRatio;v.style.maxWidth=b.style.maxWidth;
       v.onplay=stopTune;v.onerror=()=>toast(tr('This video cannot be played.','这个视频无法播放'));
       b.replaceWith(v);v.play().catch(()=>{});
     }
