@@ -1359,7 +1359,7 @@ const storage={getItem(k){try{return localStorage.getItem(k)}catch{return null}}
 let page='Home',afterLogin=null;
 function toast(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('notice').hidden=true,2600)}
 function go(n,keepPilot=false){
- if(!account&&['Studio','My Pilot'].includes(n))return backendAction(()=>go(n));
+ if(!account&&['Studio','My Pilot','Forum'].includes(n))return backendAction(()=>go(n));
  if(!keepPilot){pilot=null;forum.strategy=null;if(forum.drafts['']===forum.prefill)delete forum.drafts['']}
  page=n;render();scrollTo(0,0)}
 $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
@@ -1738,7 +1738,7 @@ function auth(create=false){
   const d=$('modal');
   if(account){
     d.innerHTML=`<div class="bar"><h2 class="username">${esc(account.username)}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
-    <div class="setting">${ic('user')}<div>${tr('Name','姓名')}<small class="username">${esc(account.name||tr('Needed to post in the forum','论坛发帖前需要填写'))}</small></div><button style="margin-left:auto" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Add','填写')}</button></div>
+    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(account.name||tr('Not set, the forum shows your username','未设置，论坛显示用户名'))}</small></div><button style="margin-left:auto" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Set','设置')}</button></div>
     <div class="setting">${ic('bell')}<div>${tr('E-mail on rebalancing','换仓邮件通知')}<small>${tr('For strategies you follow or simulate','关注或模拟的策略换仓时提醒')}</small></div><em class="soon" style="font-style:normal">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${tr('E-mail on rebalancing','换仓邮件通知')}"></span></div>
     <button onclick="logout()">Log out</button>`;
   }else{
@@ -2626,7 +2626,7 @@ function liveDetail(v){
     ${paperForm(v)}${plainProfile(v)}${signalPanel(v.shared?.signal)}
     <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>
     ${publication(v)}${adminForm(v)}
-    ${isPublic(v)?'<div id="hotPosts" class="panel"></div><div id="discussion" class="panel"></div>':''}
+    ${isPublic(v)?(account?'<div id="hotPosts" class="panel"></div>':'')+'<div id="discussion" class="panel"></div>':''}
   </section>`;
 }
 async function runForm(e,v,serial){
@@ -2985,7 +2985,7 @@ async function livePage(serial,quiet){
       bindTools(v);bindPublication(v);
       if(isPublic(v)){
         discussion(v,serial).catch(e=>toast(e.message));
-        hotPosts(v,serial).catch(e=>toast(e.message));
+        if(account)hotPosts(v,serial).catch(e=>toast(e.message));
         if(v.shared){
           const path='/strategies/'+pilot+'/shared';
           const result=await api(path);
@@ -3113,7 +3113,14 @@ function readRoute(){
   const known=/^[a-z0-9-]{1,36}$/;
   if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
   else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&known.test(id||''))pilot=id;
-  if(!account&&['Studio','My Pilot'].includes(page))return backendAction(readRoute);
+  if(!account&&['Studio','My Pilot','Forum'].includes(page)){
+    // Show the home page behind the login dialog and continue to the link afterwards.
+    const to=page,at=pilot,about=forum.strategy;
+    page='Home';pilot=forum.strategy=null;
+    history.replaceState(null,'',location.pathname+location.search);
+    render();
+    return backendAction(()=>{pilot=at;forum.strategy=about;go(to,true)});
+  }
   render();
 }
 window.addEventListener('hashchange',readRoute);
@@ -3126,12 +3133,12 @@ const legalText=()=>({
     ['chart',tr('Data and results','数据与结果'),tr('Market data may be late, incomplete or wrong. Backtests rely on assumptions about prices, fees and slippage, so real trading would differ.','行情数据可能延迟、缺失或有误。回测依赖成交价格、费用和滑点等假设，与真实交易会有差异。')],
     ['user',tr('Your account','账号'),tr('Keep your password safe and do not share your account. Let us know through the feedback page if you think someone else has used it.','请妥善保管密码，不要与他人共用账号。如果怀疑账号被他人使用，请通过反馈页告诉我们。')],
     ['users',tr('What you publish','你发布的内容'),tr('Strategies are private until you publish them. Once published, other members can view and copy that version, and its code if you make the code public. Copies made before you withdraw a strategy stay with their owners. Publish only what you have the right to share.','策略默认私有，由你决定是否发布。发布后，其他用户可以查看和复制该版本；如果你选择公开代码，代码也会可见。撤回发布后，他人此前复制的副本仍会保留。请只发布你有权分享的内容。')],
-    ['shield',tr('Acceptable use','使用规范'),tr('Post under your real name. Do not attack the service, bypass code checks, access other people’s data, run code unrelated to strategies, or post unlawful, misleading or abusive content. We may remove content or suspend accounts that do.','论坛发帖请使用真实姓名。不得攻击平台、绕过代码检查、获取他人数据或运行与策略无关的程序，也不得发布违法、误导或侵害他人的内容。违反时，我们可能移除内容或停用账号。')],
+    ['shield',tr('Acceptable use','使用规范'),tr('Do not attack the service, bypass code checks, access other people’s data, run code unrelated to strategies, or post unlawful, misleading or abusive content. We may remove content or suspend accounts that do.','不得攻击平台、绕过代码检查、获取他人数据或运行与策略无关的程序，也不得发布违法、误导或侵害他人的内容。违反时，我们可能移除内容或停用账号。')],
     ['loop',tr('Changes to the service','服务调整'),tr('This is an internal test version. Features may change or pause, and test data may be cleared. Keep your own copy of important code.','当前为内部测试版，功能可能调整或暂停，测试数据也可能被清理。重要代码请自行备份。')]]],
   Privacy:[tr('Privacy','隐私说明'),'shield',tr('What we store, why, and who can see it.','我们保存什么、用来做什么、谁能看到。'),[
-    ['user',tr('Account','账号信息'),tr('We store your username and a one-way hash of your password. If you post in the forum we also store the name you enter. We do not ask for your phone number, e-mail address or bank details.','我们保存用户名，以及经过单向加密处理的密码。在论坛发帖时，还会保存你填写的姓名。我们不收集手机号、邮箱或银行卡信息。')],
+    ['user',tr('Account','账号信息'),tr('We store your username and a one-way hash of your password. If you set a forum nickname we also store the nickname you choose. We do not ask for your phone number, e-mail address or bank details.','我们保存用户名，以及经过单向加密处理的密码。如果你设置了论坛昵称，也会保存。我们不收集手机号、邮箱或银行卡信息。')],
     ['layers',tr('What you create','你创建的内容'),tr('Strategies and their code, backtests, paper accounts, follows, forum posts, likes, comments and feedback are stored so the features work.','策略与代码、回测结果、模拟账户、关注、论坛帖子、点赞、评论和反馈会保存在平台，用于提供相应功能。')],
-    ['users',tr('Who can see it','谁能看到'),tr('Forum posts and comments on public strategies are visible to everyone, including guests, with your username. Your name is shown only to signed-in members. Strategies are visible to others only after you publish them. Your feedback is visible to you and the administrators. Staff who maintain the server can access stored data when needed to run or repair it.','论坛帖子和公开策略下的评论对所有人可见，包括未登录的访客，并显示你的用户名。姓名只对登录用户显示。策略在你发布后才对他人可见。反馈只有你和管理员能看到。维护服务器的人员在运行和排查问题时可能接触到已保存的数据。')],
+    ['users',tr('Who can see it','谁能看到'),tr('The forum is open to signed-in members only. They see your posts, nickname and username. Comments on public strategies are visible to everyone, including guests, with your username. Strategies are visible to others only after you publish them. Your feedback is visible to you and the administrators. Staff who maintain the server can access stored data when needed to run or repair it.','论坛只对登录用户开放，他们能看到你的帖子、昵称和用户名。公开策略下的评论对所有人可见，包括未登录的访客，并显示你的用户名。策略在你发布后才对他人可见。反馈只有你和管理员能看到。维护服务器的人员在运行和排查问题时可能接触到已保存的数据。')],
     ['lock',tr('Cookies and browser storage','Cookie 与浏览器存储'),tr('One sign-in cookie keeps you logged in for up to 24 hours. Language, theme and Studio layout are saved in your browser. We use no advertising or tracking cookies.','登录后使用一个 Cookie 保持登录状态，最长 24 小时。语言、主题和工作台布局保存在你的浏览器中。我们不使用广告或跟踪 Cookie。')],
     ['terminal',tr('Logs','访问日志'),tr('Server logs may record IP address, time and requested address. They are used for security and troubleshooting.','服务器日志可能记录 IP 地址、访问时间和请求地址，用于安全防护和排查问题。')],
     ['compass',tr('Other websites','第三方网站'),tr('Some institution logos on the home page load from openfinarena.com, Google and Wikimedia. Those sites receive your IP address when the images load.','首页的部分机构标识从 openfinarena.com、Google 和 Wikimedia 加载，加载图片时这些网站会获得你的 IP 地址。')],
@@ -3225,10 +3232,10 @@ function strategyQuote(id){
   return `<a class="quote" href="#A-Shares/${esc(id)}">${tile(glyph(v))}<span><b class="strategyName">${esc(v.name)}</b><small>${sourceName(v)}</small></span>${annual==null?'':`<span class="end"><b class="${signed(annual)}">${percentShort(annual)}</b><small>${tr('Annualized','年化收益')}</small></span>`}</a>`;
 }
 function postCard(p,view='list'){
-  const name=p.name||'@'+p.username,open=view==='list'||view==='brief';
+  const name=p.name||p.username,open=view==='list'||view==='brief';
   const count=n=>n?`<span>${n}</span>`:'';
-  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(p.id)}"`:''}><span class="avatar">${esc([...(p.name||p.username)][0].toUpperCase())}</span><div>
-    <div class="by"><b class="username">${esc(name)}</b>${p.name?`<span class="username">@${esc(p.username)}</span>`:''}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
+  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(p.id)}"`:''}><span class="avatar">${esc([...name][0].toUpperCase())}</span><div>
+    <div class="by"><b class="username">${esc(name)}</b><span class="username">@${esc(p.username)}</span><time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
     <p class="strategyName">${postText(p)}</p>
     ${view==='brief'?'':p.strategies.filter(s=>s.id).slice(0,2).map(s=>strategyQuote(s.id)).join('')}
     <div class="acts">${view==='reply'?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
@@ -3237,12 +3244,12 @@ function postCard(p,view='list'){
      ${p.can_delete?`<button class="sb" data-drop="${esc(p.id)}" title="${tr('Delete','删除')}" aria-label="${tr('Delete','删除')}">${ic('trash')}</button>`:''}</div></div></article>`;
 }
 function composer(key){
-  const reply=!!key,initial=account?[...(account.name||account.username)][0].toUpperCase():'';
-  return `<form class="compose" data-key="${esc(key)}"><span class="avatar">${account?esc(initial):ic('user')}</span><div>
+  const reply=!!key,initial=[...(account.name||account.username)][0].toUpperCase();
+  return `<form class="compose" data-key="${esc(key)}"><span class="avatar">${esc(initial)}</span><div>
     <textarea rows="${reply?1:2}" maxlength="${postLimit}" aria-label="${reply?tr('Your reply','回复内容'):tr('Your post','帖子内容')}" placeholder="${reply?tr('Post your reply','写下你的回复'):tr('What are you thinking about? Type @ to mention a strategy','想聊点什么？输入 @ 可以提到策略')}">${esc(forum.drafts[key]||'')}</textarea>
     <div class="atList" role="listbox" hidden></div>
     <div class="linked"></div>
-    <div class="acts"><button type="button" class="sb" data-at title="${tr('Mention a strategy','提到策略')}" aria-label="${tr('Mention a strategy','提到策略')}">${ic('at')}</button><small class="left"></small><small class="fault" role="alert"></small><button class="dark">${!account?tr('Log in','登录'):reply?tr('Reply','回复'):tr('Post','发布')}</button></div></div></form>`;
+    <div class="acts"><button type="button" class="sb" data-at title="${tr('Mention a strategy','提到策略')}" aria-label="${tr('Mention a strategy','提到策略')}">${ic('at')}</button><small class="left"></small><small class="fault" role="alert"></small><button class="dark">${reply?tr('Reply','回复'):tr('Post','发布')}</button></div></div></form>`;
 }
 function bindComposer(form){
   const key=form.dataset.key,area=form.querySelector('textarea'),list=form.querySelector('.atList');
@@ -3261,7 +3268,7 @@ function bindComposer(form){
     area.style.height='';area.style.height=area.scrollHeight+'px';
     const left=postLimit-area.value.length;
     form.querySelector('.left').textContent=left<=100?left:'';
-    form.querySelector('.dark').disabled=!!account&&!area.value.trim();
+    form.querySelector('.dark').disabled=!area.value.trim();
     form.querySelector('.linked').innerHTML=mentioned(area.value).map(s=>`<span class="strategyName">${ic('link')}${esc(s.name)}</span>`).join('');
   };
   const pick=v=>{
@@ -3290,13 +3297,11 @@ function bindComposer(form){
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    if(!account)return backendAction(()=>render());
     if(area.value.trim())sendPost(key);
   };
   paint();
 }
 async function sendPost(key){
-  if(!account.name)return nameDialog(()=>sendPost(key),tr('Save and post','保存并发布'));
   const form=find(`.compose[data-key="${key}"]`),button=form?.querySelector('.dark'),text=forum.drafts[key]||'';
   if(button?.disabled||!text.trim())return;
   if(button)button.disabled=true;
@@ -3312,21 +3317,21 @@ async function sendPost(key){
     form.querySelector('.fault').textContent=e.status===429?tr('Too many posts. Try again in a minute.','发布太频繁，请一分钟后再试'):e.status===404?tr('This post was removed.','这条帖子已被删除'):e.status===400?tr('A mentioned strategy is not available, or there are more than five.','提到的策略不可用，或超过了 5 个'):e.message;
   }
 }
-function nameDialog(then,label=tr('Save','保存')){
+function nameDialog(then){
   const d=$('modal');
-  d.innerHTML=`<div class="bar"><h2>${tr('Your name','你的姓名')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
-    <form id="nameForm"><p>${tr('The forum uses real names. Members see it next to your username. Guests see only the username.','论坛采用实名发帖。登录用户会看到你的姓名和用户名，访客只能看到用户名。')}</p>
-    <label>${tr('Real name','真实姓名')}<input id="realName" autocomplete="name" required minlength="2" maxlength="40" value="${esc(account.name||'')}"></label>
-    <button class="dark">${label}</button><p role="alert" id="nameErr"></p></form>`;
+  d.innerHTML=`<div class="bar"><h2>${tr('Nickname','昵称')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
+    <form id="nameForm"><p>${tr('Shown in the forum next to @'+esc(account.username)+'. Leave it empty to use your username.','显示在论坛中 @'+esc(account.username)+' 的旁边。留空则使用用户名。')}</p>
+    <label>${tr('Nickname','昵称')}<input id="nickname" autocomplete="nickname" maxlength="30" value="${esc(account.name||'')}"></label>
+    <button class="dark">${tr('Save','保存')}</button><p role="alert" id="nameErr"></p></form>`;
   $('nameForm').onsubmit=async e=>{
     e.preventDefault();
     try{
-      account=await api('/me/name',{name:$('realName').value});
+      account=await api('/me/name',{name:$('nickname').value});
       d.close();then();
-    }catch(err){$('nameErr').textContent=err.status===400?tr('Use letters only, at least two.','请填写真实姓名，至少两个字，不含数字和符号'):err.message}
+    }catch(err){$('nameErr').textContent=err.status===400?tr('This nickname contains unsupported characters.','昵称含有不支持的字符'):err.message}
   };
   if(!d.open)d.showModal();
-  $('realName').focus();
+  $('nickname').focus();
 }
 function showPost(id,reply){forum.focus=!!reply;pilot=id;go('Forum',true)}
 function forumAbout(id){pilot=null;forum.strategy=id;page='Forum';render();scrollTo(0,0)}
@@ -3370,7 +3375,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(b){
     const {like,reply,link,drop}=b.dataset;
-    if(like)account?likePost(like):backendAction(()=>render());
+    if(like)likePost(like);
     else if(link)copyPostLink(link);
     else if(drop)removePost(drop);
     else if(reply){const box=pilot===reply&&page==='Forum'&&find('.compose textarea');if(box)box.focus();else showPost(reply,true)}

@@ -1,4 +1,4 @@
-"""Short posts with one level of replies. A post may mention public strategies."""
+"""Members-only short posts with one level of replies and strategy mentions."""
 
 from datetime import timedelta
 
@@ -32,13 +32,13 @@ def posts(user):
     )
     likes = select(func.count(PostLike.user_id)).where(PostLike.post_id == Post.id)
     liked = select(func.count(PostLike.user_id)).where(
-        PostLike.post_id == Post.id, PostLike.user_id == (user or "")
+        PostLike.post_id == Post.id, PostLike.user_id == user
     )
     return (
         select(
             Post,
             User.username,
-            User.real_name,
+            User.nickname,
             replies.correlate(Post).scalar_subquery().label("replies"),
             people.correlate(Post).scalar_subquery().label("people"),
             likes.correlate(Post).scalar_subquery().label("likes"),
@@ -55,7 +55,7 @@ def heat(row, at):
 
 
 async def render(db, user, rows):
-    admin = bool(user and (await db.get(User, user)).is_admin)
+    admin = (await db.get(User, user)).is_admin
     mentions = {}
     found = await db.execute(
         select(Mention, Project)
@@ -74,8 +74,7 @@ async def render(db, user, rows):
             "text": r.Post.text,
             "created": r.Post.created.isoformat() + "Z",
             "username": r.username,
-            # Names are for members only.
-            "name": r.real_name if user else None,
+            "name": r.nickname,
             "replies": r.replies,
             "likes": r.likes,
             "liked": bool(r.liked),
@@ -86,7 +85,7 @@ async def render(db, user, rows):
     ]
 
 
-async def items(user=None, sort="hot", strategy=None, offset=0, limit=PAGE):
+async def items(user, sort="hot", strategy=None, offset=0, limit=PAGE):
     async with Session() as db:
         query = posts(user).where(Post.parent_id.is_(None))
         if strategy:
@@ -109,7 +108,7 @@ async def items(user=None, sort="hot", strategy=None, offset=0, limit=PAGE):
         }
 
 
-async def trending():
+async def trending(user):
     """Strategies mentioned in the most posts over the last 30 days."""
     async with Session() as db:
         rows = await db.execute(
@@ -129,7 +128,7 @@ async def trending():
         return [{"id": r.id, "name": r.name, "posts": r.posts} for r in rows]
 
 
-async def detail(id, user=None):
+async def detail(id, user):
     async with Session() as db:
         root = (
             await db.execute(posts(user).where(Post.id == id, Post.parent_id.is_(None)))
@@ -157,8 +156,6 @@ async def create(user, body, **kwargs):
         await db.execute(
             update(User).where(User.id == user).values(username=User.username)
         )
-        if not (await db.get(User, user)).real_name:
-            return {"detail": "Add your name before posting"}, 403
         recent = await db.scalar(
             select(func.count())
             .select_from(Post)

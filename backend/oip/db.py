@@ -49,7 +49,7 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="0")
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    real_name: Mapped[str | None]
+    nickname: Mapped[str | None]
 
 
 class DeviceSession(Base):

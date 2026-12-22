@@ -53,7 +53,7 @@ async def authenticate(apikey, required_scopes=None):
 
 
 def profile(account):
-    return {"username": account.username, "name": account.real_name}
+    return {"username": account.username, "name": account.nickname}
 
 
 async def issue(session, account, status):
@@ -125,15 +125,16 @@ async def me(user):
 
 
 async def rename(user, body, **kwargs):
-    """Store the name shown to members next to forum posts. It is not verified."""
+    """Set the nickname shown in the forum. An empty one falls back to the username."""
     name = " ".join(body["name"].split())
-    if sum(c.isalpha() for c in name) < 2 or not all(
-        c.isalpha() or unicodedata.category(c) == "Mn" or c in " .·'’-" for c in name
+    # Control and invisible characters could disguise a nickname. Emoji need the joiner.
+    if any(unicodedata.category(c)[0] == "C" and c != "\u200d" for c in name) or (
+        name and not any(unicodedata.category(c)[0] in "LNPS" for c in name)
     ):
-        return {"detail": "Enter your real name using letters only"}, 400
+        return {"detail": "Nickname contains unsupported characters"}, 400
     async with Session.begin() as session:
         account = await session.get(User, user)
-        account.real_name = name
+        account.nickname = name or None
         return profile(account)
 
 

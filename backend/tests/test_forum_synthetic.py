@@ -18,13 +18,14 @@ async def test_forum():
         post = {"text": text, "strategies": [official.id]}
 
         assert (await guest.post("/api/posts", json=post)).status_code == 401
-        assert (await a.post("/api/posts", json=post)).status_code == 403
-        for bad in ("  ", "12", "a", "Bob<b>", "x\u202ey"):
+        for path in ("/api/posts", "/api/posts/trending", "/api/posts/x"):
+            assert (await guest.get(path)).status_code == 401
+        for bad in ("x\u202ey", "a\u200bb", "\x00", "n" * 31):
             assert (await a.post("/api/me/name", json={"name": bad})).status_code == 400
-        saved = await a.post("/api/me/name", json={"name": " 张  三 "})
-        assert saved.json()["name"] == "张 三"
-        assert (await a.get("/api/me")).json()["name"] == "张 三"
-        await b.post("/api/me/name", json={"name": "Li Si"})
+        for good, kept in (("  ", None), ("7", "7"), (" 量化  小王🚀 ", "量化 小王🚀")):
+            saved = await a.post("/api/me/name", json={"name": good})
+            assert saved.json() == {"username": name, "name": kept}
+        assert (await a.get("/api/me")).json()["name"] == "量化 小王🚀"
 
         made = await a.post("/api/posts", json=post)
         assert made.status_code == 201
@@ -47,28 +48,26 @@ async def test_forum():
 
         seen = (await b.get(f"/api/posts/{id}")).json()
         assert seen["post"]["text"] == text and seen["post"]["liked"]
-        assert seen["post"]["name"] == "张 三" and not seen["post"]["can_delete"]
+        assert seen["post"]["name"] == "量化 小王🚀" and not seen["post"]["can_delete"]
         assert seen["post"]["strategies"] == [
             {"id": official.id, "label": official.name}
         ]
         assert [r["text"] for r in seen["replies"]] == ["Agreed"]
-        shown = (await guest.get(f"/api/posts/{id}")).json()["post"]
-        assert shown["name"] is None and shown["username"] == name
-        assert not shown["liked"] and not shown["can_delete"]
+        assert seen["post"]["username"] == name and seen["replies"][0]["name"] is None
 
         # Popular beats newer; the strategy filter leaves other posts out.
         other = (await a.post("/api/posts", json={"text": "Plain"})).json()["id"]
-        hot = (await guest.get("/api/posts")).json()["items"]
+        hot = (await b.get("/api/posts")).json()["items"]
         assert [p["id"] for p in hot] == [id, other]
-        new = (await guest.get("/api/posts?sort=new&limit=1")).json()
+        new = (await b.get("/api/posts?sort=new&limit=1")).json()
         assert new["items"][0]["id"] == other and new["next"] == 1
         async with Session.begin() as db:
             old = now() - timedelta(days=9)
             await db.execute(update(Post).where(Post.id == id).values(created=old))
-        assert (await guest.get("/api/posts")).json()["items"][0]["id"] == other
-        about = (await guest.get(f"/api/posts?strategy={official.id}")).json()
+        assert (await b.get("/api/posts")).json()["items"][0]["id"] == other
+        about = (await b.get(f"/api/posts?strategy={official.id}")).json()
         assert [p["id"] for p in about["items"]] == [id]
-        top = (await guest.get("/api/posts/trending")).json()
+        top = (await b.get("/api/posts/trending")).json()
         assert top == [{"id": official.id, "name": official.name, "posts": 1}]
 
         # A strategy that leaves the public list keeps its label but not its link.
@@ -76,10 +75,10 @@ async def test_forum():
             await db.execute(
                 update(Project).where(Project.official).values(hidden=True)
             )
-        shown = (await guest.get(f"/api/posts/{id}")).json()["post"]
+        shown = (await b.get(f"/api/posts/{id}")).json()["post"]
         assert shown["strategies"][0]["id"] is None
         assert (await a.post("/api/posts", json=post)).status_code == 400
-        assert (await guest.get("/api/posts/trending")).json() == []
+        assert (await b.get("/api/posts/trending")).json() == []
 
         for _ in range(3):
             assert (await a.post("/api/posts", json={"text": "x"})).status_code in {

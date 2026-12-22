@@ -1,4 +1,4 @@
-"""Add names, forum posts, likes and strategy mentions."""
+"""Add nicknames, forum posts, likes and strategy mentions."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -9,7 +9,7 @@ down_revision = "8b1f4e60c2d7"
 
 
 def upgrade():
-    op.add_column("users", sa.Column("real_name", sa.String(length=64), nullable=True))
+    op.add_column("users", sa.Column("nickname", sa.String(length=64), nullable=True))
     op.create_table(
         "posts",
         sa.Column("id", sa.String(length=64), nullable=False),
@@ -56,4 +56,4 @@ def downgrade():
     op.drop_table("post_mentions")
     op.drop_table("post_likes")
     op.drop_table("posts")
-    op.drop_column("users", "real_name")
+    op.drop_column("users", "nickname")
