@@ -239,6 +239,18 @@ class Mention(Base):
     label: Mapped[str] = mapped_column(String(128))  # Name as written in the text
 
 
+class Media(Base):
+    __tablename__ = "media"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    post_id: Mapped[str | None] = mapped_column(ForeignKey("posts.id"), index=True)
+    position: Mapped[int] = mapped_column(default=0, server_default="0")
+    mime: Mapped[str]
+    size: Mapped[int]
+    meta: Mapped[dict]
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
 class DailyState(Base):
     __tablename__ = "daily_state"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)

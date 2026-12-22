@@ -164,14 +164,20 @@ paths:
               additionalProperties: false
               required: [text]
               properties:
-                text: {type: string, minLength: 1, maxLength: 1000}
+                text: {type: string, maxLength: 1000, description: May be empty when media is attached}
+                media: {type: array, maxItems: 4, uniqueItems: true, items: {type: string, maxLength: 36}}
                 parent_id: {type: string, maxLength: 36}
                 strategies: {type: array, maxItems: 5, uniqueItems: true, items: {type: string, maxLength: 36}}
       responses:
         '201': {description: New post identifier}
-        '400': {description: Empty text or unknown mention}
+        '400': {description: 'Nothing to post, unknown mention or unusable media'}
         '404': {description: Parent post not visible}
         '429': {description: Five posts or replies per minute per user}
+  /posts/mine:
+    get:
+      operationId: oip.api.forum.mine
+      responses:
+        '200': {description: "Own totals: posts, replies and likes received"}
   /posts/trending:
     get:
       operationId: oip.api.forum.trending
@@ -593,6 +599,10 @@ components:
         likes: {type: integer}
         liked: {type: boolean}
         can_delete: {type: boolean}
+        media:
+          type: array
+          description: Files served by GET /api/media/{id}
+          items: {type: object}
         strategies:
           type: array
           items:

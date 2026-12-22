@@ -6,8 +6,9 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from oip.api import media
 from oip.api.handlers import missing
-from oip.db import Mention, Post, PostLike, Project, Session, User, now
+from oip.db import Media, Mention, Post, PostLike, Project, Session, User, now
 
 PAGE = 20
 RECENT = 500  # Posts considered for the popular order
@@ -67,6 +68,14 @@ async def render(db, user, rows):
         mentions.setdefault(m.post_id, []).append(
             {"id": p.id if shown else None, "label": m.label}
         )
+    files = {}
+    attached = await db.scalars(
+        select(Media)
+        .where(Media.post_id.in_([r.Post.id for r in rows]))
+        .order_by(Media.position)
+    )
+    for f in attached:
+        files.setdefault(f.post_id, []).append(media.present(f.id, f.mime, f.meta))
     return [
         {
             "id": r.Post.id,
@@ -80,6 +89,7 @@ async def render(db, user, rows):
             "liked": bool(r.liked),
             "can_delete": admin or r.Post.owner == user,
             "strategies": mentions.get(r.Post.id, []),
+            "media": files.get(r.Post.id, []),
         }
         for r in rows
     ]
@@ -128,6 +138,30 @@ async def trending(user):
         return [{"id": r.id, "name": r.name, "posts": r.posts} for r in rows]
 
 
+async def mine(user):
+    """Own totals for the forum profile card."""
+    own = (Post.owner == user, Post.text.is_not(None))
+    async with Session() as db:
+        return {
+            "posts": await db.scalar(
+                select(func.count())
+                .select_from(Post)
+                .where(*own, Post.parent_id.is_(None))
+            ),
+            "replies": await db.scalar(
+                select(func.count())
+                .select_from(Post)
+                .where(*own, Post.parent_id.is_not(None))
+            ),
+            "likes": await db.scalar(
+                select(func.count())
+                .select_from(PostLike)
+                .join(Post, Post.id == PostLike.post_id)
+                .where(*own)
+            ),
+        }
+
+
 async def detail(id, user):
     async with Session() as db:
         root = (
@@ -149,8 +183,8 @@ async def detail(id, user):
 
 async def create(user, body, **kwargs):
     text = body["text"].strip()
-    if not text:
-        return {"detail": "Text required"}, 400
+    if not text and not body.get("media"):
+        return {"detail": "Text or media required"}, 400
     async with Session.begin() as db:
         # Serialize per user so the rate check also holds for parallel requests.
         await db.execute(
@@ -179,6 +213,9 @@ async def create(user, body, **kwargs):
         item = Post(owner=user, parent_id=parent, text=text)
         db.add(item)
         await db.flush()
+        if not await media.attach(db, user, item.id, body.get("media", [])):
+            await db.rollback()
+            return {"detail": "Attach four images, or one video or audio file"}, 400
         db.add_all(
             Mention(post_id=item.id, strategy_id=p.id, label=p.name) for p in found
         )
@@ -213,6 +250,8 @@ async def remove(id, user, **kwargs):
             return missing
         if post.owner != user and not (await db.get(User, user)).is_admin:
             return {"detail": "Forbidden"}, 403
-        # Removing a post also hides its replies.
+        # Removing a post also hides its replies and deletes their files.
         post.text = None
-        return {"deleted": True}
+        files = await media.detach(db, id)
+    media.discard(files)
+    return {"deleted": True}

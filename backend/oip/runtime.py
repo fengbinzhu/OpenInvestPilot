@@ -60,6 +60,7 @@ def validate(role):
         "OIP_COST_THRESHOLD",
         "OIP_SIGNAL_THRESHOLD",
         "OIP_AUTH_LIMIT",
+        "OIP_MEDIA_TOTAL_MB",
         "OIP_CHILD_MEMORY_MB",
         "OIP_EQUITY_TOLERANCE",
         "OIP_SLIPPAGE_BPS",
@@ -81,7 +82,12 @@ def validate(role):
                 )
             ):
                 raise ValueError
-            if key in {"OIP_DAILY_WORKERS", "OIP_CHILD_MEMORY_MB", "OIP_AUTH_LIMIT"}:
+            if key in {
+                "OIP_DAILY_WORKERS",
+                "OIP_CHILD_MEMORY_MB",
+                "OIP_AUTH_LIMIT",
+                "OIP_MEDIA_TOTAL_MB",
+            }:
                 int(os.getenv(key, "1"))
             if key == "OIP_SIGNAL_THRESHOLD" and value > 1:
                 raise ValueError
