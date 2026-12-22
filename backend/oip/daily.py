@@ -17,6 +17,9 @@ from oip.market import Market
 from oip.runtime import beat, setup
 from oip.series import Series, prepare
 
+START_FAILED = "Account initialization failed. Retry daily run."
+UPDATE_FAILED = "Daily update failed. Showing the last result."
+
 
 def standard_start(version):
     if version.standard_start:
@@ -56,13 +59,26 @@ class Batch:
         self.end = end
         self.stamp = stamp
         self.series = {}
+        self.failed = {}
         self.limit = asyncio.Semaphore(max(1, int(os.getenv("OIP_DAILY_WORKERS", "2"))))
+
+    def fail(self, k, exc):
+        # One strategy must not hold back the others. Its last result stays visible.
+        self.failed[k] = f"{type(exc).__name__}: {exc}"
+        logging.getLogger(__name__).error(
+            "Strategy calculation failed", exc_info=exc, extra={"job": k[0]}
+        )
 
     async def project(self, plans, day, closes, links):
         async def get(k, v):
             async with self.limit:
-                ref = await asyncio.to_thread(prepare, v, k[1], k[2], k[3], self.stamp)
-                self.series[k] = await asyncio.to_thread(Series, ref)
+                try:
+                    ref = await asyncio.to_thread(
+                        prepare, v, k[1], k[2], k[3], self.stamp
+                    )
+                    self.series[k] = await asyncio.to_thread(Series, ref)
+                except Exception as exc:  # noqa: BLE001 - isolate each strategy
+                    self.fail(k, exc)
 
         wanted = {}
         for v, start, cash, account in plans:
@@ -79,13 +95,24 @@ class Batch:
             wanted[k] = v
             links.append((account, v.id, k))
         await asyncio.gather(
-            *(get(k, v) for k, v in wanted.items() if k not in self.series)
+            *(
+                get(k, v)
+                for k, v in wanted.items()
+                if k not in self.series and k not in self.failed
+            )
         )
         for k, v in wanted.items():
-            if k not in closes:
+            if k in closes or k in self.failed:
+                continue
+            try:
                 series = self.series[k]
                 asof = min(day, date.fromisoformat(series.curve[-1]["date"]))
-                closes[k] = series.close(v, asof)
+                close = series.close(v, asof)
+                if close.signal["asof"] != close.day.isoformat():
+                    raise ValueError("Missing signal on trading day")
+                closes[k] = close
+            except Exception as exc:  # noqa: BLE001 - isolate each strategy
+                self.fail(k, exc)
 
 
 async def publish(day, closes, links, logs, only_accounts):
@@ -95,6 +122,11 @@ async def publish(day, closes, links, logs, only_accounts):
                 db.add(close)
         await db.flush()
         for account, version, k in links:
+            if k not in closes:
+                if account:
+                    paper = await db.get(Paper, account, with_for_update=True)
+                    paper.error = UPDATE_FAILED if paper.close_id else START_FAILED
+                continue
             close_id = closes[k].id
             if account:
                 paper = await db.get(Paper, account, with_for_update=True)
@@ -145,12 +177,16 @@ async def run(day, batch, official, papers, problem, check_time, only_accounts):
     try:
         for step, items in (("official", official), ("accounts", papers)):
             logs.start(step)
+            seen = len(links)
             await batch.project(items, day, closes, links)
             logs.finish(day)
+            for k in dict.fromkeys(k for _, _, k in links[seen:] if k not in closes):
+                error = f"{k[0]} from {k[1]}: {batch.failed[k]}"[:500]
+                logs.append(log(day, step, 0, "failed", error))
         logs.start("signals")
-        for close in closes.values():
-            if close.signal["asof"] != close.day.isoformat():
-                raise ValueError("Missing signal on trading day")
+        if links and not closes:
+            # Nothing worked, so the fault is in the service rather than a strategy.
+            raise RuntimeError("Every strategy calculation failed")
         logs.finish(day)
         logs.start("publish")
         await publish(day, closes, links, logs, only_accounts)
@@ -163,9 +199,7 @@ async def run(day, batch, official, papers, problem, check_time, only_accounts):
             db.add_all(logs)
             if only_accounts:
                 for _, _, _, account in papers:
-                    (
-                        await db.get(Paper, account)
-                    ).error = "Account initialization failed. Retry daily run."
+                    (await db.get(Paper, account)).error = START_FAILED
         raise
 
 

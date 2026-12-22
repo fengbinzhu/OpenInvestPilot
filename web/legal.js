@@ -32,7 +32,7 @@ const feedbackDraft={kind:'idea',text:''};
 function feedbackPage(serial){
   $('app').innerHTML=`<article class="plain"><h2>${ic('chat')}${tr('Feedback','反馈')}</h2><p class="lead">${tr('Tell us what to add or what gets in your way.','想要什么功能，或者哪里不好用，都可以告诉我们。')}</p>
     <form id="feedbackForm" class="panel"><div class="kinds" role="radiogroup" aria-label="${tr('Type','类型')}">${Object.entries(feedbackKinds()).map(([k,[i,n]])=>`<label class="chip"><input type="radio" name="kind" value="${k}" ${k===feedbackDraft.kind?'checked':''}>${ic(i)}${n}</label>`).join('')}</div>
-     <textarea name="text" rows="6" required maxlength="2000" aria-label="${tr('Your feedback','反馈内容')}" placeholder="${tr('What happened, or what would help? Do not include passwords.','发生了什么，或者怎样会更好？请不要填写密码。')}">${esc(feedbackDraft.text)}</textarea>
+     <textarea name="text" rows="6" required maxlength="2000" aria-label="${tr('Your feedback','反馈内容')}" placeholder="${tr('What happened, or what would help? Do not include passwords.','发生了什么，或者怎样会更好？请不要填写密码。')}">${account||!owner?esc(feedbackDraft.text):''}</textarea>
      <div class="bar"><small id="feedbackState" role="status">${account?'':tr('Log in to send. Your text is kept.','登录后即可提交，已写的内容会保留')}</small><button class="dark">${ic('up')}${account?tr('Send','提交'):tr('Log in','登录')}</button></div></form>
     <div id="feedbackList"></div></article>`;
   const form=$('feedbackForm');
@@ -49,8 +49,10 @@ async function sendFeedback(){
   const button=$('feedbackForm').querySelector('button.dark');
   button.disabled=true;
   try{
-    await api('/feedback',{kind:feedbackDraft.kind,text:feedbackDraft.text});
-    feedbackDraft.text='';toast(tr('Sent. Thank you.','已提交，谢谢你的反馈'));
+    const {kind,text}=feedbackDraft;
+    await api('/feedback',{kind,text});
+    if(feedbackDraft.text===text)feedbackDraft.text='';
+    toast(tr('Sent. Thank you.','已提交，谢谢你的反馈'));
     if(page==='Feedback')render();
   }catch(e){
     button.disabled=false;

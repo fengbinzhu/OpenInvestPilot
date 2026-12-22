@@ -25,22 +25,17 @@ function signalPanel(s){
   const table=items=>`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
     <tbody>${items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.level]||sides[i.side]}</td><td>${percentPlain(i.current_weight)}</td><td>${percentPlain(i.target_weight)}</td><td class="${signed(i.weight_change)}">${percentShort(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`;
   const note=tr('For reference only. Not investment advice. No live trading.','仅供参考，不构成投资建议，平台不执行实盘交易。')+'\n'+tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。');
-  const head=`${ic('bell')}<b>${tr('Next session','次日信号')}</b><span>${s.asof}</span>${signalChips(s,false)}${tip('info',note)}`;
+  const head=`${ic('bell')}<b>${tr('Next session','次日信号')}</b><span>${tr('from the close of ','依据 ')}${s.asof}${tr('',' 收盘')}</span>${signalChips(s,false)}${tip('info',note)}`;
   if(!s.items.length)return `<div class="fold signals"><div class="foldHead">${head}</div></div>`;
   return `<details class="fold signals"><summary>${head}${ic('down')}</summary>${major.length?table(major):''}
     ${minor.length?`<h4>${tr('Minor adjustments','仓位微调')} · ${minor.length}</h4>${table(minor)}`:''}${held.length?`<h4>${tr('Hold','持有')} · ${held.length}</h4>${table(held)}`:''}</details>`;
 }
 async function followPilot(id,following){
   const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
-  const q=$('pilotSearch')?.value,filter=$('sourceFilter')?.value;
   try{await api('/strategies/'+id+'/follow',{following});
     await render();
     if(selectedTab&&$('tab-follows'))setPilotSection(selectedTab);
-    if(q!==undefined&&$('pilotSearch')){
-      $('pilotSearch').value=q;
-      if($('sourceFilter'))$('sourceFilter').value=filter||'';
-      filterPilots();
-    }}catch(e){toast(e.message)}
+  }catch(e){toast(e.message)}
 }
 function toolsFor(v){
   return `${isPublic(v)?`<button class="ib ${v.following?'on':''}" aria-pressed="${!!v.following}" title="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" aria-label="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`:''}
@@ -104,7 +99,7 @@ function myAccounts(papers,list){
   const paperRow=p=>{
     const m=p.metrics,full=m?.full||m,color=hash(p.strategy_id)%colors.length;
     const type=p.replay?tip('loop',tr('Replay account: simulated over past dates','回放账户：用历史日期模拟')):tip('pulse',tr('Forward account: updated after each close','正式账户：每个交易日盘后更新'));
-    const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${p.asof?'':'disabled'}>${esc(p.name)}</button><small>${type}${p.frozen?tip('lock',tr('Strategy withdrawn by its author','策略已被作者撤回'),'warn'):''}v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small></div></div>`;
+    const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${p.asof?'':'disabled'}>${esc(p.name)}</button><small>${type}${p.frozen?tip('lock',tr('Strategy withdrawn by its author','策略已被作者撤回'),'warn'):p.error&&p.asof?tip('alert',tr('The last update failed, so this is the previous result. It is tried again with the next daily update.','最近一次更新计算失败，这里是上一次的结果，下次盘后更新会重试。'),'warn'):''}v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small></div></div>`;
     if(!p.asof)return `<article class="rowItem waiting">${id}<div class="cell wide">${esc(p.error||(computing(p)?tr('Computing…','回放计算中…'):tr('Waiting for settlement','等待盘后结算')))}</div></article>`;
     const value=m.final_value??p.initial_cash*(1+full.cumulative);
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip')){pilot='${p.id}';render()}">${id}

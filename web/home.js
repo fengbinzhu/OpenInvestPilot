@@ -137,7 +137,13 @@ function initScene(){
  scene={start,draw,show};start();
  homeMotion();
  api('/daily').then(s=>{if(s.ai)$('aiSoon')?.remove()}).catch(()=>{});
- $('askForm').onsubmit=e=>{e.preventDefault();ws.text=$('askInput').value.trim();go('Studio')};
+ $('askForm').onsubmit=e=>{
+  e.preventDefault();
+  const text=$('askInput').value.trim();
+  if(!text)return go('Studio');
+  // With AI connected the idea is sent right away, otherwise it waits in the message box.
+  backendAction(()=>{studioActions.new(()=>{ws.texts.set('',text);ws.ask=true})});
+ };
 }
 // Scroll effects: sections rise in, numbers count, the sample code types and the statement lights up.
 let revealer;

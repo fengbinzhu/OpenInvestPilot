@@ -83,16 +83,10 @@ async function setLanguage(lang){
   const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
   const form=$('paramsForm')||$('generateForm');
   const values=form?new FormData(form):null;
-  const q=$('pilotSearch')?.value,filter=$('sourceFilter')?.value;
   const next=render(),serial=viewSerial;
   await next;
   if(serial!==viewSerial)return;
   if(selectedTab&&$('tab-follows'))setPilotSection(selectedTab);
-  if(q!==undefined&&$('pilotSearch')){
-    $('pilotSearch').value=q;
-    if($('sourceFilter'))$('sourceFilter').value=filter||'';
-    if(q||filter)filterPilots();
-  }
   if(values&&$(form.id)){
     for(const field of $(form.id).elements){
       if(!field.name||!values.has(field.name))continue;

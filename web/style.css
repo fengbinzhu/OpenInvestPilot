@@ -631,7 +631,8 @@ nav button{font-size:14px}
 @media(max-width:600px){
  .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(7){display:none}
 
- #pilotRows .sid{width:clamp(155px,54vw,252px);min-width:0;gap:4px}
+ #pilotRows .sid{width:clamp(120px,41vw,252px);min-width:0;gap:2px}
+ #pilotHead th button{gap:3px}
 
  #pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{min-width:0}
 
@@ -647,6 +648,12 @@ nav button{font-size:14px}
 }
 
 .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){display:table-cell}
+
+/* The column that sets the order is always visible. */
+.directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>.sorted:not(:first-child){display:table-cell}
+
+.rangeRead{margin:4px 0 0;font-size:13px}
+.rangeRead small{margin-left:10px;color:var(--muted)}
 
 .emptyPortfolio{text-align:center;padding-block:44px}
 .emptyPortfolio>.icon{width:36px;height:36px;color:var(--blue)}
@@ -1459,7 +1466,7 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
 .dev .s-tabs{display:flex;align-self:stretch}
 .s-tabs button{height:100%;padding:0 16px;gap:6px;font-size:13px;font-weight:400;border-radius:0;color:var(--muted);border-right:1px solid var(--line)}
 .s-tabs button[aria-selected=true]{background:var(--paper);color:var(--ink);box-shadow:inset 0 2px var(--blue)}
-.dev .s-main{order:3;flex:none;width:var(--chat,360px);border-left:1px solid var(--line)}
+.dev .s-main{order:3;flex:none;width:var(--chat,clamp(290px,28vw,360px));border-left:1px solid var(--line)}
 .dev .s-head{height:42px;border-bottom:1px solid var(--line);background:var(--rail)}
 .dev .s-head .s-tools,.dev .s-head .s-tag,.dev .s-latest{display:none}
 .dev .s-thread{padding:10px 16px 20px}
@@ -1473,5 +1480,8 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
  .s-thread,.s-compose,.s-samples{padding-inline:16px}
  .s-samples button>span:last-child{display:none}
 }
-@media(max-width:480px){.s-brand{display:none}.s-mode{position:static;transform:none}.s-mode button{padding:0 10px}}
+#runLabel{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--muted);margin:10px 0}
+#runLabel b{color:var(--ink)}
+/* Developer mode needs a wide screen, so phones do not offer it. */
+@media(max-width:899px){.s-mode{display:none}}
 @media(prefers-reduced-motion:reduce){.s-wave:has(path){animation:none}}

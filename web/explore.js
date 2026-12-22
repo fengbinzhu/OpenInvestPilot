@@ -149,16 +149,20 @@ function miniature(v,j){
  const path=isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
  return `<span data-path="${esc(path)}" data-color="${glyph(v)}">…</span>`;
 }
+// Search and source filter of each list. They survive opening a strategy and coming back.
+const browse={};
+const browsing=()=>browse[page]??={q:'',source:''};
 function pilotList(){
+ const {q,source}=browsing();
  const mine=page==='My Pilot',exploring=page==='Explore';
  const title=mine?tr('My strategies','我的策略'):tr('Explore strategies','策略广场');
  return `<section id="area-library" class="live" ${mine?'hidden':''}>
     <div class="titleRow"><h2>${title}</h2></div>
     <div class="bar dirTools">
-      <label class="field">${ic('search')}<input id="pilotSearch" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()"></label>
+      <label class="field">${ic('search')}<input id="pilotSearch" value="${esc(q)}" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()"></label>
       <div class="row">
       ${exploring?`<select id="sourceFilter" aria-label="${tr('Source','来源')}" onchange="filterPilots()">
-       <option value="">${tr('All sources','全部来源')}</option><option value="official">${tr('Official','官方')}</option><option value="community">${tr('Community','社区')}</option></select>`:''}
+       <option value="">${tr('All sources','全部来源')}</option>${[['official',tr('Official','官方')],['community',tr('Community','社区')]].map(([k,n])=>`<option value="${k}" ${k===source?'selected':''}>${n}</option>`).join('')}</select>`:''}
       <button class="ib" onclick="toggleColumns(this)" aria-pressed="false" title="${tr('Show or hide all metrics','显示或收起全部指标')}">${ic('sliders')}</button>
       ${tip('info',tr('Ranked by out-of-sample results. Strategies without them show the full period and are not ranked.\nEngine: AKQuant, daily bars.','按样本外结果排名。没有样本外数据的策略显示全区间，不参与排名。\n回测引擎：AKQuant，日线。'))}</div></div>
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
@@ -168,19 +172,23 @@ function sortPilots(key){
   pilotSort=key; filterPilots();
 }
 function filterPilots(){
-  const q=$('pilotSearch').value.toLowerCase(),fields=performanceFields();
+  const state=Object.assign(browsing(),{q:$('pilotSearch').value,source:$('sourceFilter')?.value||''});
+  const q=state.q.toLowerCase(),fields=performanceFields();
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
-  const headingCell=key=>`<th aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
+  const sorted=key=>key===pilotSort?'sorted':'';
+  const headingCell=key=>`<th class="${sorted(key)}" aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
   const metricCell=key=>['annual_turnover','cost_initial'].includes(key)?headingCell(key).replace('</button>','<small class="basis">'+tr('Full','全区间')+'</small></button>'):headingCell(key);
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
-    if(page==='Explore'&&(v.hidden||!isPublic(v)||($('sourceFilter').value&&!v[$('sourceFilter').value])))continue;
+    if(page==='Explore'&&(v.hidden||!isPublic(v)||(state.source&&!v[state.source])))continue;
     if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
     if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
     const j=isPublic(v)?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
-    const item={v,j,m,s,o:{...(o||m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
-    if(v.hidden||!o||o.observations<m.min_oos_observations||o[pilotSort]===null){unranked.push(item);continue}
+    // Too few days after the boundary say little, so those strategies show the full period and are not ranked.
+    const enough=!!o&&o.observations>=m.min_oos_observations;
+    const item={v,j,m,s,enough,o:{...(enough?o:m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
+    if(v.hidden||!enough){unranked.push(item);continue}
     const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(item);
@@ -190,26 +198,26 @@ function filterPilots(){
     if(x==null||y==null)return (x==null)-(y==null);
     return pilotDirection*(typeof x==='string'?x.localeCompare(y):x-y);
   };
-  function row({v,j,m,s,o},rank){
+  function row({v,j,m,s,o,enough},rank){
     let note=j?stateLabel(j.status):tr('Awaiting update','等待更新');
     if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
     else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
-    else if(m&&o.observations<m.min_oos_observations)note=tr('Short sample','样本外过短')+' '+o.observations+'/'+m.min_oos_observations;
+    else if(m&&!enough)note=tr('Short sample','样本外过短')+' '+m.oos.observations+'/'+m.min_oos_observations;
     return `<tr onclick="showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Placeholder generator, not AI','占位生成器，非 AI 结果'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
       </div>${isPublic(v)?followStar(v):''}</div></td>
-     <td class="miniCell">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
-     <td>${j?.status==='succeeded'&&m?.oos&&o.observations>=m.min_oos_observations?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
-     ${columns.map(k=>'<td class="'+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
+     <td class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
+     <td class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
+     ${columns.map(k=>'<td class="'+sorted(k)+' '+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
   const heading=label=>`<tr class="cohort"><td colspan="${columns.length+3}">${label}</td></tr>`;
   let html='';
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
     html+=heading(tr('Out-of-sample metrics · ','样本外指标 · ')+o.start+' — '+o.end+' '+tip('info',tr('Ranked by out-of-sample results, ','按样本外排名，共 ')+o.observations+tr(' days',' 日')+'\n'+tr('Full period ','全区间 ')+s.start+' — '+s.end+'\n'+tr('Benchmark ','基准 ')+instrument(s.benchmark)+' · '+tr('Slippage ','滑点 ')+m.slippage_bps+' bp'));
-    html+=rows.sort(compare).map((v,i)=>row(v,i+1)).join('');
+    html+=rows.sort(compare).map((v,i)=>row(v,(v[pilotSort]??v.o[pilotSort])==null?null:i+1)).join('');
   }
   if(unranked.length){
     const buckets=new Map();

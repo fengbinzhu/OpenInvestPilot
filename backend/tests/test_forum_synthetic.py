@@ -102,3 +102,31 @@ async def test_forum():
         assert (await a.post(f"/api/posts/{id}/delete")).status_code == 200
         assert (await a.get(f"/api/posts/{id}")).status_code == 404
         assert (await b.post(like, json={"liked": True})).status_code == 404
+
+
+async def test_long_thread_and_own_totals(monkeypatch):
+    from oip.api import forum
+
+    monkeypatch.setattr(forum, "REPLIES", 2)
+    async with client() as a, client() as b:
+        await register(a)
+        await register(b)
+        id = (await a.post("/api/posts", json={"text": "root"})).json()["id"]
+        for n in range(3):
+            reply = {"text": f"reply {n}", "parent_id": id}
+            last = (await b.post("/api/posts", json=reply)).json()["id"]
+        liked = await a.post(f"/api/posts/{last}/like", json={"liked": True})
+        assert liked.status_code == 200
+        first = (await a.get(f"/api/posts/{id}")).json()
+        assert [r["text"] for r in first["replies"]] == ["reply 0", "reply 1"]
+        assert first["next"] == 2
+        rest = (await a.get(f"/api/posts/{id}?offset=2")).json()
+        assert [r["text"] for r in rest["replies"]] == ["reply 2"]
+        assert rest["next"] is None
+
+        mine = "/api/posts/mine"
+        totals = {"posts": 0, "replies": 3, "likes": 1}
+        assert (await b.get(mine)).json() == totals
+        assert (await a.post(f"/api/posts/{id}/delete")).status_code == 200
+        totals = {"posts": 0, "replies": 0, "likes": 0}
+        assert (await b.get(mine)).json() == totals

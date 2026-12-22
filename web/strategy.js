@@ -7,6 +7,8 @@ async function copyPilot(id){
   try{const v=await api('/strategies/'+id+'/copy',null);showPilot(v.id,true)}
   catch(e){toast(e.message)}
 }
+// Unsent comments by version and parent comment.
+const commentDrafts=new Map();
 async function discussion(v,serial){
   const path='/versions/'+v.version_id+'/comments', rows=await api(path);
   if(serial!==viewSerial)return;
@@ -16,9 +18,20 @@ async function discussion(v,serial){
     ${c.parent_id?'':`<div class="replies">${rows.filter(x=>x.parent_id===c.id).map(renderComment).join('')}</div>${c.text&&account?`${iconButton('reply',tr('Reply','回复'),'const f=this.nextElementSibling;f.hidden=!f.hidden;if(!f.hidden)f.querySelector(\'input\').focus()')}${form(c.id).replace('<form','<form hidden')}`:''}`}</article>`;
   const area=$('discussion');
   area.innerHTML=`<h3>${tr('Version comments','版本评论')} · v${v.revision}</h3>${form('')}${rows.filter(x=>!x.parent_id).map(renderComment).join('')||tr('No comments yet','暂无评论')}`;
-  area.querySelectorAll('form').forEach(f=>f.onsubmit=async e=>{
-    e.preventDefault();
-    try{await api(path,{text:f.querySelector('input').value,parent_id:f.dataset.parent||undefined});await discussion(v,serial)}catch(e){toast(e.message)}
+  area.querySelectorAll('form').forEach(f=>{
+    const input=f.querySelector('input'),key=path+'#'+f.dataset.parent;
+    input.value=commentDrafts.get(key)||'';
+    if(input.value)f.hidden=false;
+    input.oninput=()=>commentDrafts.set(key,input.value);
+    f.onsubmit=async e=>{
+      e.preventDefault();
+      const text=input.value;
+      try{
+        await api(path,{text,parent_id:f.dataset.parent||undefined});
+        if(commentDrafts.get(key)===text)commentDrafts.delete(key);
+        await discussion(v,serial);
+      }catch(e){toast(e.message)}
+    };
   });
   area.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
     try{await api('/comments/'+b.dataset.remove+'/delete',null);await discussion(v,serial)}catch(e){toast(e.message)}
@@ -170,7 +183,7 @@ async function runForm(e,v,serial){
   runStarted=Date.now();followRun='pending';runProgress({id:'pending',status:'queued'});
   try{
     const job=await api('/backtests',body);
-    if(serial===viewSerial){$('runOutput').innerHTML='';followRun=job.id;watch(job,serial)}
+    if(serial===viewSerial){$('runOutput').innerHTML='';$('runLabel')?.replaceChildren();ws.shown=null;followRun=job.id;watch(job,serial)}
   }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;runProgress({status:'failed',error:error.message});e.submitter.disabled=false}}
 }
 // Visible progress next to the Run button. The API reports status only, so the bar is indeterminate.
@@ -215,9 +228,14 @@ function watchError(e,serial){
   const button=find('#paramsForm button.dark');
   if(button)button.disabled=false;
 }
-function paintResult(id,result,range='All'){
+// The chosen range stays with its chart when the page is drawn again.
+let chartRange={};
+function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const {metrics:m,snapshot:s}=result;
-  if($('publish')&&!id.startsWith('/')){
+  chartRange={id,range};
+  const run=$('studio')&&ws.runs.get(id);
+  // An older version on screen must not stand in for the version being published.
+  if($('publish')&&!id.startsWith('/')&&(!run||run.version===ws.v?.version_id)){
     const preview=$('preview');
     if(preview)preview.dispatchEvent(new CustomEvent('completed',{detail:m}));
   }
@@ -234,6 +252,7 @@ function paintResult(id,result,range='All'){
   let lo=Infinity,hi=-Infinity;
   for(const p of curve){lo=Math.min(lo,p.nav,p.benchmark);hi=Math.max(hi,p.nav,p.benchmark)}
   const x=i=>72+i*708/Math.max(1,curve.length-1), y=n=>24+H-(n-lo)*H/(hi-lo||1);
+  const inRange=k=>{const n=curve.at(-1)[k]/curve[0][k]-1;return `<b class="${signed(n)}">${percentShort(n)}</b>`};
   const line=k=>curve.map((p,i)=>x(i)+','+y(p[k])).join(' ');
   const costs=[[tr('Trades','成交笔数'),m.trades],[tr('Fees','累计费用'),whole(m.total_fees)],[tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',whole(m.total_slippage)],[tr('Initial cash','初始资金'),whole(m.initial_cash)],[tr('Final value','期末价值'),whole(m.final_value)],[tr('Final NAV','期末净值'),m.nav.toFixed(4)]];
   if(m.accounting_version==='fills-v1')costs.unshift([tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],[tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],[tr('Total cost','成本合计'),whole(m.total_cost)],[tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],[tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
@@ -249,6 +268,7 @@ function paintResult(id,result,range='All'){
       <div class="row legend"><span><i></i>${tr('Strategy','策略')}</span><span class="base"><i></i>${instrument(s.benchmark)}</span><small id="hoverRead"></small></div>
       <div class="row presets">${presets.map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="paintResult(activeRun.id,activeRun.result,'${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
     </div>
+    ${range==='All'?'':`<p class="rangeRead">${tr('From ','自 ')}${first}${tr(': strategy ',' 起：策略 ')}${inRange('nav')}${tr(', benchmark ','，基准 ')}${inRange('benchmark')}<small>${tr('The figures above cover the full period','上方指标为全区间')}</small></p>`}
     <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 0 800 ${65+H}" style="width:100%;cursor:crosshair;display:block">
     ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${24+H-H*r}H780"/><text fill="currentColor" x="0" y="${29+H-H*r}">${(lo+(hi-lo)*r).toFixed(2)}</text>`).join('')}
     ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${Math.min(x(boundary-.5),605)}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
@@ -310,6 +330,7 @@ function pickDate(value){
   const {curve}=activeRun;
   let i=curve.findIndex(p=>p.date>=value);
   if(i<0)i=curve.length-1;
+  if(curve[i].date!==value)toast(tr('No trading on '+value+'. Showing '+curve[i].date,value+' 不是交易日，已显示 '+curve[i].date));
   selectDay(i);
 }
 function dayKeys(e){
@@ -366,6 +387,6 @@ async function selectDay(i){
 function showError(e,serial){
   if(serial!==viewSerial)return;
   document.body.classList.remove('studioOn');$('app').className='wrap';$('app').inert=false;entering=null;
-  if(e.status===401){account=null;pilotCatalog=[];pilot=null;$('account').textContent='Log in'}
-  $('app').innerHTML='<div class="panel"><p>'+esc(e.message)+'</p><button onclick="render()">'+tr('Retry','重试')+'</button></div>';
+  $('app').innerHTML=e.status===401?'<div class="panel"><p>'+tr('Your session has ended. Unsent work is kept until you close this page.','登录已失效。重新登录后可以继续，关闭页面前未提交的内容都会保留。')+'</p><button class="dark" onclick="loginAgain()">'+tr('Log in','重新登录')+'</button></div>'
+    :'<div class="panel"><p>'+esc(e.message)+'</p><button onclick="render()">'+tr('Retry','重试')+'</button></div>';
 }

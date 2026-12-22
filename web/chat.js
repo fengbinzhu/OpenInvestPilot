@@ -45,6 +45,13 @@ function proposal(r){
   if(!ws.src.editable)return 'copy';
   return ws.draft===r.code?'applied':'waiting';
 }
+function againstDraft(r){
+  if(r.now?.draft!==ws.draft){
+    const rows=lineDiff(ws.draft,r.code);
+    r.now={draft:ws.draft,rows,plus:rows.filter(x=>x.t==='+').length,minus:rows.filter(x=>x.t==='-').length};
+  }
+  return r.now;
+}
 function changeCard(r){
   const state=proposal(r);
   if(!state)return '';
@@ -55,11 +62,14 @@ function changeCard(r){
       <details><summary>${tr('View code','查看代码')} · ${r.code.split('\n').length-1} ${tr('lines','行')}</summary><pre>${highlightPy(r.code)}</pre></details>
       ${state==='new'?`<div class="s-acts">${act('make',tr('Save as my strategy','保存为我的策略'))}${act('makeRun',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`:state==='made'?`<div class="muted">${tr('Saved to my strategies','已保存到我的策略')}</div>`:''}</div>`;
   }
-  const count=`<span class="s-plus">+${r.plus}</span><span class="s-minus">-${r.minus}</span>`;
-  const label={applied:tr('In your draft, not saved','已放入草稿，尚未保存'),waiting:tr('Not applied','未采用'),copy:tr('This strategy is read only','这个策略只读'),old:''}[state];
+  // Applying replaces the whole draft. If that would drop manual edits, the comparison comes first.
+  const edited=state==='waiting'&&dirty()&&ws.draft!==r.base;
+  const now=edited?againstDraft(r):r;
+  const count=`<span class="s-plus">+${now.plus}</span><span class="s-minus">-${now.minus}</span>`;
+  const label={applied:tr('In your draft, not saved','已放入草稿，尚未保存'),waiting:!edited?tr('Not applied','未采用'):r.taken?tr('You edited the draft after applying this','采用之后你又修改过草稿'):tr('Not applied, compared with your current draft','未采用，数字为与当前草稿相比'),copy:tr('This strategy is read only','这个策略只读'),old:''}[state];
   const buttons={
     applied:act('undo',tr('Undo','撤销'))+sb('panel:diff',tr('View changes','查看改动'))+sb('saveRun',tr('Save and backtest','保存并回测'),'s-btn main',ws.saving?'disabled':''),
-    waiting:act('apply',tr('Apply','采用这份改动'),'s-btn main'),
+    waiting:edited?act('review',tr('Compare with my draft','对比我的草稿'),r.taken?'s-btn':'s-btn main'):act('apply',tr('Apply','采用这份改动'),'s-btn main'),
     copy:act('copy',tr('Copy and apply','复制为私有策略并采用'),'s-btn main'),old:''
   }[state];
   return `<div class="s-chip s-change"><div>${ic('diff')}<code>strategy.py</code><span class="s-gap"></span>${count}</div>${label?`<div class="muted">${label}</div>`:''}${buttons?`<div class="s-acts">${buttons}</div>`:''}</div>`;
@@ -69,7 +79,7 @@ function replyBody(r){
   let html=prose(r.text);
   if(busy&&note)html+=`<p class="s-busy" role="status"><i></i>${note}</p>`;
   if(r.state==='stopped')html+=`<p class="muted">${tr('Stopped','已停止')}</p>`;
-  if(r.state==='error')html+=`<p class="bad">${chatProblem(r.reason)}</p>${ws.reply?'':`<div class="s-acts">${sb('ai:retry.'+r.n,tr('Try again','重试'))}</div>`}`;
+  if(r.state==='error')html+=`<p class="bad">${chatProblem(r.reason)}</p>${ws.reply||r!==ws.lastReply.get(r.id)?'':`<div class="s-acts">${sb('ai:retry.'+r.n,tr('Try again','重试'))}</div>`}`;
   if(r.fault)html+=`<p class="bad">${tr('The proposed code failed the platform check and was not applied. ','这份代码没有通过平台检查，未采用。')}${esc(faultLine(r.fault))}</p>`;
   if(r.same)html+=`<p class="muted">${tr('The proposed code is the same as yours.','给出的代码与当前代码相同。')}</p>`;
   return html+changeCard(r);
@@ -106,7 +116,8 @@ function setDraft(code){
   mountCode();
 }
 function applyProposal(r){
-  r.before=ws.draft;
+  Object.assign(r,{before:ws.draft,note:ws.note,taken:true});
+  ws.peek=null;
   ws.note=aiNote(r);
   setDraft(r.code);
   if(wide.matches)ws.panel='diff';
@@ -129,6 +140,7 @@ async function sendChat(text){
   const clock=setInterval(show,1000);
   try{
     const reply=await fetch('/api/chat',{method:'POST',signal:abort.signal,headers:{'X-OIP':'browser','Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(reply.status===401)sessionLost();
     if(!reply.ok){
       const {detail}=await reply.json().catch(()=>({}));
       throw {reason:{400:'size',401:'login',404:'gone',413:'size',503:'off'}[reply.status]||(reply.status===429?detail==='Daily limit'?'daily':'minute':'service')};
@@ -192,8 +204,10 @@ studioActions.fix=error=>{
 async function makeStrategy(r,run){
   if(ws.making)return;
   ws.making=true;
+  const state=ws;
   try{
     const v=await api('/strategies',{code:r.code,name:r.name||tr('New strategy','新策略'),...(r.symbol?{symbol:r.symbol}:{})});
+    if(state!==ws)return;
     r.made=true;
     moveChat('',v.id);
     if(run){ws.autorun=v.version_id;ws.panel='test'}
@@ -204,8 +218,10 @@ async function makeStrategy(r,run){
 async function copyWith(r){
   if(ws.making)return;
   ws.making=true;
+  const state=ws;
   try{
     const from=ws.v.id,v=await api('/strategies/'+from+'/copy',null);
+    if(state!==ws)return;
     ws.drafts.set(v.version_id,r.code);
     moveChat(from,v.id);
     Object.assign(r,{id:v.id,version:v.version_id,before:r.base});
@@ -222,7 +238,8 @@ studioActions.ai=arg=>{
   const [name,n]=arg.split('.'),r=[...ws.lastReply.values()].find(x=>x.n===+n);
   if(!r)return;
   if(name==='apply')applyProposal(r);
-  if(name==='undo'){setDraft(r.before);ws.note='';studioLayout()}
+  if(name==='review')peek({title:tr('Your draft compared with the AI version','当前草稿与 AI 版本的差异'),rows:againstDraft(r).rows,reply:r});
+  if(name==='undo'){r.taken=false;setDraft(r.before);ws.note=r.note||'';studioLayout()}
   if(name==='copy')copyWith(r);
   if(name==='make'||name==='makeRun')makeStrategy(r,name==='makeRun');
   if(name==='retry'&&!ws.reply){r.state='stopped';paintReply(r);sendChat(r.ask)}

@@ -299,18 +299,21 @@ function bindComposer(form){
   paint();paintPicks(key);
 }
 async function sendPost(key){
-  const form=composerOf(key),button=form?.querySelector('.dark'),text=forum.drafts[key]||'',list=forum.media[key]||[];
+  const form=composerOf(key),button=form?.querySelector('.dark'),text=forum.drafts[key]||'',list=[...forum.media[key]||[]];
   if(!button||button.disabled)return;
-  form.dataset.busy='1';button.disabled=true;
+  form.dataset.busy='1';button.disabled=form.inert=true;
   try{
     await api('/posts',{text,parent_id:key||undefined,strategies:mentioned(text).map(s=>s.id),media:list.map(m=>m.id)});
-    delete forum.drafts[key];dropPicks(key);
+    // The form may have been drawn again meanwhile. Only what was sent goes away.
+    if(forum.drafts[key]===text)delete forum.drafts[key];
+    for(const m of list)URL.revokeObjectURL(m.url);
+    forum.media[key]=(forum.media[key]||[]).filter(m=>!list.includes(m));
     if(!key)forum.sort='new';
     toast(key?tr('Reply posted','已回复'):tr('Posted','已发布'));
     if(page==='Forum')render();
   }catch(e){
     if(!form.isConnected){toast(e.message);return}
-    delete form.dataset.busy;composerReady(key);
+    delete form.dataset.busy;form.inert=false;composerReady(key);
     composerFault(key,e.status===429?tr('Too many posts. Try again in a minute.','发布太频繁，请一分钟后再试'):e.status===404?tr('This post was removed.','这条帖子已被删除'):e.status===400?tr('Check the mentioned strategies (up to five) and the attached files.','请检查提到的策略（最多 5 个）和附件'):e.message);
   }
 }
@@ -469,7 +472,19 @@ async function forumPage(serial){
     if(id){
       $('feedTop').innerHTML=postCard(data.post,'full')+composer(id);
       bindComposer(composerOf(id));
-      $('feedList').innerHTML=data.replies.map(p=>postCard(p,'reply')).join('')||`<p class="feedNote">${tr('No replies yet','还没有回复')}</p>`;
+      const box=$('feedList');
+      box.innerHTML='';
+      const showReplies=({replies,next})=>{
+        box.querySelector('.more')?.remove();
+        box.insertAdjacentHTML('beforeend',replies.map(p=>postCard(p,'reply')).join('')+(next==null?'':`<button class="sb more">${tr('Show more replies','加载更多回复')}</button>`));
+        const button=box.querySelector('.more');
+        if(button)button.onclick=async()=>{
+          button.disabled=true;
+          try{const page=await api('/posts/'+id+'?offset='+next);if(serial===viewSerial)showReplies(page)}catch(e){button.disabled=false;toast(e.message)}
+        };
+      };
+      showReplies(data);
+      if(!box.children.length)box.innerHTML=`<p class="feedNote">${tr('No replies yet','还没有回复')}</p>`;
       if(forum.focus)composerOf(id).querySelector('textarea').focus();
       forum.focus=false;
       watchCurves();

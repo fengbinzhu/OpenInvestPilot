@@ -92,6 +92,7 @@ async function api(path,body,method='POST'){
   });
   if(r.status===204)return;
   const data=await r.json().catch(()=>({}));
+  if(r.status===401)sessionLost();
   if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status});
   return data;
 }
