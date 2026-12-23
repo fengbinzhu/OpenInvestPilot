@@ -79,7 +79,7 @@ async function setLanguage(lang){
   storage.setItem('oip-language',lang);
   localize();
   if(!viewSerial)return;
-  if(['Home','Forum','Compare','Terms','Privacy','Feedback'].includes(page)){render();return}
+  if(['Home','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(page)){render();return}
   const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
   const form=$('paramsForm')||$('generateForm');
   const values=form?new FormData(form):null;

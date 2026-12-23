@@ -141,8 +141,20 @@ async function openPaper(){
     if(+input.value>w.cash)input.value=Math.floor(w.cash);
     $('paperCash').innerHTML=`${tr('Available','可用')} <b>${usd(w.cash)}</b> ${rateTip(w)}`;
     $('paperShares').innerHTML=[.1,.25,.5,1].map(s=>`<button type="button" class="sb" ${w.cash*s<w.minimum?'disabled':''} data-share="${Math.floor(w.cash*s*100)/100}">${s===1?tr('All','全部'):s*100+'%'}</button>`).join('');
-    $('paperShares').onclick=e=>{const b=e.target.closest('[data-share]');if(b)input.value=b.dataset.share};
+    $('paperShares').onclick=e=>{const b=e.target.closest('[data-share]');if(b){input.value=b.dataset.share;paintInvestment(form,w)}};
+    form.oninput=()=>paintInvestment(form,w);paintInvestment(form,w);
   }catch(e){toast(e.message)}
+}
+// What the amount means for the account, before anything is bought.
+function paintInvestment(form,w){
+  const amount=+form.elements.amount.value,start=form.elements.start?.value,left=w.cash-amount,box=$('paperPreview');
+  const fault=!(amount>=w.minimum)?tr('At least ','至少投入 ')+usd(w.minimum,0):left<-.004?tr('More than the available cash','超过可用现金'):'';
+  form.querySelector('button.dark').disabled=!!fault;
+  if(fault){box.innerHTML=`<p class="bad">${ic('alert')}${fault}</p>`;return}
+  const other=w.total-w.cash,part=(value,color,label)=>value>0?`<i style="flex:${value};background:${color}" data-tip="${esc(label)} · ${usd(value,0)} · ${percentPlain(value/w.total)}"></i>`:'';
+  const fact=(label,body)=>`<div><small>${label}</small><b>${body}</b></div>`;
+  box.innerHTML=`<div class="walletSplit" role="img" aria-label="${tr('Where the money would be','投资后的资金分布')}">${part(other,'var(--faint)',tr('Other investments','其他投资'))}${part(amount,'var(--blue)',tr('This investment','本次投入'))}${part(left,'var(--edge)',tr('Available cash','可用现金'))}</div>
+    <div class="walletFacts">${fact(tr('Share of total assets','占总资产'),percentPlain(amount/w.total))}${fact(tr('Cash afterwards','投资后可用现金'),usd(Math.max(0,left)))}${fact(tr('In yuan','折合人民币'),'¥'+(amount*w.rate).toLocaleString('en-US',{maximumFractionDigits:0}))}${fact(tr('Starts','开始时间'),start||tr('Next session','下一交易日'))}</div>`;
 }
 async function redeemPaper(id,day,value,back){
   if(!confirm(day?tr(`Sell everything at the close of ${day}?`,`按 ${day} 收盘价全部卖出？`)+'\n\n'+[[tr('Market value','市值'),value],[tr('Commission, stamp tax and slippage','佣金、印花税和滑点'),back-value],[tr('Returned to your cash','回到可用现金'),back]].map(([k,n])=>k+tr(': ','：')+usd(n)).join('\n'):tr('Cancel this investment and return ','取消这笔投资，退回 ')+usd(value)+tr('?','？')))return;

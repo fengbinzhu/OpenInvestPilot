@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import func, select, update
 
 from oip.api.handlers import describe, missing, readable, versions, visible
+from oip.api.tasks import place
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Comment, Job, Paper, Project, Session, User, Version, now
 from oip.editing import check_code
@@ -238,17 +239,10 @@ async def delete_comment(id, user, **kwargs):
 
 
 async def progress(db, job):
-    position = None
-    if job.status == "queued":
-        position = 1 + await db.scalar(
-            select(func.count())
-            .select_from(Job)
-            .where(Job.status == "queued", Job.kind != "evolve", Job.id < job.id)
-        )
     return {
         "id": job.id,
         "status": job.status,
-        "position": position,
+        "position": await place(db, job),
         "limit": generation_timeout(),
         "error": job.error,
         **job.snapshot,

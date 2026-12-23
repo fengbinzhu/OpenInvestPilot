@@ -15,6 +15,8 @@ from oip.config import ROOT, strategy_dir
 from oip.db import Project, Session, Version, uid
 from oip.strategy import fingerprint, validate_strategy
 
+TEMPLATE = "由内置模板生成"  # Description of strategies made without a generator
+
 
 def install(source, ref, source_id, expected):
     target = strategy_dir() / ref
@@ -234,13 +236,17 @@ def revision(parent, code, note):
             "highlights",
             "rebalance_frequency",
             "rebalance_threshold",
-            "placeholder",
             "standard_start",
             "standard_end",
         )
     }
+    # The mark says that nobody has worked on the code yet, so an edit ends it.
+    placeholder = parent.placeholder and digest == parent.digest
+    if parent.placeholder and not placeholder and fields["summary"] == TEMPLATE:
+        fields["summary"] = None
     return Version(
         **fields,
+        placeholder=placeholder,
         id=ident,
         revision=parent.revision + 1,
         source_id=parent.id,

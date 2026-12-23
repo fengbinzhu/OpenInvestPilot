@@ -23,6 +23,16 @@ def open_to(user, project):
     return not project.withdrawn and (public or project.owner == user)
 
 
+def older(query, last):
+    """Continue after a job. New ones may arrive between two pages."""
+    return query.where(
+        or_(
+            Job.created < last.created,
+            and_(Job.created == last.created, Job.id < last.id),
+        )
+    )
+
+
 async def history(user, strategy=None, q="", before=None):
     async with Session() as db:
         query = (
@@ -40,13 +50,7 @@ async def history(user, strategy=None, q="", before=None):
             last = await owned(db, before, user)
             if not last:
                 return missing
-            # New runs may arrive between two pages, so an offset would repeat rows.
-            query = query.where(
-                or_(
-                    Job.created < last.created,
-                    and_(Job.created == last.created, Job.id < last.id),
-                )
-            )
+            query = older(query, last)
         query = query.order_by(Job.created.desc(), Job.id.desc()).limit(PAGE + 1)
         rows = (await db.execute(query)).all()
     return {

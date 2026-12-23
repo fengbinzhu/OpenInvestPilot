@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from oip.config import ROOT, strategy_dir
 from oip.db import DailyState, Job
 from oip.market import Market
-from oip.projects import create
+from oip.projects import TEMPLATE, create
 from oip.strategy import validate_strategy
 
 
@@ -26,7 +26,7 @@ async def build(job):
     )
     code = (base / "strategy.py").read_bytes().decode("utf8")
     if job.snapshot["placeholder"]:
-        return {"code": code, "summary": "占位生成器，非 AI 结果"}
+        return {"code": code, "summary": TEMPLATE}
     argv = json.loads(os.environ["OIP_GENERATOR_CMD"])
     if (
         not isinstance(argv, list)

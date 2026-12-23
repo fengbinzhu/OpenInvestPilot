@@ -109,7 +109,7 @@ let pilotSort='sharpe',pilotDirection=-1;
 const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','annual_turnover','cost_initial','return_1m','return_3m'];
 const isPublic=v=>v.official||v.community;
 const sourceName=v=>v.official?tr('Official','官方'):v.community?tr('Community','社区'):tr('Private','私有');
-const placeholderTag=()=>`<b class="warning">${tr('Placeholder generator · not AI','占位生成器，非 AI 结果')}</b>`;
+const placeholderTag=()=>`<b class="warning">${tr('Built-in template','内置模板')}</b>`;
 const costTag=m=>m?.cost_initial>feed.cost_threshold?tip('alert',tr('High cost: ','高成本：成本占初始资金 ')+percentPlain(m.cost_initial)+tr(' of starting cash',''),'warn'):'';
 const frozenTag=p=>p.frozen?`<p class="warning">${tr('Strategy withdrawn by its author','策略已被作者撤回')}</p>`:'';
 // Chart previews are loaded lazily, with bounded concurrency and one cache per listing.
@@ -206,7 +206,7 @@ function filterPilots(){
     return `<tr onclick="showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
-      <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Placeholder generator, not AI','占位生成器，非 AI 结果'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
+      <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Made from a built-in template, not edited yet','由内置模板生成，尚未修改'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
       </div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
      <td class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>

@@ -1,16 +1,19 @@
 import mimetypes
+import re
 
 from connexion import AsyncApp
 from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
-from oip.api import chat, media
+from oip.api import chat, media, social
 from oip.config import ROOT
 from oip.runtime import setup
 
 setup("api")
 mimetypes.add_type("text/javascript", ".js")  # The Windows registry may disagree
+# Every way in shares the limit on attempts, each path with its own count.
+AUTH = re.compile(r"POST/api/auth/(register|login|\w+/start)|GET/api/auth/\w+/callback")
 assets = StaticFiles(directory=ROOT / "web")
 api = AsyncApp(__name__)
 # Outside the specification, because its validator would buffer whole uploads.
@@ -18,6 +21,10 @@ api.add_url_rule("/api/media", "upload", media.upload, methods=["POST"])
 api.add_url_rule("/api/media/{id}", "media", media.read, methods=["GET"])
 # Streams its answer, which the validator would buffer as well.
 api.add_url_rule("/api/chat", "chat", chat.chat, methods=["POST"])
+# Providers add parameters of their own, which strict validation would refuse.
+api.add_url_rule(
+    "/api/auth/{provider}/callback", "callback", social.callback, methods=["GET"]
+)
 api.add_api("api/openapi.yaml", strict_validation=True)
 
 
@@ -47,10 +54,7 @@ async def app(scope, receive, send):
                 return await JSONResponse({"detail": e.detail}, e.status_code)(
                     scope, receive, send
                 )
-        if scope["method"] == "POST" and scope["path"].rstrip("/") in {
-            "/api/auth/register",
-            "/api/auth/login",
-        }:
+        if AUTH.fullmatch(scope["method"] + scope["path"].rstrip("/")):
             from oip.api.system import limited
 
             client = (scope.get("client") or ("local",))[0]

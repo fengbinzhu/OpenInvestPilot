@@ -136,32 +136,43 @@ def collect(job, version):
     return Result(job_id=job.id, metrics=read("metrics"), files=files), read("snapshot")
 
 
-async def generate(job):
-    from oip.generate import build, save
-
-    task = asyncio.create_task(build(job))
+async def watched(job, work):
+    """Do the work, but stop it when the user cancels the job. Then there is no result."""
+    task = asyncio.create_task(work)
     try:
-        async with asyncio.timeout(generation_timeout()):
-            while not task.done():
-                await asyncio.wait({task}, timeout=0.25)
-                async with Session() as db:
-                    if (await db.get(Job, job.id)).status != "running":
-                        return
-            result = task.result()
-            async with Session.begin() as db:
-                change = await db.execute(
-                    update(Job)
-                    .where(Job.id == job.id, Job.status == "running")
-                    .values(status="succeeded", slot=None, finished=now())
-                )
-                if change.rowcount:
-                    snapshot = await save(db, job, result)
-                    await db.execute(
-                        update(Job).where(Job.id == job.id).values(snapshot=snapshot)
-                    )
+        while not task.done():
+            await asyncio.wait({task}, timeout=0.5)
+            # The offline worker finishes what it started. Leaving would block its line.
+            if task.done() or os.getenv("OIP_DISPATCH") == "offline":
+                continue
+            async with Session() as db:
+                status = await db.scalar(select(Job.status).where(Job.id == job.id))
+                if status != "running":
+                    return None
+        return task.result()
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+async def generate(job):
+    from oip.generate import build, save
+
+    async with asyncio.timeout(generation_timeout()):
+        result = await watched(job, build(job))
+        if result is None:
+            return
+        async with Session.begin() as db:
+            change = await db.execute(
+                update(Job)
+                .where(Job.id == job.id, Job.status == "running")
+                .values(status="succeeded", slot=None, finished=now())
+            )
+            if change.rowcount:
+                snapshot = await save(db, job, result)
+                await db.execute(
+                    update(Job).where(Job.id == job.id).values(snapshot=snapshot)
+                )
 
 
 async def once(timeout=None):
@@ -177,7 +188,10 @@ async def once(timeout=None):
         if job.kind == "generate":
             await generate(job)
             return True
-        result, snapshot = await execute(job, version, timeout)
+        done = await watched(job, execute(job, version, timeout))
+        if not done:
+            return True
+        result, snapshot = done
     except TimeoutError:
         error = (
             "Generation timed out" if job.kind == "generate" else "Backtest timed out"

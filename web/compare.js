@@ -238,7 +238,7 @@ async function evenOut(){
     for(;;){
       const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
       if(serial!==viewSerial)return;
-      const failed=states.find(j=>j.status==='failed');
+      const failed=states.find(j=>['failed','cancelled'].includes(j.status));
       if(failed)throw Error(tr('A backtest failed: ','有一项回测失败：')+(failed.error||''));
       const done=states.filter(j=>j.status==='succeeded').length;
       if(done===jobs.length)break;

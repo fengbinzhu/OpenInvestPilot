@@ -359,8 +359,10 @@ paths:
       operationId: oip.api.alerts.items
       parameters:
         - {name: before, in: query, schema: {type: integer, minimum: 1}, description: Only notices older than this one}
+        - {name: kind, in: query, schema: {type: string, enum: [rebalance, evolve]}}
+        - {name: unread, in: query, schema: {type: boolean}}
       responses:
-        '200': {description: "Up to 50 own notices, newest first, whether older ones exist, and the unread count"}
+        '200': {description: "Up to 50 own notices, newest first, whether older ones exist, the unread count and the number of active tasks"}
   /alerts/read:
     post:
       operationId: oip.api.alerts.read
@@ -369,9 +371,32 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: integer, minimum: 0}, since: {type: integer, minimum: 0}}}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ids: {type: array, minItems: 1, maxItems: 500, items: {type: integer, minimum: 1}}
+                upto: {type: integer, minimum: 0, description: "Instead of `ids`: this notice and all older ones"}
+                seen: {type: boolean, default: true, description: False marks them as unread again}
       responses:
-        '200': {description: "Marked as read up to this notice, from `since` if given"}
+        '200': {description: Number of notices changed}
+        '400': {description: Neither ids nor upto given}
+  /tasks:
+    get:
+      operationId: oip.api.tasks.items
+      parameters:
+        - {name: state, in: query, schema: {type: string, enum: [active, finished]}}
+        - {name: before, in: query, description: Continue after this task, schema: {type: string, maxLength: 36}}
+      responses:
+        '200': {description: "Own backtests, evolutions and generations, newest first, with progress and the number still active"}
+        '404': {description: Unknown task to continue after}
+  /tasks/{id}/cancel:
+    post:
+      operationId: oip.api.tasks.cancel
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Cancelled}
+        '404': {description: Not visible or already finished}
   /me/alerts:
     post:
       operationId: oip.api.alerts.switch
@@ -560,6 +585,42 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Account'}
         '401': {description: Invalid credentials}
+  /auth/providers:
+    get:
+      security: []
+      operationId: oip.api.social.providers
+      responses:
+        '200': {description: Sign-in providers and whether each is set up}
+  /auth/{provider}/start:
+    post:
+      security: []
+      operationId: oip.api.social.start
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [google, microsoft, github, apple]}}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: "Address of the provider to continue at. It returns to /api/auth/{provider}/callback"}
+        '409': {description: "The site is open at another address than OIP_PUBLIC_URL, named in `site`"}
+        '503': {description: Provider is not set up}
+  /me/logins:
+    get:
+      operationId: oip.api.social.linked
+      responses:
+        '200': {description: Whether the account has a password and which providers are linked}
+  /me/logins/{provider}/link:
+    post:
+      operationId: oip.api.social.link
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [google, microsoft, github, apple]}}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Address of the provider to continue at}
+        '409': {description: The site is open at another address than OIP_PUBLIC_URL}
+        '503': {description: Provider is not set up}
+  /me/logins/{provider}/unlink:
+    post:
+      operationId: oip.api.social.unlink
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [google, microsoft, github, apple]}}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Provider removed}
+        '404': {description: Provider was not linked}
+        '409': {description: The only way to sign in cannot be removed}
   /auth/logout:
     post:
       operationId: oip.api.handlers.logout

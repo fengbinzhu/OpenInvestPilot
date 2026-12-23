@@ -56,7 +56,8 @@ def profile(account):
     return {"username": account.username, "name": account.nickname}
 
 
-async def issue(session, account, status):
+async def grant(session, account, response):
+    """Sign this browser in and attach the cookie to the response."""
     token = secrets.token_urlsafe(32)
     await session.flush()
     await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
@@ -67,7 +68,6 @@ async def issue(session, account, status):
             expires=now() + timedelta(seconds=lifetime),
         )
     )
-    response = JSONResponse(profile(account), status_code=status)
     response.set_cookie(
         "oip",
         token,
@@ -77,6 +77,11 @@ async def issue(session, account, status):
         max_age=lifetime,
     )
     return response
+
+
+async def issue(session, account, status):
+    response = JSONResponse(profile(account), status_code=status)
+    return await grant(session, account, response)
 
 
 async def register(body, **kwargs):
@@ -95,7 +100,7 @@ async def login(body, **kwargs):
         account = await session.scalar(
             select(User).where(User.username == body["username"].lower())
         )
-        if account:
+        if account and account.password_hash:
             try:
                 await asyncio.to_thread(
                     hasher.verify, account.password_hash, body["password"]

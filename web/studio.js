@@ -262,7 +262,7 @@ function studioSamples(){
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Placeholder generator, not AI','占位生成器，非 AI 结果')));
+    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('From a built-in template, without AI','使用内置模板，不使用 AI')));
 }
 // Decorative background, drawn from a published strategy curve.
 async function heroWave(serial){
@@ -332,7 +332,7 @@ const studioActions={
   language(){setLanguage(currentLang==='en'?'zh-CN':'en');syncTheme()},
   theme(){toggleTheme()},
   account(){auth()},
-  alerts(){openAlerts()},
+  alerts(){openInbox('all')},
   site(n){go(n)},
   new(then){if(ws.reply&&ws.lastReply.get('')?.state==='busy')ws.reply.abort();for(const m of [ws.chats,ws.talks,ws.lastReply])m.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';if(then)then();go('Studio')},
   open(id){if(!wide.matches)ws.rail=false;showPilot(id,true)},
@@ -535,7 +535,7 @@ async function compareVersions(){
       const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
       if(serial!==viewSerial)return;
       box.textContent=states.map(j=>stateLabel(j.status)).join(' / ');
-      for(const j of states)if(j.error)throw Error(j.error);
+      for(const j of states)if(j.error||j.status==='cancelled')throw Error(j.error||stateLabel(j.status));
       if(states.every(j=>j.status==='succeeded'))break;
       await new Promise(r=>setTimeout(r,750));
     }

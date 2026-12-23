@@ -1,11 +1,12 @@
 from sqlalchemy import func, select, update
 
+from oip.api.tasks import running
 from oip.db import Alert, Project, Session, User
 
 PAGE = 50
 
 
-async def items(user, before=None):
+async def items(user, before=None, kind=None, unread=False):
     async with Session() as db:
         query = (
             select(Alert, Project.name, Project.owner)
@@ -16,13 +17,18 @@ async def items(user, before=None):
         )
         if before:
             query = query.where(Alert.id < before)
+        if kind:
+            query = query.where(Alert.kind == kind)
+        if unread:
+            query = query.where(~Alert.seen)
         rows = (await db.execute(query)).all()
-        unread = await db.scalar(
+        count = await db.scalar(
             select(func.count()).where(Alert.owner == user, ~Alert.seen)
         )
         return {
             "enabled": (await db.get(User, user)).alerts,
-            "unread": unread,
+            "unread": count,
+            "active": await db.scalar(running(user)),
             "more": len(rows) > PAGE,
             "items": [
                 {
@@ -41,18 +47,20 @@ async def items(user, before=None):
 
 
 async def read(user, body, **kwargs):
+    """Mark the named notices, or all up to the newest one the user has seen listed."""
+    if "ids" in body:
+        chosen = Alert.id.in_(body["ids"])
+    elif "upto" in body:
+        chosen = Alert.id <= body["upto"]
+    else:
+        return {"detail": "Name the notices"}, 400
     async with Session.begin() as db:
-        # Only what was on screen. Later and older notices stay unread.
-        await db.execute(
+        done = await db.execute(
             update(Alert)
-            .where(
-                Alert.owner == user,
-                Alert.id <= body["id"],
-                Alert.id >= body.get("since", 0),
-            )
-            .values(seen=True)
+            .where(Alert.owner == user, chosen)
+            .values(seen=body.get("seen", True))
         )
-        return {"read": body["id"]}
+        return {"changed": done.rowcount}
 
 
 async def switch(user, body, **kwargs):
