@@ -261,7 +261,7 @@ function studioSamples(){
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +row('generate',tr('Generate a private strategy','生成私有策略'),tr('Placeholder generator, not AI','占位生成器，非 AI 结果'));
+    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Placeholder generator, not AI','占位生成器，非 AI 结果')));
 }
 // Decorative background, drawn from a published strategy curve.
 async function heroWave(serial){
@@ -412,7 +412,7 @@ function paintStudio(){
 
   const [files,changes]=root.querySelectorAll('.s-side>div');
   const outline=ws.draft.split('\n').map((l,i)=>[/^(\s*)(?:class|def)\s+(\w+)/.exec(l),i+1]).filter(x=>x[0]);
-  files.innerHTML=`<h2>${tr('Strategies and code','策略与代码')}${si('generate','plus',tr('Generate a private strategy','生成私有策略'))}</h2>${studioLibrary()}
+  files.innerHTML=`<h2>${tr('Strategies and code','策略与代码')}${aiOn()?si('new','plus',tr('New chat','新对话')):si('generate','plus',tr('Generate a private strategy','生成私有策略'))}</h2>${studioLibrary()}
     ${src?`<div class="s-label">${tr('Outline','代码结构')}</div>${outline.map(([m,n])=>sb('jump:'+n,`<span><code>${m[2]}</code></span><span class="end">${n}</span>`,'s-item',m[1]?'style="padding-left:24px"':'')).join('')}`:''}
     ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>`<div class="s-item" title="${esc(r.note||'')}"><span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span></div>`).join('')}`:''}`;
   changes.innerHTML=`<h2>${names.diff}</h2>${changed?sb('panel:diff',ic('file')+'<span>strategy.py</span><span class="end">'+count+'</span>','s-item')+`<div class="s-label">${tr('Not saved yet','还没有保存')}</div>`:src?.diff?sb('panel:diff',ic('file')+'<span>strategy.py</span>','s-item')+`<div class="s-label">${tr('Compared with source','与来源版本相比')}</div>`:`<div class="s-label">${tr('No changes','没有改动')}</div>`}`;
