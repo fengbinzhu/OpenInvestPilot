@@ -1,0 +1,285 @@
+// Backtest history, and up to five results over the same days.
+'use strict';
+const comparedMost=5;
+// Results waiting to be compared: {key,name,sub,color}. Keys are s:<strategy> or b:<backtest>.
+let basket=[],compareKeys=[],openTab=null;
+const compareView={mode:'nav',range:'All',data:null,turn:null,slots:new Map()};
+const validKeys=text=>/^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){0,4}$/.test(text||'')?[...new Set(text.split(','))]:[];
+const paramText=p=>Object.entries(p||{}).map(([k,n])=>k+' '+n).join(' · ');
+
+function pickButton(key,name,sub,color){
+  const on=basket.some(b=>b.key===key),label=on?tr('Remove from comparison','移出对比'):tr('Add to comparison','加入对比');
+  return `<button type="button" class="ib pick ${on?'on':''}" data-key="${key}" data-name="${esc(name)}" data-sub="${esc(sub)}" data-color="${color}" aria-pressed="${on}" aria-label="${label}" data-tip="${label}" onclick="event.stopPropagation();pickToggle(this)">${ic(on?'check':'compare')}</button>`;
+}
+// The result a strategy row stands for: the shared one, or the latest own run.
+function pickFor(v){
+  if(isPublic(v))return v.shared?pickButton('s:'+v.id,v.name,tr('Shared','共享')+' · v'+v.revision,glyph(v)):'';
+  return v.latest?.status==='succeeded'?pickButton('b:'+v.latest.id,v.name,'v'+v.revision,glyph(v)):'';
+}
+function pickToggle(b){
+  const {key,name,sub,color}=b.dataset;
+  if(basket.some(x=>x.key===key))basket=basket.filter(x=>x.key!==key);
+  else if(basket.length>=comparedMost)return toast(tr('Up to five results at a time','最多同时对比 5 项'));
+  else basket.push({key,name,sub,color:+color});
+  hideTip();paintBasket();
+}
+function paintBasket(){
+  document.querySelectorAll('.pick').forEach(b=>{
+    const on=basket.some(x=>x.key===b.dataset.key),label=on?tr('Remove from comparison','移出对比'):tr('Add to comparison','加入对比');
+    if(b.classList.contains('on')!==on)b.innerHTML=ic(on?'check':'compare');
+    b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',label);b.dataset.tip=label;
+  });
+  const box=$('basket');
+  box.hidden=!basket.length||page==='Compare';
+  if(box.hidden)return;
+  box.innerHTML=`<div class="chosenList">${basket.map((x,i)=>`<span class="chosenItem">${tile(x.color)}<span class="strategyName">${esc(x.name)}<small>${esc(x.sub)}</small></span><button type="button" class="ib" aria-label="${tr('Remove','移除')}" onclick="basket.splice(${i},1);paintBasket()">${ic('close')}</button></span>`).join('')}</div>
+    <button type="button" class="sb cta" ${basket.length<2?'disabled':''} onclick="openCompare(basket.map(x=>x.key))">${ic('compare')}${tr('Compare','对比')} ${basket.length}</button>`;
+}
+function openCompare(keys){
+  openTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||openTab;
+  compareKeys=keys;compareView.range='All';basket=[];go('Compare');
+}
+
+// History. One list per place: the whole one in My Pilot, one strategy in Studio.
+const runsView={q:'',items:[],more:false,turn:null};
+const runTime=r=>`<time datetime="${esc(r.created)}" title="${esc(new Date(r.created).toLocaleString(currentLang))}">${ago(r.created)}</time>`;
+const runPick=r=>r.status==='succeeded'?pickButton('b:'+r.id,r.name,`v${r.revision} · ${r.inputs.start} — ${r.inputs.end}${Object.keys(r.inputs.params).length?' · '+paramText(r.inputs.params):''}`,hash(r.color_id)%colors.length):'';
+function runsArea(){
+  return `<section class="live" id="area-runs" hidden><div class="bar dirTools"><label class="field">${ic('search')}<input id="runSearch" maxlength="100" value="${esc(runsView.q)}" placeholder="${tr('Strategy name','策略名称')}" oninput="clearTimeout(runsView.timer);runsView.timer=setTimeout(()=>loadRuns(this.value),250)"></label>
+    <div class="row">${tip('info',tr('Your own backtests, newest first. Open one to see its daily holdings, or add several to a comparison.','你运行过的回测，最近的在前。点击查看当时的结果，也可以选几条一起对比。'))}</div></div><div id="runRows"></div></section>`;
+}
+async function loadRuns(q){
+  const v=runsView,fresh=q!==undefined,turn={};
+  if(!fresh&&v.turn)return;
+  v.turn=turn;
+  if(fresh)v.q=q;
+  try{
+    const got=await api('/backtests?q='+encodeURIComponent(v.q)+(fresh?'':'&before='+v.items.at(-1).id));
+    if(turn!==v.turn||!$('runRows'))return;
+    v.items=fresh?got.items:[...v.items,...got.items];v.more=got.more;
+    paintRuns();
+  }catch(e){if(turn===v.turn)toast(e.message)}
+  finally{if(turn===v.turn)v.turn=null}
+}
+function paintRuns(){
+  const {items,more,q}=runsView,f=performanceFields(),text=r=>paramText(r.inputs.params);
+  $('runRows').innerHTML=!items.length?q?`<p class="none">${tr('No matches','没有匹配的回测')}</p>`:emptyPortfolio(tr('Backtests you run in Studio are kept here.','在工作台运行过的回测会保存在这里。'))
+    :`<div class="rows runs">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),tr('Range','回测区间'),f.cumulative,f.max_drawdown,f.sharpe,tr('Run','运行时间'),'')}${items.map((r,n)=>{
+      const color=hash(r.color_id)%colors.length,m=r.metrics?.full||r.metrics,old=r.metrics&&!r.metrics.full;
+      const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${r.strategy_id?'':'disabled'}>${esc(r.name)}</button><small>v${r.revision}${text(r)?' · '+esc(text(r)):''}${r.strategy_id?'':tip('lock',tr('The strategy is no longer public. The result can still be compared.','策略已撤回，结果仍可用于对比。'),'warn')}${old?tip('alert',tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行'),'warn'):''}</small></div></div>`;
+      const range=rowCell(tr('Range','回测区间'),`<span class="span">${r.inputs.start}<i> — </i><br>${r.inputs.end}</span>`,'when'),go=`<div class="cell go">${runPick(r)}</div>`,time=rowCell(tr('Run','运行时间'),runTime(r),'ran');
+      return `<article class="rowItem ${m?'':'waiting'}" ${r.strategy_id?`style="cursor:pointer" onclick="if(!event.target.closest('.tip'))openRun(runsView.items[${n}])"`:'style="cursor:default"'}>${id}${m?`<div class="cell spark"><span data-path="/backtests/${r.id}/result" data-color="${color}"></span></div>${range}${rowCell(f.cumulative,`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`,'key')}${rowCell(f.max_drawdown,percentShort(m.max_drawdown))}${rowCell(f.sharpe,metricShort('sharpe',m.sharpe))}`
+        :`<div class="cell spark"></div>${range}<div class="cell state ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}${r.error?' '+tip('alert',r.error,'warn'):''}</div>`}${time}${go}</article>`}).join('')}</div>${more?`<button class="more" onclick="loadRuns()">${tr('Show more','显示更多')}</button>`:''}`;
+  watchCurves();
+}
+// Shows an earlier run in Studio with the settings it used.
+async function openRun(r){
+  if(page!=='Studio'||ws.v?.id!==r.strategy_id){
+    openTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||openTab;
+    ws.want=r;return showPilot(r.strategy_id,true);
+  }
+  const serial=viewSerial;
+  ws.want=null;
+  const form=$('paramsForm');
+  for(const [k,n] of Object.entries({...r.inputs.params,start:r.inputs.start,end:r.inputs.end}))if(form.elements[k])form.elements[k].value=n;
+  form.oninput();
+  studioActions.panel('test');
+  if(r.status!=='succeeded'){
+    // Another run's figures below would look like the result of this one.
+    ws.shown=null;$('runOutput').innerHTML='';
+    $('jobState').textContent=stateLabel(r.status)+(r.error?' · '+r.error:'');
+    $('runLabel').innerHTML=`<b>v${r.revision}</b><span>${r.inputs.start} — ${r.inputs.end}</span>${ws.last?sb('result:'+ws.last.key,tr('Latest result','查看最近结果')):''}`;
+    return;
+  }
+  try{
+    if(!ws.runs.has(r.id)){
+      const result=await api('/backtests/'+r.id+'/result');
+      if(serial!==viewSerial)return;
+      ws.runs.set(r.id,{key:r.id,job:r,result,revision:r.revision,version:r.version_id});
+    }
+    showRun(ws.runs.get(r.id));$('runLabel').scrollIntoView({block:'nearest'});
+  }catch(e){if(serial===viewSerial)toast(e.message)}
+}
+const strategyRuns={items:[],more:false};
+const runsFold=()=>`<details class="fold runsFold" id="runsFold" ontoggle="if(this.open)loadStrategyRuns()"><summary>${ic('clock')}<b>${tr('Backtest history','回测历史')}</b>${ic('down')}</summary><div class="runList"></div></details>`;
+async function loadStrategyRuns(more){
+  const box=$('runsFold')?.querySelector('.runList'),serial=viewSerial,v=strategyRuns;
+  if(!box)return;
+  try{
+    const got=await api('/backtests?strategy='+ws.v.id+(more?'&before='+v.items.at(-1).id:''));
+    if(serial!==viewSerial)return;
+    v.items=more?[...v.items,...got.items]:got.items;v.more=got.more;
+    box.innerHTML=v.items.map((r,n)=>{
+      const m=r.metrics?.full||r.metrics;
+      return `<div class="runLine"><button type="button" class="sb" onclick="openRun(strategyRuns.items[${n}])"><b>v${r.revision}</b><span>${r.inputs.start} — ${r.inputs.end}<small>${esc(paramText(r.inputs.params))}</small></span>${m?`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b><span>${percentShort(m.max_drawdown)}</span>`:`<span class="wide ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}</span>`}${runTime(r)}</button>${runPick(r)}</div>`}).join('')
+      ||`<p class="none">${tr('No backtest yet','还没有回测')}</p>`;
+    if(v.more)box.insertAdjacentHTML('beforeend',`<button class="more" onclick="loadStrategyRuns(true)">${tr('Show more','显示更多')}</button>`);
+  }catch(e){if(serial===viewSerial)box.textContent=e.message}
+}
+
+// Comparison page
+function compareSlots(keys){
+  const {slots}=compareView;
+  // A result keeps its colour and number while others come and go.
+  for(const k of [...slots.keys()])if(!keys.includes(k))slots.delete(k);
+  for(const k of keys)if(!slots.has(k))slots.set(k,[0,1,2,3,4].find(n=>![...slots.values()].includes(n)));
+}
+const slotMark=key=>{const n=compareView.slots.get(key);return `<i class="slot" style="background:var(--c${n+1})">${n+1}</i>`};
+async function comparePage(serial){
+  const app=$('app'),v=compareView,keys=compareKeys;
+  app.textContent=tr('Loading…','加载中…');
+  try{
+    if(!feed.asof)feed=await api('/daily');
+    if(serial!==viewSerial)return;
+    v.data=null;compareSlots(keys);
+    app.innerHTML=`<section class="live detail comparePage"><div class="detailTop">${iconButton('back',tr('Back','返回'),'compareBack()')}<div><h2>${tr('Compare results','对比')}</h2></div>
+      <div class="row actions">${keys.length<comparedMost?`<button onclick="comparePicker()">${ic('plus')}${tr('Add','添加')}</button>`:''}</div></div><div id="compareBody"></div></section>`;
+    if(keys.length<2){
+      $('compareBody').innerHTML=`<div class="panel emptyPortfolio">${ic('compare')}<p>${tr('Choose two to five results to see them over the same days.','选择 2 至 5 项结果，在相同日期内对比。')}</p><button class="dark" onclick="comparePicker()">${ic('plus')}${tr('Choose','选择')}</button></div>`;
+      return;
+    }
+    await loadCompare(serial);
+  }catch(e){showError(e,serial)}
+}
+function compareBack(){if(history.length>1)history.back();else go('Explore')}
+async function loadCompare(serial=viewSerial,range=compareView.range){
+  const v=compareView,turn=v.turn={},bounds=v.data?.bounds;
+  const start=range==='All'||!bounds?'':range==='OOS'?v.data.oos_start:windowStart(bounds.end,range);
+  try{
+    const got=await api('/comparison?items='+compareKeys.join(',')+(start?'&start='+start:''));
+    if(serial!==viewSerial||turn!==v.turn)return;
+    v.data=got;v.range=start?range:'All';
+    paintCompare();
+  }catch(e){
+    if(serial!==viewSerial||turn!==v.turn)return;
+    if(v.data)return toast(e.message);
+    const text={404:tr('One of these results is no longer available.','其中一项结果已不可用。'),409:e.message==='No common trading days'?tr('These results have no trading days in common.','这些结果没有重叠的交易日。'):tr('One of these backtests has no result.','其中一项回测没有结果。')}[e.status];
+    if(!text)throw e;
+    $('compareBody').innerHTML=`<div class="panel emptyPortfolio">${ic('alert')}<p>${text}</p><button class="dark" onclick="changeCompare([]);comparePicker()">${tr('Choose again','重新选择')}</button></div>`;
+  }
+}
+function changeCompare(keys){
+  compareKeys=keys;compareView.range='All';
+  // One step in the browser history, so Back leaves the page instead of undoing each change.
+  history.replaceState(null,'','#Compare'+(keys.length?'/'+keys.join(','):''));
+  return render();
+}
+function paintCompare(){
+  const v=compareView,d=v.data,f=performanceFields(),items=d.items;
+  const names={benchmark:tr('benchmark','基准'),fees:tr('fees','费率'),slippage:tr('slippage','滑点'),cash:tr('starting cash','初始资金'),accounting:tr('accounting','计算口径'),data:tr('market data','行情数据')};
+  const uneven=items.some(i=>i.start!==items[0].start||i.end!==items[0].end),notes=[];
+  if(d.differs.length)notes.push(tr('Different settings: ','设置不同：')+d.differs.map(k=>names[k]).join(tr(', ','、')));
+  if(uneven)notes.push(tr('Different ranges, common days shown','区间不同，仅对比共同日期'));
+  const rows=['cumulative','annualized','excess','max_drawdown','sharpe','volatility','calmar','annual_turnover','cost_initial','trades'];
+  const labels={...f,annual_turnover:tr('Annual turnover','年化换手率'),cost_initial:tr('Cost / capital','成本占初始资金'),trades:tr('Trades','成交笔数')};
+  const low=['volatility','cost_initial'],plain=['annual_turnover','cost_initial','volatility'];
+  const show=(k,n)=>n==null?'—':k==='trades'?n.toLocaleString('en-US'):plain.includes(k)?percentPlain(n):metricShort(k,n);
+  const best=k=>{
+    if(['trades','annual_turnover'].includes(k))return null;
+    // Never trading is not low risk, it is no result.
+    const all=items.filter(i=>i.metrics.trades).map(i=>i.metrics[k]).filter(n=>n!=null);
+    if(all.length<2)return null;
+    const top=low.includes(k)?Math.min(...all):Math.max(...all);
+    return all.every(n=>n===top)?null:top;
+  };
+  $('compareBody').innerHTML=`<div class="compared">${items.map(i=>`<div class="panel comparedItem">${slotMark(i.key)}<div class="identity"><button class="planname strategyName" ${i.strategy_id?`onclick="showPilot('${i.strategy_id}'${i.shared?'':',true'})"`:'disabled'}>${esc(i.name)}</button><small>${i.shared?tr('Shared','共享'):tr('My run','个人回测')} · v${i.revision}${paramText(i.params)?' · '+esc(paramText(i.params)):''}</small></div><button type="button" class="ib" data-tip="${tr('Remove','移除')}" aria-label="${tr('Remove','移除')}" onclick="changeCompare(compareKeys.filter(k=>k!=='${i.key}'))">${ic('close')}</button></div>`).join('')}</div>
+    ${notes.length?`<div class="compareNote ${d.differs.length?'warn':''}">${ic(d.differs.length?'alert':'info')}<span>${notes.join(tr('. ','；'))}</span>${tip('info',tr('A run that started earlier may already hold positions on the first common day. Running again gives every strategy the same range, fees and starting cash.','较早开始的回测在共同区间的第一天可能已有持仓。重新回测后，各策略的区间、费用和初始资金一致。'))}<button id="evenRun" onclick="evenOut()">${ic('play')}${tr('Run again with the same settings','按相同设置重新回测')}</button><small id="evenState" role="status"></small></div>`:''}
+    <div class="panel walletChart compareChart" id="compareChart"></div>
+    <div class="panel compareTable"><div class="scroll"><table><thead><tr><th>${tr('Metric','指标')} ${tip('info',tr(`Calculated for ${d.start} — ${d.end}, ${d.dates.length-1} trading days. The best figure in a row is highlighted.`,`按 ${d.start} — ${d.end} 共 ${d.dates.length-1} 个交易日计算，每行较好的数值会突出显示。`))}</th>${items.map(i=>`<th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>`).join('')}</tr></thead>
+      <tbody>${rows.map(k=>{const top=best(k);return `<tr><td>${labels[k]}</td>${items.map(i=>`<td class="${top!=null&&i.metrics.trades&&i.metrics[k]===top?'best':''}">${show(k,i.metrics[k])}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></div>
+    <details class="fold"><summary>${ic('link')}<b>${tr('Correlation of daily returns','日收益相关性')}</b>${ic('down')}</summary><div class="scroll"><table class="correlation"><thead><tr><th></th>${items.map(i=>`<th>${slotMark(i.key)}</th>`).join('')}</tr></thead><tbody>${items.map((i,a)=>`<tr><th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>${d.correlation[a].map((n,b)=>`<td ${n==null||a===b?'':`style="--a:${(Math.abs(n)*45).toFixed(0)}%"`}>${a===b?'':n==null?'—':n.toFixed(2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <p class="muted">${tr('Close to 1: they rise and fall together. Close to 0: little connection, so holding both spreads risk more.','接近 1 表示同涨同跌，接近 0 表示关联较小，组合持有更能分散风险。')}</p></details>`;
+  paintCompareChart();
+}
+function paintCompareChart(){
+  const box=$('compareChart'),v=compareView,d=v.data;
+  if(!box||!d)return;
+  const falls=a=>{let top=a[0];return a.map(n=>(n/(top=Math.max(top,n))-1)*100)},gains=a=>a.map(n=>(n-1)*100),shape=v.mode==='nav'?gains:falls;
+  const lines=[...d.items.map(i=>({key:i.key,color:`var(--c${v.slots.get(i.key)+1})`,label:v.slots.get(i.key)+1,y:shape(i.nav)})),{key:'',color:'var(--benchmark)',label:'',y:shape(d.base)}];
+  const all=lines.flatMap(l=>l.y);
+  let lo=Math.min(0,...all),hi=Math.max(0,...all);
+  if(hi-lo<.04)hi=lo+.04;
+  const {ticks}=axis(lo,hi),step=ticks[1]-ticks[0],digits=[0,1,2].find(k=>Math.abs(step*10**k-Math.round(step*10**k))<1e-6)??2,marks=ticks.map(n=>n.toFixed(digits)+'%'),left=10+Math.max(...marks.map(m=>m.length))*7;
+  lo=ticks[0];hi=ticks.at(-1);
+  const W=Math.max(280,box.clientWidth-parseFloat(getComputedStyle(box).paddingLeft)*2),H=W<500?210:320,right=24,n=d.dates.length,x=i=>left+i/(n-1)*(W-left-right),y=k=>16+H-(k-lo)/(hi-lo)*H;
+  const within=r=>r==='All'||(r==='OOS'?!!d.oos_start:windowStart(d.bounds.end,r)>d.bounds.start);
+  const ends=lines.filter(l=>l.key).map(l=>({l,at:y(l.y.at(-1))})).sort((a,b)=>a.at-b.at);
+  // Numbers at the line ends are pushed apart so none covers another.
+  ends.forEach((e,i)=>{if(i)e.at=Math.max(e.at,ends[i-1].at+17)});
+  for(let i=ends.length-1,limit=16+H;i>=0;i--){ends[i].at=Math.min(ends[i].at,limit);limit=ends[i].at-17}
+  const button=(on,act,label,hint='')=>`<button class="${on?'on':''}" aria-pressed="${on}" ${hint?`data-tip="${hint}"`:''} onclick="${act}">${label}</button>`;
+  box.innerHTML=`<div class="bar"><div class="row presets">${[['nav',tr('Return','累计收益')],['fall',tr('Drawdown','回撤')]].map(([k,t])=>button(v.mode===k,`compareView.mode='${k}';paintCompareChart()`,t)).join('')}</div>
+    <div class="row presets">${['1M','3M','6M','1Y','3Y','OOS','All'].filter(within).map(r=>button(v.range===r,`loadCompare(viewSerial,'${r}')`,r==='All'?tr('All','全部'):r==='OOS'?tr('OOS','样本外'):r,r==='OOS'?tr('After the design cut-off of every strategy, ','所有策略的样本外分界日之后，')+d.oos_start:'')).join('')}</div></div>
+    <div class="walletRead"></div><svg viewBox="0 0 ${W} ${H+48}" role="img" aria-label="${tr('Results over the same days','相同日期内的走势对比')}">
+    ${ticks.map((t,i)=>`<path stroke="${Math.abs(t)<1e-9?'var(--edge)':'var(--line)'}" d="M${left} ${y(t).toFixed(1)}H${W-right}"/><text x="0" y="${(y(t)+5).toFixed(1)}">${marks[i]}</text>`).join('')}
+    ${[...lines].reverse().map(l=>`<path fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" ${l.key?'':'stroke-dasharray="5 4"'} d="${l.y.map((k,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(k).toFixed(1)).join('')}"/>`).join('')}
+    ${ends.map(e=>`<circle cx="${W-10}" cy="${e.at.toFixed(1)}" r="8" fill="${e.l.color}"/><text class="slotText" x="${W-10}" y="${(e.at+4).toFixed(1)}" text-anchor="middle">${e.l.label}</text>`).join('')}
+    <path class="at" stroke="var(--ink)" stroke-dasharray="3 4"/>
+    <text x="${left}" y="${H+40}">${d.start}</text><text x="${W-right}" y="${H+40}" text-anchor="end">${d.end}</text></svg>`;
+  const svg=box.querySelector('svg:not(.icon)'),read=box.querySelector('.walletRead');
+  const show=i=>{read.innerHTML=`<span>${d.dates[i]}</span>`+lines.map(l=>`<span>${l.key?slotMark(l.key):`<i class="dash"></i>${instrument(d.benchmark)} `}<b>${(l.y[i]>0?'+':'')+l.y[i].toFixed(2)}%</b></span>`).join('')+(d.synthetic?`<b class="warning">${tr('Synthetic data','合成数据')}</b>`:'')};
+  show(n-1);
+  svg.onpointermove=e=>{const r=svg.getBoundingClientRect(),i=Math.round(Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*W-left)/(W-left-right)))*(n-1));svg.querySelector('.at').setAttribute('d',`M${x(i)} 12V${16+H}`);show(i)};
+  svg.onpointerleave=()=>{svg.querySelector('.at').removeAttribute('d');show(n-1)};
+}
+let compareSize=innerWidth;
+window.addEventListener('resize',()=>{if(innerWidth!==compareSize){compareSize=innerWidth;if($('compareChart'))paintCompareChart()}});
+// Runs every strategy again over the common days with today's settings, then compares those runs.
+async function evenOut(){
+  if(!account)return backendAction(()=>{page='Compare';render()});
+  const {bounds,items}=compareView.data,serial=viewSerial,button=$('evenRun'),state=$('evenState');
+  button.disabled=true;
+  try{
+    const jobs=[];
+    for(const i of items){
+      jobs.push(await api('/backtests',{version_id:i.version_id,start:bounds.start,end:bounds.end,params:i.params}));
+      if(serial!==viewSerial)return;
+    }
+    for(;;){
+      const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
+      if(serial!==viewSerial)return;
+      const failed=states.find(j=>j.status==='failed');
+      if(failed)throw Error(tr('A backtest failed: ','有一项回测失败：')+(failed.error||''));
+      const done=states.filter(j=>j.status==='succeeded').length;
+      if(done===jobs.length)break;
+      state.textContent=`${done} / ${jobs.length} · ${tr('you can leave, the runs are kept in the history','可以离开，结果会保存在回测历史')}`;
+      await new Promise(r=>setTimeout(r,1000));
+      if(serial!==viewSerial)return;
+    }
+    const slots=new Map(items.map((i,n)=>['b:'+jobs[n].id,compareView.slots.get(i.key)]));
+    compareView.slots=slots;
+    changeCompare([...slots.keys()]);
+  }catch(e){if(serial===viewSerial){state.textContent=e.status===404?tr('One strategy is no longer public, so it cannot run again.','其中一个策略已撤回，无法重新回测。'):e.message;button.disabled=false}}
+}
+// Shared results and own backtests in one dialog.
+async function comparePicker(){
+  const d=$('searchDialog'),chosen=new Set(compareKeys);
+  d.innerHTML=`<div class="spread mb"><h3>${tr('Add to comparison','添加对比')}</h3><button class="ib" onclick="this.closest('dialog').close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
+    <label class="field">${ic('search')}<input id="compareSearch" maxlength="100" placeholder="${tr('Strategy name','策略名称')}"></label><div class="pickList"></div><button class="dark" id="compareDone"></button>`;
+  const input=$('compareSearch'),list=d.querySelector('.pickList'),done=$('compareDone');
+  let turn=0,catalog=null,timer;
+  const count=()=>{done.textContent=tr('Compare ','对比 ')+chosen.size+tr('',' 项');done.disabled=chosen.size<2};
+  const fill=async()=>{
+    const mine=++turn,q=input.value.trim();
+    try{
+      const [all,runs]=await Promise.all([catalog||api('/strategies'),account?api('/backtests?q='+encodeURIComponent(q)):{items:[]}]);
+      if(mine!==turn||!input.isConnected)return;
+      catalog=all;
+      const line=(key,name,sub,color)=>`<button type="button" class="pickResult" data-key="${key}" aria-pressed="${chosen.has(key)}">${tile(color)}<span><span class="strategyName">${esc(name)}</span><small>${esc(sub)}</small></span>${ic('check')}</button>`;
+      const shared=all.filter(v=>isPublic(v)&&!v.hidden&&v.shared&&v.name.toLowerCase().includes(q.toLowerCase())),own=runs.items.filter(r=>r.status==='succeeded');
+      list.innerHTML=(shared.length?`<h4>${tr('Shared results','共享结果')}</h4>${shared.map(v=>line('s:'+v.id,v.name,sourceName(v)+' · v'+v.revision,glyph(v))).join('')}`:'')+(own.length?`<h4>${tr('My backtests','我的回测')}</h4>${own.map(r=>line('b:'+r.id,r.name,`v${r.revision} · ${r.inputs.start} — ${r.inputs.end}${paramText(r.inputs.params)?' · '+paramText(r.inputs.params):''}`,hash(r.color_id)%colors.length)).join('')}`:'')||`<p class="none">${tr('No matches','没有匹配的结果')}</p>`;
+    }catch(e){if(mine===turn)list.textContent=e.message}
+  };
+  list.onclick=e=>{
+    const b=e.target.closest('[data-key]');
+    if(!b)return;
+    const {key}=b.dataset;
+    if(chosen.has(key))chosen.delete(key);
+    else if(chosen.size>=comparedMost)return toast(tr('Up to five results at a time','最多同时对比 5 项'));
+    else chosen.add(key);
+    b.setAttribute('aria-pressed',String(chosen.has(key)));count();
+  };
+  input.oninput=()=>{clearTimeout(timer);timer=setTimeout(fill,200)};
+  done.onclick=()=>{d.close();changeCompare([...chosen])};
+  count();d.showModal();input.focus();fill();
+}

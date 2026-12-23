@@ -43,6 +43,7 @@ function forget(){
   Object.assign(forum,{drafts:{},prefill:undefined,catalog:[],strategy:null});forum.picked.clear();
   feedbackDraft.text='';commentDrafts.clear();
   for(const k in browse)delete browse[k];
+  basket=[];compareKeys=[];compareView.data=null;Object.assign(runsView,{q:'',items:[]});strategyRuns.items=[];paintBasket();
   clearAlerts();
 }
 // Returns whether another user was here before.

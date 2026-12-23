@@ -12,6 +12,7 @@ $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 const find = selector => document.querySelector(selector);
 const paths={
+compare:'M12 3v18M4 8h4.500v9H4ZM15.500 5H20v12h-4.500Z',
 stop:'M7 7h10v10H7Z',
 image:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm-1 12 5-5 5 5 3-3 5 5M16.500 8.500h.01',
 video:'M3 6h12v12H3Zm12 4 6-3v10l-6-3',
