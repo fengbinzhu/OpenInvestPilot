@@ -1536,3 +1536,5 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
 .switch[aria-checked=true]:after{transform:translateX(16px)}
 @media (prefers-reduced-motion:reduce){.s-evo .evoLive,.evoBars .now i{animation:none}}
 @media (max-width:640px){.s-bar .s-about{display:none}.evoBars{gap:4px}}
+.stuck{padding:18vh 0;text-align:center}
+.stuck .cta{display:inline-flex;margin-top:20px}

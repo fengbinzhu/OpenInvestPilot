@@ -20,6 +20,18 @@
 <main id="app"></main>
 <footer><div class="wrap"><div class="foot" id="footLinks"></div><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</div></footer>
 <dialog id="searchDialog"></dialog><dialog id="modal"></dialog><dialog id="lightbox"></dialog><div id="notice" hidden role="status"></div>
+<script>
+// The page stays empty until every script has run and /me has answered. Say so when that fails.
+(()=>{
+  const stuck=()=>{
+    const app=document.getElementById('app');
+    if(document.getElementById('nav').children.length||app.children.length)return;
+    app.innerHTML='<div class="wrap stuck" role="alert"><p>The page did not finish loading.<br>页面没有加载完整。</p><button class="cta" onclick="location.reload()">Reload · 重新加载</button></div>';
+  };
+  addEventListener('error',e=>{if(e.target.tagName==='SCRIPT')stuck()},true);
+  setTimeout(stuck,5000);
+})();
+</script>
 <!-- Plain scripts sharing one scope. The order matters: core first, main last. -->
 <script src="/web/core.js"></script>
 <script src="/web/home.js"></script>
