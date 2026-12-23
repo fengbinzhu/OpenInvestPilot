@@ -212,7 +212,7 @@ async def test_evolution(monkeypatch, quick):
         assert notes["unread"] == 1 and notes["items"][0]["better"] is True
         assert (await other.get("/api/alerts")).json()["items"] == []
         id = notes["items"][0]["id"]
-        await c.post("/api/alerts/read", json={"id": id})
+        await c.post("/api/alerts/read", json={"ids": [id]})
         assert (await c.get("/api/alerts")).json()["unread"] == 0
 
         adopt = f"/api/evolutions/{job}/adopt"

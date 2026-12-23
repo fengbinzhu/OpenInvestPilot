@@ -115,9 +115,21 @@ async def test_older_notices_stay_unread():
         page = (await c.get("/api/alerts")).json()
         assert page["unread"] == 60 and page["more"] and len(page["items"]) == 50
         ids = [i["id"] for i in page["items"]]
-        await c.post("/api/alerts/read", json={"id": ids[0], "since": ids[-1]})
+        await c.post("/api/alerts/read", json={"ids": ids})
         rest = (await c.get("/api/alerts", params={"before": ids[-1]})).json()
         assert rest["unread"] == len(rest["items"]) == 10 and not rest["more"]
         assert not {i["id"] for i in rest["items"]} & set(ids)
-        await c.post("/api/alerts/read", json={"id": ids[0]})
+        listed = (await c.get("/api/alerts", params={"unread": "true"})).json()
+        assert [i["id"] for i in listed["items"]] == [i["id"] for i in rest["items"]]
+        again = {"ids": ids[:2], "seen": False}
+        assert (await c.post("/api/alerts/read", json=again)).json()["changed"] == 2
+        assert (await c.get("/api/alerts")).json()["unread"] == 12
+        none = (await c.get("/api/alerts", params={"kind": "evolve"})).json()
+        assert none["items"] == [] and none["unread"] == 12
+        assert (await c.post("/api/alerts/read", json={})).status_code == 400
+        async with client() as other:
+            await register(other)
+            r = await other.post("/api/alerts/read", json={"ids": ids})
+            assert r.json()["changed"] == 0
+        await c.post("/api/alerts/read", json={"upto": ids[0]})
         assert (await c.get("/api/alerts")).json()["unread"] == 0

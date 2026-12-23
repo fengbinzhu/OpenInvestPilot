@@ -9,28 +9,20 @@ from oip import evolve
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, readable, visible
 from oip.api.studio import lookup
+from oip.api.tasks import ACTIVE, place
 from oip.config import strategy_dir
 from oip.db import Job, Session, User, Version, now
 from oip.market import current_market
 from oip.projects import create, revision
 
-ACTIVE = ("queued", "running")
-
 
 async def progress(db, job):
-    position = None
-    if job.status == "queued":
-        position = 1 + await db.scalar(
-            select(func.count()).where(
-                Job.kind == "evolve", Job.status == "queued", Job.id < job.id
-            )
-        )
     hidden = {"memory", "floor", "starts"}
     return {
         "id": job.id,
         "version_id": job.version_id,
         "status": job.status,
-        "position": position,
+        "position": await place(db, job),
         "error": job.error,
         "goal": job.inputs["goal"],
         "created": job.created.isoformat() + "Z",

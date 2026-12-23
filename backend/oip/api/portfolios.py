@@ -226,7 +226,11 @@ async def create_account(user, body, **kwargs):
         # A concurrent withdrawal either wins here or freezes this new account.
         project = await db.scalar(
             select(Project)
-            .where(Project.id == pair[0].id, ~Project.withdrawn)
+            .where(
+                Project.id == pair[0].id,
+                ~Project.withdrawn,
+                Project.deleted.is_(None),
+            )
             .with_for_update()
         )
         if not project:

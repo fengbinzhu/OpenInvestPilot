@@ -48,6 +48,7 @@ function paperForm(v){
     <strong>${tr('Simulated investment','模拟投资')} · v${v.revision}<small id="paperCash"></small></strong>
     ${feed.can_replay?`<label>${tr('Replay start · leave empty to start next session','回放起始日 · 留空从下一交易日开始')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
     <label>${tr('Amount','投入金额')} · USD<input type="number" required name="amount" min="1000" step="0.01" value="100000"><span id="paperShares" class="paperShares"></span></label>
+    <div class="paperPreview" id="paperPreview" aria-live="polite"></div>
     <button class="dark">${tr('Invest','确认投资')}</button></form>`;
 }
 function adminForm(v){
@@ -115,7 +116,7 @@ function myAccounts(w,papers,list){
       <div class="cell go">${followStar(v)}</div></article>`;
   };
   return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
-    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>${runsArea()}`;
+    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>${runsArea()}${mineArea()}`;
 }
 async function livePage(serial,quiet){
   if(!quiet&&!$('studio')&&!entering)$('app').textContent=tr('Loading…','加载中…');

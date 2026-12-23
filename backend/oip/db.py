@@ -49,9 +49,22 @@ class User(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="0")
     username: Mapped[str] = mapped_column(unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str] = mapped_column(String(255))  # Empty without a password
     nickname: Mapped[str | None]
     alerts: Mapped[bool] = mapped_column(default=True, server_default="1")
+
+
+class Identity(Base):
+    """An account at a sign-in provider. Nothing but its number there is kept."""
+
+    __tablename__ = "identities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="one_login_per_provider"),
+    )
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created: Mapped[datetime] = mapped_column(default=now)
 
 
 class DeviceSession(Base):
@@ -69,6 +82,7 @@ class Project(Base):
     hidden: Mapped[bool] = mapped_column(default=False, server_default="0")
     community: Mapped[bool] = mapped_column(default=False, server_default="0")
     withdrawn: Mapped[bool] = mapped_column(default=False, server_default="0")
+    deleted: Mapped[datetime | None]  # Private strategies only, can be restored
     code_public: Mapped[bool] = mapped_column(default=False, server_default="0")
     official: Mapped[bool] = mapped_column(default=False)
 

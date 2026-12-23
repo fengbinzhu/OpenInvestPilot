@@ -22,7 +22,7 @@ A 股策略由后台 AKQuant 计算。仓库只提供合成样例生成器。外
 | 工作室 | 整份代码编辑、版本对比和生成队列已接入。AI 对话已接入，配置[模型服务](docs/ai-chat.md)后启用，并支持[自进化模式](docs/evolution.md)。生成任务仍为占位 |
 | 部署与恢复 | 本地 Compose、禁网计算、迁移核对、备份恢复及故障演练已验证 |
 
-[试用指南](docs/user-guide.md) · [Linux 部署](docs/deploy.md) · [运维手册](docs/operations.md) · [验收记录](docs/acceptance.md) · [已知问题](docs/known-issues.md)
+[试用指南](docs/user-guide.md) · [Linux 部署](docs/deploy.md) · [第三方登录](docs/sign-in.md) · [运维手册](docs/operations.md) · [验收记录](docs/acceptance.md) · [已知问题](docs/known-issues.md)
 
 目前只支持 A 股，美股和加密资产尚未开发。平台不执行实盘交易。
 

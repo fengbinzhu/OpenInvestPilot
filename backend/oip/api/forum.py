@@ -98,6 +98,40 @@ async def render(db, user, rows):
     ]
 
 
+async def own(user, replies=False, offset=0):
+    """Own posts, or own replies with the post each one answers, newest first."""
+    async with Session() as db:
+        query = posts(user).where(Post.owner == user)
+        parent, author = aliased(Post), aliased(User)
+        if replies:
+            # A reply is gone once the post above it was deleted.
+            query = (
+                query.join(parent, parent.id == Post.parent_id)
+                .join(author, author.id == parent.owner)
+                .where(parent.text.is_not(None))
+                .add_columns(
+                    parent.id.label("above"),
+                    parent.text.label("above_text"),
+                    author.username.label("above_username"),
+                    author.nickname.label("above_name"),
+                )
+            )
+        else:
+            query = query.where(Post.parent_id.is_(None))
+        query = query.order_by(Post.created.desc(), Post.id.desc())
+        rows = (await db.execute(query.offset(offset).limit(PAGE + 1))).all()
+        found = await render(db, user, rows[:PAGE])
+        if replies:
+            for item, r in zip(found, rows, strict=False):
+                item["parent"] = {
+                    "id": r.above,
+                    "text": r.above_text[:120],
+                    "username": r.above_username,
+                    "name": r.above_name,
+                }
+        return {"items": found, "next": offset + PAGE if len(rows) > PAGE else None}
+
+
 async def items(user, sort="hot", strategy=None, offset=0, limit=PAGE):
     async with Session() as db:
         query = posts(user).where(Post.parent_id.is_(None))

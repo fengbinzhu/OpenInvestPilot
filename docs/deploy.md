@@ -43,6 +43,8 @@ dc config -q
 dc build api
 ```
 
+第三方登录可在上线后再开启，设置见[第三方登录](sign-in.md)。
+
 生产模式强制安全 Cookie。MySQL 连接由 Compose 注入，使用随机十六进制密码避免 URL 转义问题。新版本构建前更新 OIP_SHA。不要输出完整的 compose config 或容器环境。启用 AI 对话时，在 `service.env` 中补充 `OIP_AI_URL`、`OIP_AI_KEY` 和 `OIP_AI_MODEL`，见 [AI 对话](ai-chat.md)。API 和 evolve 容器需要能访问该地址。nginx 监听 HTTP 并跳转 HTTPS，静态页和 web 目录以只读方式直接提供，/api 转发到内部 API。MySQL 和 API 不发布主机端口。跨主机数据库另配受信 TLS 和访问控制。
 
 ## 首启、导入和管理员

@@ -178,6 +178,14 @@ paths:
       operationId: oip.api.forum.mine
       responses:
         '200': {description: "Own totals: posts, replies and likes received"}
+  /posts/own:
+    get:
+      operationId: oip.api.forum.own
+      parameters:
+        - {name: replies, in: query, schema: {type: boolean, default: false}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200': {description: "Own posts, or own replies with the post above each one, newest first"}
   /posts/trending:
     get:
       operationId: oip.api.forum.trending
@@ -359,8 +367,10 @@ paths:
       operationId: oip.api.alerts.items
       parameters:
         - {name: before, in: query, schema: {type: integer, minimum: 1}, description: Only notices older than this one}
+        - {name: kind, in: query, schema: {type: string, enum: [rebalance, evolve]}}
+        - {name: unread, in: query, schema: {type: boolean}}
       responses:
-        '200': {description: "Up to 50 own notices, newest first, whether older ones exist, and the unread count"}
+        '200': {description: "Up to 50 own notices, newest first, whether older ones exist, the unread count and the number of active tasks"}
   /alerts/read:
     post:
       operationId: oip.api.alerts.read
@@ -369,9 +379,32 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: integer, minimum: 0}, since: {type: integer, minimum: 0}}}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ids: {type: array, minItems: 1, maxItems: 500, items: {type: integer, minimum: 1}}
+                upto: {type: integer, minimum: 0, description: "Instead of `ids`: this notice and all older ones"}
+                seen: {type: boolean, default: true, description: False marks them as unread again}
       responses:
-        '200': {description: "Marked as read up to this notice, from `since` if given"}
+        '200': {description: Number of notices changed}
+        '400': {description: Neither ids nor upto given}
+  /tasks:
+    get:
+      operationId: oip.api.tasks.items
+      parameters:
+        - {name: state, in: query, schema: {type: string, enum: [active, finished]}}
+        - {name: before, in: query, description: Continue after this task, schema: {type: string, maxLength: 36}}
+      responses:
+        '200': {description: "Own backtests, evolutions and generations, newest first, with progress and the number still active"}
+        '404': {description: Unknown task to continue after}
+  /tasks/{id}/cancel:
+    post:
+      operationId: oip.api.tasks.cancel
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Cancelled}
+        '404': {description: Not visible or already finished}
   /me/alerts:
     post:
       operationId: oip.api.alerts.switch
@@ -560,6 +593,42 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Account'}
         '401': {description: Invalid credentials}
+  /auth/providers:
+    get:
+      security: []
+      operationId: oip.api.social.providers
+      responses:
+        '200': {description: Sign-in providers and whether each is set up}
+  /auth/{provider}/start:
+    post:
+      security: []
+      operationId: oip.api.social.start
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [google, microsoft, github, apple]}}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: "Address of the provider to continue at. It returns to /api/auth/{provider}/callback"}
+        '409': {description: "The site is open at another address than OIP_PUBLIC_URL, named in `site`"}
+        '503': {description: Provider is not set up}
+  /me/logins:
+    get:
+      operationId: oip.api.social.linked
+      responses:
+        '200': {description: Whether the account has a password and which providers are linked}
+  /me/logins/{provider}/link:
+    post:
+      operationId: oip.api.social.link
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [google, microsoft, github, apple]}}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Address of the provider to continue at}
+        '409': {description: The site is open at another address than OIP_PUBLIC_URL}
+        '503': {description: Provider is not set up}
+  /me/logins/{provider}/unlink:
+    post:
+      operationId: oip.api.social.unlink
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [google, microsoft, github, apple]}}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Provider removed}
+        '404': {description: Provider was not linked}
+        '409': {description: The only way to sign in cannot be removed}
   /auth/logout:
     post:
       operationId: oip.api.handlers.logout
@@ -601,6 +670,26 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '400': {description: Invalid file with offending line or an unknown stock}
+  /strategies/deleted:
+    get:
+      operationId: oip.api.studio.deleted
+      responses:
+        '200': {description: "Own deleted strategies, latest first"}
+  /strategies/{id}/delete:
+    post:
+      operationId: oip.api.studio.remove
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Moved to the deleted ones and its running tasks cancelled}
+        '404': {description: Not an own private strategy}
+        '409': {description: A simulated investment still uses it}
+  /strategies/{id}/restore:
+    post:
+      operationId: oip.api.studio.restore
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Restored}
+        '404': {description: Not an own deleted strategy}
   /strategies/{id}:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -622,12 +711,14 @@ paths:
               additionalProperties: false
               minProperties: 1
               properties:
+                name: {type: string, minLength: 1, maxLength: 128}
                 summary: {type: string, maxLength: 500}
                 how_it_works: {type: string, maxLength: 3000}
                 highlights: {type: string, maxLength: 1500}
       responses:
         '200': {$ref: '#/components/responses/Detail'}
-        '404': {description: Not the owner}
+        '400': {description: Empty name}
+        '404': {description: Not the owner or already published}
   /strategies/{id}/copy:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
@@ -779,6 +870,7 @@ components:
       properties:
         id: {type: string}
         parent_id: {type: string, nullable: true}
+        parent: {type: object, description: "In the list of own replies: id, text, username and name of the post above"}
         text: {type: string}
         created: {type: string, format: date-time}
         username: {type: string}

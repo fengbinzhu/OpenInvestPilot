@@ -3,15 +3,26 @@
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const storage={getItem(k){try{return localStorage.getItem(k)}catch{return null}},setItem(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let page='Home',afterLogin=null;
-function toast(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('notice').hidden=true,2600)}
+const membersOnly=['Studio','My Pilot','Forum','Notifications'];
+function toast(s){
+  const box=$('notice');
+  box.textContent=s;
+  // As a popover it is drawn above an open dialog.
+  if(box.matches(':popover-open'))box.hidePopover();
+  box.showPopover();
+  clearTimeout(toast.t);toast.t=setTimeout(()=>box.hidePopover(),2600);
+}
 function go(n,keepPilot=false){
- if(!account&&['Studio','My Pilot','Forum'].includes(n))return backendAction(()=>go(n));
+ if(!account&&membersOnly.includes(n))return backendAction(()=>go(n),'#'+n.replace(' ','-'));
  if(!keepPilot){pilot=null;forum.strategy=null;if(forum.drafts['']===forum.prefill)delete forum.drafts['']}
  page=n;render();scrollTo(0,0)}
 $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 const find = selector => document.querySelector(selector);
 const paths={
+edit:'M4 20l1-4L16.500 4.500l3 3L8 19ZM14 7l3 3',
+save:'M12 4v11m-5-4 5 5 5-5M4 20h16',
+mail:'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3.500 6.500 12 13l8.500-6.500',
 compare:'M12 3v18M4 8h4.500v9H4ZM15.500 5H20v12h-4.500Z',
 stop:'M7 7h10v10H7Z',
 image:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm-1 12 5-5 5 5 3-3 5 5M16.500 8.500h.01',
@@ -94,6 +105,7 @@ async function api(path,body,method='POST'){
   if(r.status===204)return;
   const data=await r.json().catch(()=>({}));
   if(r.status===401)sessionLost();
+  if(r.status===202)loadAlerts();  // A task was queued
   if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status,data});
   return data;
 }

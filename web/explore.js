@@ -9,20 +9,25 @@ function toggleColumns(button){
  button.classList.toggle('on',expanded);
  $('pilotHead').closest('table').classList.toggle('expanded',expanded)
 }
+const pilotTabs=['papers','follows','library','runs','posts'];
 function setPilotSection(next){
- for(const key of ['papers','follows','library','runs']){
+ for(const key of pilotTabs){
    const selected=next===key;
    $('area-'+key).hidden=!selected;
    const b=$('tab-'+key);
    b.classList.toggle('on',selected);
    b.setAttribute('aria-pressed',String(selected));
+   if(selected)b.parentNode.scrollLeft=b.offsetLeft-b.parentNode.offsetLeft-(b.parentNode.clientWidth-b.offsetWidth)/2;
  }
+ // The address names the section, so a reload or a link opens it again.
+ history.replaceState(null,'','#My-Pilot'+(next==='papers'?'':'/'+next));
  if(next==='runs'&&!$('runRows').children.length)loadRuns(runsView.q);
+ if(next==='posts'&&!$('mineList').children.length)loadMine();
 }
 function portfolioNav(followed){
- const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略'),runs:tr('Backtests','回测历史')};
+ const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略'),runs:tr('Backtests','回测历史'),posts:tr('My posts','我的帖子')};
  return `<div class="titleRow"><h2>My Pilot</h2>
-   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers',runs:'clock'}[k])}${t}</button>`).join('')}</div>`
+   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers',runs:'clock',posts:'chat'}[k])}${t}</button>`).join('')}</div>`
 }
 function emptyPortfolio(msg){
  return `<div class="panel emptyPortfolio">${ic('chart')}<p>${msg}</p><button onclick="browseMarket()" class="dark">${tr('Explore strategies','探索策略')}${ic('arrow')}</button></div>`
@@ -109,7 +114,7 @@ let pilotSort='sharpe',pilotDirection=-1;
 const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','annual_turnover','cost_initial','return_1m','return_3m'];
 const isPublic=v=>v.official||v.community;
 const sourceName=v=>v.official?tr('Official','官方'):v.community?tr('Community','社区'):tr('Private','私有');
-const placeholderTag=()=>`<b class="warning">${tr('Placeholder generator · not AI','占位生成器，非 AI 结果')}</b>`;
+const placeholderTag=()=>`<b class="warning">${tr('Built-in template','内置模板')}</b>`;
 const costTag=m=>m?.cost_initial>feed.cost_threshold?tip('alert',tr('High cost: ','高成本：成本占初始资金 ')+percentPlain(m.cost_initial)+tr(' of starting cash',''),'warn'):'';
 const frozenTag=p=>p.frozen?`<p class="warning">${tr('Strategy withdrawn by its author','策略已被作者撤回')}</p>`:'';
 // Chart previews are loaded lazily, with bounded concurrency and one cache per listing.
@@ -206,7 +211,7 @@ function filterPilots(){
     return `<tr onclick="showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
-      <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Placeholder generator, not AI','占位生成器，非 AI 结果'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
+      <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Made from a built-in template, not edited yet','由内置模板生成，尚未修改'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
       </div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
      <td class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>

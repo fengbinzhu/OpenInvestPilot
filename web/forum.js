@@ -98,15 +98,16 @@ function mediaBox(p){
   return `<div class="shots n${list.length}" ${one?`style="aspect-ratio:${one};max-width:${Math.round(520*one)}px"`:''}>${list.map((m,i)=>`<button type="button" class="sb" data-shot="${i}" aria-label="${tr('View image','查看图片')} ${i+1}"><img src="${esc(src(m))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`;
 }
 function postCard(p,view='list'){
-  const name=p.name||p.username,open=view==='list'||view==='brief';
+  // An own reply in My posts stands alone, with the post it answers above it.
+  const name=p.name||p.username,open=view==='list'||view==='brief',up=p.parent,nested=view==='reply'||up;
   const count=n=>`<span>${n||''}</span>`;
-  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(p.id)}"`:''}>${face(p.username,p.name)}<div>
+  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(up?.id||p.id)}"`:''}>${face(p.username,p.name)}<div>
     <div class="by"><b class="username">${esc(name)}</b><span class="username">@${esc(p.username)}</span><time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
-    ${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
+    ${up?`<small class="above">${ic('reply')}<b class="username">${esc(up.name||'@'+up.username)}</b><span class="strategyName">${esc(up.text)||tr('Media','图片或音视频')}</span></small>`:''}${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
     ${view==='brief'?'':p.strategies.filter(s=>s.id).slice(0,2).map(s=>strategyQuote(s.id)).join('')}
-    <div class="acts">${view==='reply'?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
+    <div class="acts">${nested?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
      <button class="sb like ${p.liked?'on':''}" data-like="${esc(p.id)}" aria-pressed="${p.liked}" title="${tr('Like','点赞')}" aria-label="${tr('Like','点赞')} ${p.likes}">${ic('heart')}${count(p.likes)}</button>
-     ${view==='reply'?'':`<button class="sb" data-link="${esc(p.id)}" title="${tr('Copy link','复制链接')}" aria-label="${tr('Copy link','复制链接')}">${ic('link')}</button>`}
+     ${nested?'':`<button class="sb" data-link="${esc(p.id)}" title="${tr('Copy link','复制链接')}" aria-label="${tr('Copy link','复制链接')}">${ic('link')}</button>`}
      ${p.can_delete?`<button class="sb last" data-drop="${esc(p.id)}" title="${tr('Delete','删除')}" aria-label="${tr('Delete','删除')}">${ic('trash')}</button>`:''}</div></div></article>`;
 }
 function composer(key){
@@ -433,6 +434,31 @@ document.addEventListener('click',e=>{
     else if(reply){const box=pilot===reply&&page==='Forum'&&find('.compose textarea');if(box)box.focus();else showPost(reply,true)}
   }else if(post.dataset.open&&!e.target.closest('a,video')&&!String(getSelection()))showPost(post.dataset.open);
 });
+// Own posts and replies, a section of My Pilot.
+const minePosts={kind:'posts',next:null};
+function openMine(kind){minePosts.kind=kind;openTab='posts';go('My Pilot')}
+function mineArea(){
+  return `<section class="live" id="area-posts" hidden><div class="bar"><div class="tabs" role="group" aria-label="${tr('Type','类型')}">${[['posts',tr('Posts','帖子')],['replies',tr('Replies','回复')]].map(([k,n])=>`<button type="button" data-mine="${k}" class="sb" onclick="minePosts.kind='${k}';loadMine()">${n}<small></small></button>`).join('')}</div>
+    <button type="button" onclick="go('Forum')">${ic('users')}${tr('Open forum','去论坛')}</button></div><div id="mineList"></div></section>`;
+}
+async function loadMine(more){
+  const v=minePosts,serial=viewSerial,kind=v.kind,box=$('mineList');
+  document.querySelectorAll('[data-mine]').forEach(b=>{const on=b.dataset.mine===kind;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  if(!more)box.innerHTML=`<p class="feedNote">${tr('Loading…','加载中…')}</p>`;
+  const stale=()=>serial!==viewSerial||kind!==v.kind;
+  try{
+    const [got,sums]=await Promise.all([api('/posts/own?replies='+(kind==='replies')+'&offset='+(more?v.next:0)),api('/posts/mine')]);
+    if(stale())return;
+    v.next=got.next;
+    forum.catalog=pilotCatalog.filter(s=>isPublic(s)&&!s.hidden);
+    document.querySelectorAll('[data-mine]').forEach(b=>b.querySelector('small').textContent=sums[b.dataset.mine]||'');
+    if(!more)box.innerHTML='';
+    box.querySelector('.more')?.remove();
+    box.insertAdjacentHTML('beforeend',got.items.filter(p=>!box.querySelector(`[data-post="${p.id}"]`)).map(p=>postCard(p)).join('')+(got.next==null?'':`<button type="button" class="sb more" onclick="this.disabled=true;loadMine(true)">${tr('Show more','加载更多')}</button>`));
+    if(!box.children.length)box.innerHTML=`<p class="feedNote">${kind==='posts'?tr('You have not posted yet','你还没有发过帖子'):tr('You have not replied yet','你还没有回复过')}</p>`;
+    watchCurves();
+  }catch(e){if(!stale())if(more){toast(e.message);box.querySelector('.more').disabled=false}else box.innerHTML=`<p class="feedNote">${esc(e.message)}</p>`}
+}
 // Offers newer posts instead of moving the page while someone reads.
 function watchPosts(serial,newest){
   setTimeout(async()=>{
@@ -451,9 +477,9 @@ function watchPosts(serial,newest){
 }
 async function forumPage(serial){
   const app=$('app'),id=pilot,[a,b]=hues[hash(account.username)%hues.length];
-  app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><small class="username">@${esc(account.username)}</small><div class="sums" id="mySums"></div><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
+  app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><small class="username">@${esc(account.username)}</small><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
     <section class="feed" aria-label="${tr('Forum','论坛')}"><div class="feedHead">${id||forum.strategy?iconButton('back',tr('All posts','返回论坛'),"go('Forum')"):''}<h2 id="feedTitle">${id?tr('Post','帖子'):tr('Forum','论坛')}</h2>
-     ${id?'':`<div class="tabs" role="group" aria-label="${tr('Order','排序')}">${[['hot','trend',tr('Popular','热门')],['new','bell',tr('Latest','最新')]].map(([k,i,n])=>`<button class="sb ${forum.sort===k?'on':''}" aria-pressed="${forum.sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>`}</div>
+     ${id?'':`<div class="tabs" role="group" aria-label="${tr('Order','排序')}">${[['hot','trend',tr('Popular','热门')],['new','bell',tr('Latest','最新')]].map(([k,i,n])=>`<button class="sb ${forum.sort===k?'on':''}" aria-pressed="${forum.sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>${iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink')}`}</div>
      <div id="feedNew"></div><div id="feedTop">${id?'':composer('')}</div><div id="feedList">${'<div class="post ghost"><i></i><div><i></i><i></i><i></i></div></div>'.repeat(3)}</div></section>
     <aside class="feedSide" id="feedSide"></aside></div>`;
   app.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{forum.sort=b.dataset.sort;render()});
@@ -466,7 +492,7 @@ async function forumPage(serial){
     if(serial!==viewSerial)return;
     pilotCatalog=list;
     forum.catalog=list.filter(v=>isPublic(v)&&!v.hidden);
-    $('mySums').innerHTML=[[mine.posts,tr('Posts','帖子')],[mine.replies,tr('Replies','回复')],[mine.likes,tr('Likes','获赞')]].map(([n,l])=>`<span><b>${n}</b><small>${l}</small></span>`).join('');
+    $('mySums').innerHTML=[[mine.posts,tr('Posts','帖子'),'posts'],[mine.replies,tr('Replies','回复'),'replies'],[mine.likes,tr('Likes','获赞')]].map(([n,l,k])=>k?`<button type="button" class="sb" onclick="openMine('${k}')"><b>${n}</b><small>${l}</small></button>`:`<span><b>${n}</b><small>${l}</small></span>`).join('');
     $('feedSide').innerHTML=top.length?`<h3>${ic('trend')}${tr('Being discussed','正在热议')}</h3>${top.map((s,i)=>`<button class="sb" data-about="${esc(s.id)}"><i>${i+1}</i><span><b class="strategyName">${esc(s.name)}</b><small>${tr(s.posts+(s.posts===1?' post':' posts'),s.posts+' 条帖子')}</small></span>${curveOf(forum.catalog.find(v=>v.id===s.id))}</button>`).join('')}`:'';
     $('feedSide').onclick=e=>{const b=e.target.closest('[data-about]');if(b)forumAbout(b.dataset.about)};
     if(id){

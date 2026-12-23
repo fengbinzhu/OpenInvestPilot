@@ -66,7 +66,7 @@ function highlightPy(code){
 // so switching modes only moves panels and keeps the strategy, chat, unsaved code and results.
 const wide=window.matchMedia('(min-width:900px)');
 const newStudio=()=>({mode:storage.getItem('oip-studio-mode')==='dev'?'dev':'agent',view:'files',panel:'',rail:wide.matches,side:window.matchMedia('(min-width:1200px)').matches,
-  drafts:new Map(),chats:new Map(),forms:new Map(),list:[],v:null,src:null,saved:'',draft:'',note:'',texts:new Map(),runs:new Map(),shown:null,saves:new Map(),peek:null,ask:false,changes:[],fault:null,saving:false,last:null,before:null,autorun:null,
+  drafts:new Map(),chats:new Map(),forms:new Map(),list:[],gone:[],next:null,v:null,src:null,saved:'',draft:'',note:'',texts:new Map(),runs:new Map(),shown:null,saves:new Map(),peek:null,ask:false,changes:[],fault:null,saving:false,last:null,before:null,autorun:null,
   talks:new Map(),lastReply:new Map(),reply:null,replies:0,making:false,
   evolve:{on:false,info:null,train:null,test:null,next:null,starting:false},evolutions:new Map(),watching:new Set()});
 let ws=newStudio();
@@ -149,7 +149,7 @@ const currentFault=()=>ws.fault||(ws.src?.editable&&dirty()?codeFault(ws.draft):
 const faultText=f=>f[0]?tr('Line ','第 ')+f[0]+tr(': ',' 行：')+f[1]:f[1];
 
 async function studioLive(serial){
-  const [list,opened]=await Promise.all([api('/strategies'),pilot?api('/strategies/'+pilot):null]);
+  const [list,gone,opened]=await Promise.all([api('/strategies'),api('/strategies/deleted'),pilot?api('/strategies/'+pilot):null]);
   if(serial!==viewSerial)return;
   let v=opened;
   const visible=list.filter(s=>!s.hidden||s.id===pilot);
@@ -164,7 +164,7 @@ async function studioLive(serial){
   if(serial!==viewSerial)return;
   if(ws.v?.id!==v?.id){ws.before=null;if(ws.panel==='info')ws.panel=''}
   if(ws.v?.version_id!==v?.version_id){ws.fault=null;ws.note=''}
-  Object.assign(ws,{list:visible,v,src,last:null,shown:null,peek:null,saving:false,saved:src?src.code.replace(/\r\n/g,'\n'):''});
+  Object.assign(ws,{list:visible,gone,v,src,last:null,shown:null,peek:null,saving:false,saved:src?src.code.replace(/\r\n/g,'\n'):''});
   ws.draft=v&&ws.drafts.has(v.version_id)?ws.drafts.get(v.version_id):ws.saved;
   ws.changes=lineDiff(ws.saved,ws.draft);
   if(!wide.matches)ws.rail=false;
@@ -188,6 +188,7 @@ async function studioLive(serial){
     ws.ask=false;
     return;
   }
+  if(ws.next?.id===v.id){const {act}=ws.next;ws.next=null;act()}
   if(ws.autorun===v.version_id){ws.autorun=null;submitBacktest()}
   else if(v.latest)await watch(v.latest,serial);
   else if(isPublic(v)&&v.shared){
@@ -199,21 +200,11 @@ async function studioLive(serial){
   if(serial===viewSerial&&ws.want?.strategy_id===v.id)await openRun(ws.want);
 }
 function studioRows(rows){
-  return rows.map(s=>`<button type="button" class="sb s-item" data-do="open:${s.id}" aria-current="${s.id===ws.v?.id}" title="${esc(s.name)}">${ic('file')}<span class="strategyName">${esc(s.name)}</span>${ws.drafts.has(s.version_id)?`<span class="dot" title="${tr('Unsaved','未保存')}"></span>`:''}</button>`).join('');
+  return rows.map(s=>`<div class="s-row" data-strategy="${s.id}"><button type="button" class="sb s-item" data-do="open:${s.id}" aria-current="${s.id===ws.v?.id}" title="${esc(s.name)}">${ic('file')}<span class="strategyName">${esc(s.name)}</span>${ws.drafts.has(s.version_id)?`<span class="dot" title="${tr('Unsaved','未保存')}"></span>`:''}</button>${si('more:'+s.id,'more',tr('More','更多操作'),'aria-haspopup="menu"')}</div>`).join('');
 }
 function studioLibrary(){
   const groups=[[tr('My strategies','我的策略'),ws.list.filter(s=>s.mine)],[tr('Official','官方策略'),ws.list.filter(s=>s.official&&!s.mine)],[tr('Community','社区策略'),ws.list.filter(s=>s.community&&!s.mine)]];
-  return groups.map(([name,rows],i)=>rows.length||!i?`<div class="s-label">${name}</div>${studioRows(rows)||`<div class="s-label">${tr('Copy one to start editing','复制一个策略后即可修改')}</div>`}`:'').join('');
-}
-function studioMenu(v){
-  if(!v)return '';
-  const item=(act,icon,label)=>sb(act,ic(icon)+'<span>'+label+'</span>','s-item');
-  return `<details class="s-menu"><summary class="ib" title="${tr('More','更多操作')}" aria-label="${tr('More','更多操作')}">${ic('more')}</summary><div>
-    ${item('panel:info','info',isPublic(v)?tr('Details and discussion','资料与讨论'):tr('Details','策略资料'))}
-    ${item('copy','copy',tr('Make private copy','复制为私有策略'))}
-    ${item('paper','play',tr('Simulated investment','模拟投资'))}
-    ${isPublic(v)?item('follow','star',v.following?tr('Unfollow','取消关注'):tr('Follow','关注')):''}
-    ${v.mine?item('publish','up',v.community?tr('Withdraw publication','撤回发布'):tr('Publish to community','发布到社区')):''}</div></details>`;
+  return groups.map(([name,rows],i)=>rows.length||!i?`<div class="s-label">${name}</div>${studioRows(rows)||`<div class="s-label">${tr('Copy one to start editing','复制一个策略后即可修改')}</div>`}${!i&&ws.gone.length?sb('bin',ic('trash')+`<span>${tr('Recently deleted','最近删除')}</span><span class="end">${ws.gone.length}</span>`,'s-item'):''}`:'').join('');
 }
 const legalLinks=()=>[['Terms','Terms'],['Privacy','Privacy'],['Feedback',tr('Feedback','反馈')]].map(([k,n])=>sb('site:'+k,n,'')).join('');
 function settingsForm(v){
@@ -234,7 +225,7 @@ function studioShell(v){
   return `<div id="studio">
   <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home" aria-label="OpenInvestPilot">${find('header .brand svg').outerHTML}</button>
     <div class="s-mode" role="group" aria-label="${tr('Studio mode','工作台模式')}">${sb('mode:agent','Agent','')}${sb('mode:dev',tr('Developer','开发者'),'')}</div><span class="s-gap"></span>
-    ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}<button type="button" class="ib bell" data-do="alerts"></button>${studioMenu(v)}</div>
+    ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}<button type="button" class="ib bell" data-do="alerts"></button>${v?si('more:'+v.id,'more',tr('More','更多操作'),'aria-haspopup="menu"'):''}</div>
   <div class="s-body">
     <div class="s-act" role="navigation" aria-label="${tr('Developer tools','开发者工具')}">${views.map(([k,i,n])=>si('view:'+k,i,n,`data-view="${k}"`)).join('')}<span class="s-gap"></span>${si('site:Explore','compass',tr('Back to site','返回网站'))}${si('account','user',tr('Account','账号'))}</div>
     <section class="s-side" aria-label="${tr('Sidebar','侧边栏')}"><div data-for="files"></div><div data-for="diff"></div><div data-for="test"><h2>${names.test}</h2><div id="sideForm"></div><div id="sideResult"></div></div></section>
@@ -242,7 +233,7 @@ function studioShell(v){
       <div>${studioLibrary()}</div>
       <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(account?.username||'')+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
-      <div class="s-head">${v?`<h1 class="strategyName">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
+      <div class="s-head">${v?`<h1 class="strategyName" data-strategy="${v.id}">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
       <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
         <div class="s-bar">${aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
@@ -262,7 +253,7 @@ function studioSamples(){
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Placeholder generator, not AI','占位生成器，非 AI 结果')));
+    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('From a built-in template, without AI','使用内置模板，不使用 AI')));
 }
 // Decorative background, drawn from a published strategy curve.
 async function heroWave(serial){
@@ -281,12 +272,12 @@ async function heroWave(serial){
 function bindStudio(){
   const root=$('studio');
   root.onclick=e=>{
-    const b=e.target.closest('[data-do]'),menu=root.querySelector('.s-menu[open]');
-    if(menu&&(b||!menu.contains(e.target)))menu.open=false;
+    const b=e.target.closest('[data-do]');
     if(!b)return;
     const cut=b.dataset.do.indexOf(':'),act=cut<0?b.dataset.do:b.dataset.do.slice(0,cut);
     studioActions[act](cut<0?'':b.dataset.do.slice(cut+1));
   };
+  bindManage(root);
   const input=$('chatInput'),fit=()=>{input.style.height='';input.style.height=Math.min(160,input.scrollHeight)+'px'};
   const at=ws.v?.id||'';
   input.value=ws.texts.get(at)||'';fit();
@@ -332,7 +323,7 @@ const studioActions={
   language(){setLanguage(currentLang==='en'?'zh-CN':'en');syncTheme()},
   theme(){toggleTheme()},
   account(){auth()},
-  alerts(){openAlerts()},
+  alerts(){openInbox('all')},
   site(n){go(n)},
   new(then){if(ws.reply&&ws.lastReply.get('')?.state==='busy')ws.reply.abort();for(const m of [ws.chats,ws.talks,ws.lastReply])m.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';if(then)then();go('Studio')},
   open(id){if(!wide.matches)ws.rail=false;showPilot(id,true)},
@@ -344,7 +335,6 @@ const studioActions={
   view(k){if(ws.view===k&&ws.side)ws.side=false;else{ws.view=k;ws.side=true}studioLayout()},
   jump(n){jumpTo(+n)},
   copy(){copyPilot(ws.v.id)},
-  follow(){followPilot(ws.v.id,!ws.v.following)},
   paper(){studioActions.panel('info');$('paneInfo').scrollTop=0;openPaper()},
   publish(){studioActions.panel('info');if($('preview'))$('preview').open=true;($('preview')||$('withdraw')).scrollIntoView({block:'start'})},
   generate(){openGenerator()},
@@ -358,7 +348,6 @@ const studioActions={
   }
 };
 wide.addEventListener('change',()=>{ws.rail=wide.matches;studioLayout()});
-document.addEventListener('click',e=>{if(!e.target.closest('.s-menu'))find('.s-menu[open]')?.removeAttribute('open')});
 window.addEventListener('beforeunload',e=>{if(ws.drafts.size)e.preventDefault()});
 
 // Apply mode, open panel and sidebars. Nothing is rebuilt here, so typed text and results stay.
@@ -403,7 +392,7 @@ function paintStudio(){
   const foot=root.querySelector('.s-foot');
   foot.hidden=!src||!['code','diff'].includes(ws.panel)||ws.panel==='diff'&&!changed&&!seen;
   const state=fault?faultText(fault):changed?tr('Unsaved changes','有未保存的改动'):tr('No unsaved changes','没有未保存的改动');
-  foot.innerHTML=!src?'':seen?`<span class="msg">${seen.reply?tr('Applying replaces your draft. You can undo it.','采用后会替换当前草稿，之后可以撤销。'):''}</span>${sb('panel:diff',seen.reply?tr('Keep my draft','保留我的草稿'):tr('Current changes','查看当前改动'))}${seen.reply?sb('ai:apply.'+seen.reply.n,tr('Apply','采用这份改动'),'s-btn main'):''}`:!src.editable?`<span class="msg">${tr('Copy first to edit','复制为私有策略后才可编辑')}</span>${sb('copy',tr('Make private copy','复制为私有策略'),'s-btn main')}`
+  foot.innerHTML=!src?'':seen?`<span class="msg">${seen.reply?tr('Applying replaces your draft. You can undo it.','采用后会替换当前草稿，之后可以撤销。'):seen.old!==undefined&&!seen.rows.some(r=>r.t!==' ')?tr('Same code as the current version','与当前版本的代码相同'):''}</span>${sb('panel:diff',seen.reply?tr('Keep my draft','保留我的草稿'):tr('Current changes','查看当前改动'))}${seen.reply?sb('ai:apply.'+seen.reply.n,tr('Apply','采用这份改动'),'s-btn main'):seen.old!==undefined&&src.editable&&seen.rows.some(r=>r.t!==' ')?sb('restore',tr('Restore this version','恢复这个版本'),'s-btn main'):''}`:!src.editable?`<span class="msg">${tr('Copy first to edit','复制为私有策略后才可编辑')}</span>${sb('copy',tr('Make private copy','复制为私有策略'),'s-btn main')}`
     :`<span class="msg ${fault?'bad':''}" role="status">${esc(state)}</span>${changed?`<input class="s-memo" maxlength="500" aria-label="${tr('Change summary','变更摘要')}" placeholder="${tr('Change summary (optional)','变更摘要（可不填）')}" value="${esc(ws.note)}">
       ${sb('discard',tr('Discard','放弃'))}${ws.panel==='code'?sb('panel:diff',tr('View changes','查看改动')):''}${sb('save',tr('Save','保存'),'s-btn',ws.saving?'disabled':'')}${sb('saveRun',ws.saving?tr('Saving…','保存中…'):tr('Save and backtest','保存并回测'),'s-btn main',ws.saving?'disabled':'')}`:sb('saveRun',tr('Backtest','运行回测'))}`;
   const memo=foot.querySelector('.s-memo');
@@ -415,7 +404,7 @@ function paintStudio(){
   const outline=ws.draft.split('\n').map((l,i)=>[/^(\s*)(?:class|def)\s+(\w+)/.exec(l),i+1]).filter(x=>x[0]);
   files.innerHTML=`<h2>${tr('Strategies and code','策略与代码')}${aiOn()?si('new','plus',tr('New chat','新对话')):si('generate','plus',tr('Generate a private strategy','生成私有策略'))}</h2>${studioLibrary()}
     ${src?`<div class="s-label">${tr('Outline','代码结构')}</div>${outline.map(([m,n])=>sb('jump:'+n,`<span><code>${m[2]}</code></span><span class="end">${n}</span>`,'s-item',m[1]?'style="padding-left:24px"':'')).join('')}`:''}
-    ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>`<div class="s-item" title="${esc(r.note||'')}"><span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span></div>`).join('')}`:''}`;
+    ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>sb('version:'+r.version_id,`<span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span>`,'s-item',`title="${esc(r.note||'')}" ${r.readable&&r.version_id!==v.version_id?'':'disabled'}`)).join('')}`:''}`;
   changes.innerHTML=`<h2>${names.diff}</h2>${changed?sb('panel:diff',ic('file')+'<span>strategy.py</span><span class="end">'+count+'</span>','s-item')+`<div class="s-label">${tr('Not saved yet','还没有保存')}</div>`:src?.diff?sb('panel:diff',ic('file')+'<span>strategy.py</span>','s-item')+`<div class="s-label">${tr('Compared with source','与来源版本相比')}</div>`:`<div class="s-label">${tr('No changes','没有改动')}</div>`}`;
   paintLatest();paintProposal();
   root.querySelector('.s-status').innerHTML=`<span class="strategyName">${esc(v.name)} v${v.revision}</span><span class="${fault?'bad':''}">${fault?esc(faultText(fault)):src?.editable?changed?tr('Local check passed','本地检查通过'):tr('Checks passed on save','已通过规范检查'):tr('Read only','只读')}</span><span>${changed?tr('Unsaved','未保存'):tr('Saved','已保存')}</span><span class="s-gap"></span><span>${feed.synthetic?tr('Synthetic data','合成数据'):tr('Daily bars','日线')}${tr(' to ','，至 ')}${feed.asof||feed.available||'—'}</span>${legalLinks()}`;
@@ -475,7 +464,7 @@ function paintDiff(){
   }
   const near=new Set();
   rows.forEach((r,i)=>{if(r.t!==' ')for(let k=i-3;k<=i+3;k++)near.add(k)});
-  if(!near.size){$('paneDiff').innerHTML=title+`<div class="s-empty">${tr('No changes yet. Edit the code and the differences appear here.','还没有改动。修改代码后，差异会显示在这里。')}</div>`;return}
+  if(!near.size){$('paneDiff').innerHTML=title+`<div class="s-empty">${ws.peek?tr('No differences','没有差异'):tr('No changes yet. Edit the code and the differences appear here.','还没有改动。修改代码后，差异会显示在这里。')}</div>`;return}
   let html='',last=-9;
   rows.forEach((r,i)=>{
     if(!near.has(i))return;
@@ -535,7 +524,7 @@ async function compareVersions(){
       const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
       if(serial!==viewSerial)return;
       box.textContent=states.map(j=>stateLabel(j.status)).join(' / ');
-      for(const j of states)if(j.error)throw Error(j.error);
+      for(const j of states)if(j.error||j.status==='cancelled')throw Error(j.error||stateLabel(j.status));
       if(states.every(j=>j.status==='succeeded'))break;
       await new Promise(r=>setTimeout(r,750));
     }

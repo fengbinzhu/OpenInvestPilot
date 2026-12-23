@@ -75,6 +75,8 @@ function render(){
   $('searchDialog').close();stopScene();stopTune();miniObserver?.disconnect();listCurves.clear();++requestDay;
   clearTimeout(pollTimer);
   const serial=++viewSerial;
+  // Stay in the open section of My Pilot when the page is drawn again.
+  if(page==='My Pilot'&&!pilot)openTab??=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||null;
   const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
   const menus=[['Home','home'],['Explore','compass'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
   $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
@@ -86,7 +88,7 @@ function render(){
   $('account').title=name||'Log in · 登录';
   $('searchToggle').innerHTML=ic('search');paintBell();paintBasket();
   const remote=page!=='Home';
-  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):''):'';
+  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
   const shell=remote&&page==='Studio';
   // Entering Studio keeps the old page, dimmed, until the shell can be drawn, so the menu has a place to fly to.
   if(shell&&!leaving&&flight)entering=flight;
@@ -97,10 +99,11 @@ function render(){
   if(leaving&&!shell&&flight)requestAnimationFrame(()=>{if(serial===viewSerial)flyNav(flight,false)});
   if(!shell)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
-  if(!account&&['Studio','My Pilot','Forum'].includes(page))return showError({status:401},serial);
+  if(!account&&membersOnly.includes(page))return showError({status:401},serial);
   if(page==='Feedback')return feedbackPage(serial);
   if(page==='Forum')return forumPage(serial);
   if(page==='Compare')return comparePage(serial);
+  if(page==='Notifications')return inboxPage(serial);
   if(page==='Terms'||page==='Privacy'){$('app').innerHTML=legalPage(page);return}
   if(remote)return livePage(serial);
   $('app').innerHTML=landing();
@@ -108,27 +111,30 @@ function render(){
 }
 function readRoute(){
   const [slug,id,about]=location.hash.slice(1).split('/');
+  const link=location.hash;
   pilot=null;forum.strategy=null;
-  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Compare','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
   if(page==='Compare'){
     compareKeys=validKeys(decodeURIComponent(id||''));compareView.range='All';
     // Own backtests need the account they belong to.
     if(!account&&compareKeys.some(k=>k[0]==='b')){
       const keys=compareKeys;
       page='Home';render();
-      return backendAction(()=>{compareKeys=keys;go('Compare')});
+      return backendAction(()=>{compareKeys=keys;go('Compare')},link);
     }
   }
+  if(page==='Notifications')inboxView.name=inboxViews()[id]?id:'all';
+  if(page==='My Pilot')openTab=pilotTabs.includes(id)?id:'papers';
   const known=/^[a-z0-9-]{1,36}$/;
   if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
-  else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&known.test(id||''))pilot=id;
-  if(!account&&['Studio','My Pilot','Forum'].includes(page)){
+  else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&!(page==='My Pilot'&&pilotTabs.includes(id))&&known.test(id||''))pilot=id;
+  if(!account&&membersOnly.includes(page)){
     // Show the home page behind the login dialog and continue to the link afterwards.
     const to=page,at=pilot,about=forum.strategy;
     page='Home';pilot=forum.strategy=null;
     history.replaceState(null,'',location.pathname+location.search);
     render();
-    return backendAction(()=>{pilot=at;forum.strategy=about;go(to,true)});
+    return backendAction(()=>{pilot=at;forum.strategy=about;go(to,true)},link);
   }
   render();
 }

@@ -18,9 +18,20 @@ PAGE = 30
 
 
 def open_to(user, project):
-    """A strategy withdrawn since the run can no longer be opened."""
+    """A strategy withdrawn or deleted since the run can no longer be opened."""
     public = project.official or project.community
-    return not project.withdrawn and (public or project.owner == user)
+    live = not project.withdrawn and project.deleted is None
+    return live and (public or project.owner == user)
+
+
+def older(query, last):
+    """Continue after a job. New ones may arrive between two pages."""
+    return query.where(
+        or_(
+            Job.created < last.created,
+            and_(Job.created == last.created, Job.id < last.id),
+        )
+    )
 
 
 async def history(user, strategy=None, q="", before=None):
@@ -40,13 +51,7 @@ async def history(user, strategy=None, q="", before=None):
             last = await owned(db, before, user)
             if not last:
                 return missing
-            # New runs may arrive between two pages, so an offset would repeat rows.
-            query = query.where(
-                or_(
-                    Job.created < last.created,
-                    and_(Job.created == last.created, Job.id < last.id),
-                )
-            )
+            query = older(query, last)
         query = query.order_by(Job.created.desc(), Job.id.desc()).limit(PAGE + 1)
         rows = (await db.execute(query)).all()
     return {

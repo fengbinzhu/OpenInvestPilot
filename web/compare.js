@@ -12,10 +12,12 @@ function pickButton(key,name,sub,color){
   return `<button type="button" class="ib pick ${on?'on':''}" data-key="${key}" data-name="${esc(name)}" data-sub="${esc(sub)}" data-color="${color}" aria-pressed="${on}" aria-label="${label}" data-tip="${label}" onclick="event.stopPropagation();pickToggle(this)">${ic(on?'check':'compare')}</button>`;
 }
 // The result a strategy row stands for: the shared one, or the latest own run.
-function pickFor(v){
-  if(isPublic(v))return v.shared?pickButton('s:'+v.id,v.name,tr('Shared','共享')+' · v'+v.revision,glyph(v)):'';
-  return v.latest?.status==='succeeded'?pickButton('b:'+v.latest.id,v.name,'v'+v.revision,glyph(v)):'';
+function pickOf(v){
+  const of=(key,sub)=>({key,name:v.name,sub:sub+'v'+v.revision,color:glyph(v)});
+  if(isPublic(v))return v.shared?of('s:'+v.id,tr('Shared','共享')+' · '):null;
+  return v.latest?.status==='succeeded'?of('b:'+v.latest.id,''):null;
 }
+function pickFor(v){const p=pickOf(v);return p?pickButton(p.key,p.name,p.sub,p.color):''}
 function pickToggle(b){
   const {key,name,sub,color}=b.dataset;
   if(basket.some(x=>x.key===key))basket=basket.filter(x=>x.key!==key);
@@ -36,7 +38,6 @@ function paintBasket(){
     <button type="button" class="sb cta" ${basket.length<2?'disabled':''} onclick="openCompare(basket.map(x=>x.key))">${ic('compare')}${tr('Compare','对比')} ${basket.length}</button>`;
 }
 function openCompare(keys){
-  openTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||openTab;
   compareKeys=keys;compareView.range='All';basket=[];go('Compare');
 }
 
@@ -75,7 +76,6 @@ function paintRuns(){
 // Shows an earlier run in Studio with the settings it used.
 async function openRun(r){
   if(page!=='Studio'||ws.v?.id!==r.strategy_id){
-    openTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||openTab;
     ws.want=r;return showPilot(r.strategy_id,true);
   }
   const serial=viewSerial;
@@ -238,7 +238,7 @@ async function evenOut(){
     for(;;){
       const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
       if(serial!==viewSerial)return;
-      const failed=states.find(j=>j.status==='failed');
+      const failed=states.find(j=>['failed','cancelled'].includes(j.status));
       if(failed)throw Error(tr('A backtest failed: ','有一项回测失败：')+(failed.error||''));
       const done=states.filter(j=>j.status==='succeeded').length;
       if(done===jobs.length)break;
