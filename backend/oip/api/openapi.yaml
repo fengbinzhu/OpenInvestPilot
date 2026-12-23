@@ -348,15 +348,19 @@ paths:
               required: [note]
               properties:
                 note: {type: string, minLength: 1, maxLength: 500}
+                onto: {type: string, maxLength: 36, description: The newer version the user agreed to replace}
+                copy: {type: boolean, description: Save as a new strategy instead}
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '404': {description: Resource not visible or nothing better was found}
-        '409': {description: Already adopted}
+        '409': {description: "Already adopted, or the strategy has a newer version, named in `latest`"}
   /alerts:
     get:
       operationId: oip.api.alerts.items
+      parameters:
+        - {name: before, in: query, schema: {type: integer, minimum: 1}, description: Only notices older than this one}
       responses:
-        '200': {description: "Own notices, newest first, and the unread count"}
+        '200': {description: "Up to 50 own notices, newest first, whether older ones exist, and the unread count"}
   /alerts/read:
     post:
       operationId: oip.api.alerts.read
@@ -365,9 +369,9 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: integer, minimum: 0}}}
+            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: integer, minimum: 0}, since: {type: integer, minimum: 0}}}
       responses:
-        '200': {description: Marked as read up to this notice}
+        '200': {description: "Marked as read up to this notice, from `since` if given"}
   /me/alerts:
     post:
       operationId: oip.api.alerts.switch
@@ -496,13 +500,14 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [version_id,initial_cash]
+              required: [version_id,amount]
               properties:
                 version_id: {type: string, maxLength: 36}
                 start: {type: string, format: date}
-                initial_cash: {type: number, minimum: 0.01, maximum: 999999999999}
+                amount: {type: number, minimum: 0.01, maximum: 999999999, description: US dollars taken from the simulated account}
       responses:
         '201': {description: Start tracking a pinned version}
+        '409': {description: Not enough available cash or no published close yet}
         '404': {description: Resource not visible}
   /papers/{id}:
     get:
@@ -513,6 +518,30 @@ paths:
       responses:
         '200': {description: Owner only paper result and signals}
         '404': {description: Resource not visible}
+  /papers/{id}/redeem:
+    post:
+      operationId: oip.api.wallet.redeem
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Sold at the last published close. The money is back in the account}
+        '404': {description: Resource not visible}
+        '409': {description: Already closed}
+  /portfolio:
+    get:
+      operationId: oip.api.wallet.portfolio
+      responses:
+        '200': {description: Simulated account of the current user with total assets per day and combined positions}
+        '503': {description: Portfolio files unavailable}
+  /portfolio/history:
+    get:
+      operationId: oip.api.wallet.history
+      parameters:
+        - {name: kind, in: query, schema: {type: string, enum: [cash, trade]}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Money moved between the account and strategies and their share trades newest first}
+        '503': {description: Portfolio files unavailable}
   /auth/register:
     post:
       security: []

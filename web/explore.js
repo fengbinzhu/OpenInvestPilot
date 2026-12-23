@@ -18,10 +18,9 @@ function setPilotSection(next){
    b.setAttribute('aria-pressed',String(selected));
  }
 }
-function portfolioNav(papers,followed){
- const names={papers:tr('Paper trading','模拟交易')+' · '+papers.length,follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略')};
+function portfolioNav(followed){
+ const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略')};
  return `<div class="titleRow"><h2>My Pilot</h2>
-    ${iconButton('compass',tr('Explore strategies','探索策略'),'browseMarket()')}
    </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers'}[k])}${t}</button>`).join('')}</div>`
 }
 function emptyPortfolio(msg){

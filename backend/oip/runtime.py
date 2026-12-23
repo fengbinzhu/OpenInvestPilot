@@ -67,6 +67,7 @@ def validate(role):
         "OIP_CHILD_MEMORY_MB",
         "OIP_EQUITY_TOLERANCE",
         "OIP_SLIPPAGE_BPS",
+        "OIP_USD_CNY",
     ):
         try:
             value = float(os.getenv(key, "1"))

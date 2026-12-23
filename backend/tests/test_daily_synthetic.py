@@ -17,7 +17,7 @@ def day(d):
 async def create(c, version, start, cash=200000):
     return await c.post(
         "/api/papers",
-        json={"version_id": version, "initial_cash": cash, "start": start},
+        json={"version_id": version, "amount": cash, "start": start},
     )
 
 

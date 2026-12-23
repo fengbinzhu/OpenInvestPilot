@@ -132,7 +132,7 @@ async def test_paths_and_dates(monkeypatch):
         payload = dict(inputs(v), end="2025-03-14")
         paper = {
             "version_id": v["version_id"],
-            "initial_cash": 1000000,
+            "amount": 1000000,
             "start": payload["start"],
         }
         monkeypatch.setenv("OIP_REPLAY", "0")
@@ -142,6 +142,11 @@ async def test_paths_and_dates(monkeypatch):
         assert replay["replay"]
         await process(end=payload["end"])
         del paper["start"]
+        # The whole account is invested, so the first position has to go first.
+        assert (await a.post("/api/papers", json=paper)).status_code == 409
+        sold = await a.post("/api/papers/" + replay["id"] + "/redeem")
+        assert sold.status_code == 200
+        paper["amount"] = 100000
         actual = (await a.post("/api/papers", json=paper)).json()
         assert not actual["replay"] and actual["start"] == "2025-03-17"
         j = (await a.post("/api/backtests", json=payload)).json()
@@ -286,7 +291,7 @@ async def test_studio_and_community(monkeypatch):
         paper = (
             await b.post(
                 "/api/papers",
-                json={"version_id": pub["version_id"], "initial_cash": 1000000},
+                json={"version_id": pub["version_id"], "amount": 100000},
             )
         ).json()
         monkeypatch.setenv("OIP_ASOF", "2025-03-17")

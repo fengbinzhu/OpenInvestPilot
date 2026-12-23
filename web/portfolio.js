@@ -39,16 +39,16 @@ async function followPilot(id,following){
 }
 function toolsFor(v){
   return `${isPublic(v)?`<button class="ib ${v.following?'on':''}" aria-pressed="${!!v.following}" title="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" aria-label="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`:''}
-    <button class="dark" onclick="backendAction(()=>$('paperForm').hidden=false)">${ic('play')}${tr('Start simulation','开始模拟交易')}</button>`;
+    <button class="dark" onclick="backendAction(openPaper)">${ic('play')}${tr('Simulated investment','模拟投资')}</button>`;
 }
 function paperForm(v){
   const end=feed.asof||feed.available||'';
   return `
     <form class="panel runform" id="paperForm" hidden>
-    <strong>${tr('Paper account','模拟账户')} · v${v.revision}</strong>
-    ${feed.can_replay?`<label>${tr('Replay start · leave empty for forward trading','回放起始日 · 留空为正式账户')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
-    <label>${tr('Starting cash','初始资金')}<input type="number" required name="initial_cash" min="0.01" step="0.01" value="1000000"></label>
-    <button class="dark">${tr('Confirm version and start','确认版本并开始')}</button></form>`;
+    <strong>${tr('Simulated investment','模拟投资')} · v${v.revision}<small id="paperCash"></small></strong>
+    ${feed.can_replay?`<label>${tr('Replay start · leave empty to start next session','回放起始日 · 留空从下一交易日开始')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
+    <label>${tr('Amount','投入金额')} · USD<input type="number" required name="amount" min="1000" step="0.01" value="100000"><span id="paperShares" class="paperShares"></span></label>
+    <button class="dark">${tr('Invest','确认投资')}</button></form>`;
 }
 function adminForm(v){
   if(!feed.admin||!v.official)return '';
@@ -63,9 +63,9 @@ function bindTools(v){
     e.preventDefault();const form=new FormData(e.target);e.submitter.disabled=true;
     try{
       const start=form.get('start');
-      await api('/papers',{version_id:v.version_id,...(start?{start}:{}),initial_cash:Number(form.get('initial_cash'))});
-      go('My Pilot');
-      toast(start?tr('Replay account created · computing in My Pilot','回放账户已创建 · 正在计算，可在我的领航员查看'):tr('Paper account created · starts after the next close','模拟账户已创建 · 下一交易日盘后开始结算'));
+      await api('/papers',{version_id:v.version_id,...(start?{start}:{}),amount:Number(form.get('amount'))});
+      walletView.tab='plans';go('My Pilot');
+      toast(start?tr('Invested · replaying past dates now','已投入 · 正在回放历史日期'):tr('Invested · starts after the next close','已投入 · 下一交易日盘后开始结算'));
     }catch(err){toast(err.message);e.submitter.disabled=false}
   };
   if($('profileForm'))$('profileForm').onsubmit=async e=>{
@@ -80,7 +80,7 @@ function bindTools(v){
   };
 }
 // A replay whose start is already published is being computed by the worker.
-const computing=p=>!p.frozen&&!p.asof&&!p.error&&p.start&&p.start<=feed.asof;
+const computing=p=>!p.frozen&&!p.closed&&!p.asof&&!p.error&&p.start&&p.start<=feed.asof;
 function pollPapers(serial,pending){
   pollTimer=setTimeout(async()=>{
     try{
@@ -94,19 +94,19 @@ function pollPapers(serial,pending){
 }
 const rowCell=(label,body,cls='')=>`<div class="cell ${cls}" data-label="${label}">${body}</div>`;
 function rowHead(...labels){return `<div class="rowHead" aria-hidden="true">${labels.map(l=>`<span>${l}</span>`).join('')}</div>`}
-function myAccounts(papers,list){
-  const followed=list.filter(v=>v.following),labels=[tr('Return','累计收益'),tr('Max drawdown','最大回撤'),tr('Value','总资产'),tr('Next session','次日信号')];
+function myAccounts(w,papers,list){
+  const followed=list.filter(v=>v.following),labels=[tr('Return','累计收益'),tr('Max drawdown','最大回撤'),'',tr('Next session','次日信号')],money=[tr('Value','市值'),tr('P/L','盈亏'),tr('Invested','投入'),labels[3]];
   const paperRow=p=>{
-    const m=p.metrics,full=m?.full||m,color=hash(p.strategy_id)%colors.length;
-    const type=p.replay?tip('loop',tr('Replay account: simulated over past dates','回放账户：用历史日期模拟')):tip('pulse',tr('Forward account: updated after each close','正式账户：每个交易日盘后更新'));
-    const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${p.asof?'':'disabled'}>${esc(p.name)}</button><small>${type}${p.frozen?tip('lock',tr('Strategy withdrawn by its author','策略已被作者撤回'),'warn'):p.error&&p.asof?tip('alert',tr('The last update failed, so this is the previous result. It is tried again with the next daily update.','最近一次更新计算失败，这里是上一次的结果，下次盘后更新会重试。'),'warn'):''}v${p.revision} · ${p.start||tr('Next session','下一交易日')} → ${p.asof||'…'}</small></div></div>`;
-    if(!p.asof)return `<article class="rowItem waiting">${id}<div class="cell wide">${esc(p.error||(computing(p)?tr('Computing…','回放计算中…'):tr('Waiting for settlement','等待盘后结算')))}</div></article>`;
-    const value=m.final_value??p.initial_cash*(1+full.cumulative);
+    const color=hash(p.strategy_id)%colors.length;
+    const type=p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'));
+    const outside=p.amount==null?tip('info',tr('From before the account existed and not part of it. Values are in yuan.','账户上线前创建，未计入账户，金额为人民币。'),'warn'):'';
+    const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${p.asof?'':'disabled'}>${esc(p.name)}</button><small>${type}${outside}${p.frozen?tip('lock',tr('Strategy withdrawn by its author','策略已被作者撤回'),'warn'):p.error&&p.asof?tip('alert',tr('The last update failed, so this is the previous result. It is tried again with the next daily update.','最近一次更新计算失败，这里是上一次的结果，下次盘后更新会重试。'),'warn'):''}v${p.revision} · ${p.closed&&!p.asof?p.closed:(p.start||tr('Next session','下一交易日'))+' → '+(p.closed||p.asof||'…')}</small></div></div>`;
+    if(!p.asof)return `<article class="rowItem waiting">${id}<div class="cell wide">${p.closed?tr('Cancelled before it started','开始前已取消'):esc(p.error||(computing(p)?tr('Computing…','回放计算中…'):tr('Waiting for settlement','等待盘后结算')))}${p.amount==null?'':' · '+usd(p.amount,0)}</div>${p.closed||p.amount==null?'':`<div class="cell go">${iconButton('close',tr('Cancel and return the money','取消并退回资金'),`redeemPaper('${p.id}','',${p.amount})`)}</div>`}</article>`;
+    const cash=p.amount==null?n=>whole(n):n=>usd(n,0),put=p.amount??p.initial_cash,value=p.amount==null?p.metrics.final_value??p.initial_cash*p.metrics.nav:p.value;
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip')){pilot='${p.id}';render()}">${id}
       <div class="cell spark"><span data-path="/papers/${p.id}" data-color="${color}"></span></div>
-      ${rowCell(labels[0],`<b class="${signed(full.cumulative)}">${percentShort(full.cumulative)}</b>`,'key')}${rowCell(labels[1],percentShort(full.max_drawdown))}
-      ${rowCell(labels[2],`<span class="tip" tabindex="0" data-tip="${tr('Starting cash','初始资金')} ${whole(p.initial_cash)}\n${tr('Cash','现金')} ${whole(p.cash)}">${whole(value)}</span>`)}
-      ${rowCell(labels[3],p.frozen?'—':signalChips(p.signal))}<div class="cell go">${ic('arrow')}</div></article>`;
+      ${rowCell(money[0],cash(value))}${rowCell(money[1],`<b class="${signed(value-put)}">${value>put?'+':''}${cash(value-put)}</b> <small class="${signed(value-put)}">${percentShort(value/put-1)}</small>`,'key')}${rowCell(money[2],cash(put))}
+      ${rowCell(money[3],p.frozen||p.closed?'—':signalChips(p.signal))}<div class="cell go">${ic('arrow')}</div></article>`;
   };
   const followRow=v=>{
     const m=v.shared?.metrics,full=m?.full||m;
@@ -114,7 +114,7 @@ function myAccounts(papers,list){
       ${m?`<div class="cell spark"><span data-path="/strategies/${v.id}/shared" data-color="${glyph(v)}"></span></div>${rowCell(labels[0],`<b class="${signed(full.cumulative)}">${percentShort(full.cumulative)}</b>`,'key')}${rowCell(labels[1],percentShort(full.max_drawdown))}${rowCell(tr('Sharpe','夏普比率'),metricShort('sharpe',full.sharpe))}${rowCell(labels[3],signalChips(v.shared.signal))}`:`<div class="cell wide">${tr('Awaiting close','等待盘后更新')}</div>`}
       <div class="cell go">${followStar(v)}</div></article>`;
   };
-  return `${portfolioNav(papers,followed)}<section class="live" id="area-papers">${papers.length?`<div class="rows">${rowHead(tr('Account','账户'),tr('NAV','走势'),...labels,'')}${papers.map(paperRow).join('')}</div>`:emptyPortfolio(tr('Start a simulation on a strategy page.','从策略详情页开始模拟交易。'))}</section>
+  return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
     <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>`;
 }
 async function livePage(serial,quiet){
@@ -131,10 +131,10 @@ async function livePage(serial,quiet){
       const p=accounts.find(a=>a.id===pilot);
       const m=result.metrics;
       $('app').innerHTML=asOf()+`<section class="live detail"><div class="detailTop">${iconButton('back',tr('My Pilot','返回我的领航员'),"go('My Pilot')")}<div class="sid">${tile(hash(p.strategy_id)%colors.length)}
-       <div><h2 class="strategyName">${esc(p.name)}</h2><small>${p.replay?tip('loop',tr('Replay account: simulated over past dates','回放账户：用历史日期模拟')):tip('pulse',tr('Forward account: updated after each close','正式账户：每个交易日盘后更新'))} v${p.revision} · ${p.start} → ${p.asof}</small></div></div>
-       <div class="row accountValue"><span><small>${tr('Value','总资产')}</small><b>${whole(m.final_value)}</b></span><span><small>${tr('Cash','可用现金')}</small><b>${whole(result.cash)}</b></span></div>
-       <div class="row actions">${iconButton('compass',tr('View strategy','查看策略'),`showPilot('${esc(p.strategy_id)}')`)}</div></div>
-       ${p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div></section>`;
+       <div><h2 class="strategyName">${esc(p.name)}</h2><small>${p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'))} v${p.revision} · ${p.start} → ${p.asof}</small></div></div>
+       <div class="row accountValue">${p.amount==null?`<span><small>${tr('Value','市值')}</small><b>${whole(m.final_value)}</b></span><span><small>${tr('Cash','可用现金')}</small><b>${whole(result.cash)}</b></span>`:`<span><small>${tr('Invested','投入')}</small><b>${usd(p.amount,0)}</b></span><span><small>${p.closed?tr('Returned','收回'):tr('Value','市值')}</small><b>${usd(p.value,0)}</b></span><span><small>${tr('P/L','盈亏')} ${tip('info',tr('Amounts below are in yuan, the currency the shares trade in.','下方明细以人民币计，即股票的成交货币。'))}</small><b class="${signed(p.value-p.amount)}">${gain(p.value-p.amount,0)}</b></span>`}</div>
+       <div class="row actions">${iconButton('compass',tr('View strategy','查看策略'),`showPilot('${esc(p.strategy_id)}')`)}${p.closed||p.amount==null?'':`<button onclick="redeemPaper('${p.id}','${p.asof}',${p.value},${p.returns})">${ic('reply')}${tr('Sell all','全部卖出')}</button>`}</div></div>
+       ${p.closed?`<p class="muted">${tr('Closed on ','已于 ')}${p.closed}${tr('',' 结束')}</p>`:p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div></section>`;
       paintResult(path,result);
     }else if(pilot&&page==='A-Shares'){
       const v=await api('/strategies/'+pilot);
@@ -152,12 +152,14 @@ async function livePage(serial,quiet){
       }else if(v.latest)watch(v.latest,serial);
       else $('jobState').textContent=tr('No personal backtest yet. Run one in Studio.','尚无个人回测，请前往工作台运行。');
     }else{
-      const [list,papers]=await Promise.all([api('/strategies'),page==='My Pilot'?api('/papers'):[]]);
+      const own=page==='My Pilot';
+      const [list,papers,w]=await Promise.all([api('/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
       if(serial!==viewSerial)return;
       pilotCatalog=list;
       const section=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
-      $('app').innerHTML=asOf()+(page==='My Pilot'?myAccounts(papers,list):'')+pilotList();
+      $('app').innerHTML=asOf()+(own?myAccounts(w,papers,list):'')+pilotList();
       if(section&&page==='My Pilot')setPilotSection(section);
+      if(own)bindWallet();
       filterPilots();
       const pending=papers.filter(computing).map(p=>p.id);
       if(pending.length)pollPapers(serial,pending);

@@ -93,7 +93,7 @@ $env:OIP_REFERENCE_DIR = 'D:/oip-local/reference'
 
 ## MySQL 与容器
 
-本地切库只需将 DATABASE_URL 改为 `mysql+asyncmy://用户:经编码的密码@主机:3306/库名`，再执行相同迁移和 seed。测试默认使用独立临时 SQLite。MySQL 需要专用空测试库，设置 OIP_TEST_DATABASE_URL 后执行同一条 pytest 命令。测试会创建表、账号并领取排队任务，切勿指向业务库。
+本地切库只需将 DATABASE_URL 改为 `mysql+asyncmy://用户:经编码的密码@主机:3306/库名`，再执行相同迁移和 seed。测试默认使用独立临时 SQLite，每个测试文件开始前恢复到初始数据，文件的执行顺序不影响结果。MySQL 需要专用空测试库，设置 OIP_TEST_DATABASE_URL 后执行同一条 pytest 命令。测试会创建表、账号并领取排队任务，切勿指向业务库。
 
 下面可在 Docker Desktop 用一次性本地 MySQL 验证。使用 socket 执行就绪检查，让 MySQL 在首次 TCP 连接前缓存 caching_sha2_password 认证。服务端请使用受信 TLS。
 

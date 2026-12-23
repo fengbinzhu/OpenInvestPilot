@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     DateTime,
     Double,
     Float,
@@ -149,7 +150,10 @@ class ExactDocument(TypeDecorator):
         return json.dumps(value, allow_nan=False) if dialect.name == "mysql" else value
 
     def process_result_value(self, value, dialect):
-        return json.loads(value) if dialect.name == "mysql" else value
+        # An outer join without a match has no document at all.
+        if value is None or dialect.name != "mysql":
+            return value
+        return json.loads(value)
 
 
 class Result(Base):
@@ -181,6 +185,16 @@ class Shared(Base):
     close_id: Mapped[str] = mapped_column(ForeignKey("portfolio_closes.id"))
 
 
+class Wallet(Base):
+    """The simulated account of a user. Money is in whole US cents."""
+
+    __tablename__ = "wallets"
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    initial: Mapped[int] = mapped_column(BigInteger)
+    cash: Mapped[int] = mapped_column(BigInteger)
+    rate: Mapped[Decimal] = mapped_column(Numeric(12, 6))  # Yuan per dollar, fixed
+
+
 class Paper(Base):
     __tablename__ = "paper_accounts"
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
@@ -191,6 +205,9 @@ class Paper(Base):
     pending_start: Mapped[bool] = mapped_column(default=False, server_default="0")
     start: Mapped[date]
     initial_cash: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    amount: Mapped[int | None] = mapped_column(BigInteger)  # US cents from the wallet
+    proceeds: Mapped[int | None] = mapped_column(BigInteger)
+    closed: Mapped[date | None]
     close_id: Mapped[str | None] = mapped_column(ForeignKey("portfolio_closes.id"))
     error: Mapped[str | None] = mapped_column(String(512))
 

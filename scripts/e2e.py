@@ -146,7 +146,7 @@ def exercise(base, admin, advance):
         paper = api(
             b,
             "papers",
-            {"version_id": draft["source_id"], "initial_cash": 1000000},
+            {"version_id": draft["source_id"], "amount": 100000},
             201,
         )
         assert paper["start"] == NEXT

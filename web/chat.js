@@ -105,6 +105,7 @@ function paintProposal(){
 function paintSend(){
   const b=$('chatForm')?.querySelector('.s-send');
   if(!b)return;
+  $('studio').classList.toggle('busy',!!ws.reply);
   const label=ws.reply?tr('Stop','停止'):tr('Send','发送');
   b.innerHTML=ic(ws.reply?'stop':'up');b.title=label;b.setAttribute('aria-label',label);
 }

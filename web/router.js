@@ -13,8 +13,12 @@ function navSpots(){
   if(inside){
     const root=$('studio');
     if(!root)return null;
-    const all=q=>[...root.querySelectorAll(q)].find(shown),home=all('[data-do="site:Explore"]')||all('[data-do=fold]');
-    for(const key of ['Home','Explore','Forum','My Pilot']){const el=all('.s-item[data-do="site:'+key+'"]');add(key,el||home,!el)}
+    const all=q=>[...root.querySelectorAll(q)].find(shown),compass=all('.s-act [data-do="site:Explore"]'),fold=all('[data-do=fold]');
+    for(const key of ['Home','Explore','Forum','My Pilot']){
+      // Developer mode only has the Explore icon, so the other entries have nowhere to go and just fade.
+      const el=all('.s-item[data-do="site:'+key+'"]');
+      if(el)add(key,el);else if(!compass)add(key,fold,true);else if(key==='Explore')add(key,compass,true);
+    }
     add('Studio',root.querySelector('.s-mode'),true);
   }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Forum','Studio','My Pilot'][i],el));
   return Object.keys(spots).length?spots:null;
@@ -78,7 +82,7 @@ function render(){
   $('account').className=name?'user':'guest';
   $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
   $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
-  $('footLinks').innerHTML='<button class="brand" onclick="go(\'Home\')">'+find('header .brand svg').outerHTML+'OpenInvestPilot</button>'+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
+  $('footLinks').innerHTML=find('header .brand').outerHTML+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
   $('account').title=name||'Log in · 登录';
   $('searchToggle').innerHTML=ic('search');paintBell();
   const remote=page!=='Home';

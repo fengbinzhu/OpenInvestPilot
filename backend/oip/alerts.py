@@ -34,34 +34,59 @@ def changes(signal):
 
 async def rebalanced(db, day, closes, links):
     """Tell followers and paper accounts about the orders for the next session."""
-    # Accounts come first: their holdings are the user's own, a follow is general.
-    for account, version, k in sorted(links, key=lambda x: x[0] is None):
+    general, own = [], {}
+    for account, version, k in links:
         close = closes.get(k)
         if not close or close.day != day:
             continue
         found = changes(close.signal)
         if not found["items"]:
             continue
-        project = await db.scalar(
-            select(Project)
-            .join(Version, Version.strategy_id == Project.id)
-            .where(Version.id == version)
-        )
-        if account:
-            paper = await db.get(Paper, account)
-            if paper.frozen:
-                continue
-            readers = select(User.id).where(User.id == paper.owner, User.alerts)
-        else:
-            readers = (
-                select(User.id)
-                .join(Follow, Follow.user_id == User.id)
-                .where(Follow.strategy_id == project.id, User.alerts)
+        project, revision = (
+            await db.execute(
+                select(Project.id, Version.revision)
+                .join(Version, Version.strategy_id == Project.id)
+                .where(Version.id == version)
             )
-        data = {"day": day.isoformat(), "account": bool(account), **found}
-        for owner in (await db.scalars(readers)).all():
-            key = f"rebalance:{project.id}:{day}"
-            await add(db, owner, key, "rebalance", project.id, data)
+        ).one()
+        if not account:
+            general.append((project, found))
+            continue
+        paper = await db.get(Paper, account)
+        if not paper.frozen:
+            row = {
+                "id": paper.id,
+                "revision": revision,
+                "start": paper.start.isoformat(),
+                "buys": found["buys"],
+                "sells": found["sells"],
+            }
+            own.setdefault((paper.owner, project), []).append((row, found))
+
+    async def send(readers, project, data):
+        key = f"rebalance:{project}:{day}"
+        for owner in (await db.scalars(readers.where(User.alerts))).all():
+            await add(db, owner, key, "rebalance", project, data)
+
+    # Accounts come first: their holdings are the user's own, a follow is general.
+    # There is one notice per strategy and day, so it names every investment in it.
+    for (owner, project), found in own.items():
+        data = {
+            "day": day.isoformat(),
+            "account": True,
+            **found[0][1],
+            "count": len(found),
+            "papers": [row for row, _ in found[:SHOWN]],
+        }
+        await send(select(User.id).where(User.id == owner), project, data)
+    for project, found in general:
+        followers = (
+            select(User.id)
+            .join(Follow, Follow.user_id == User.id)
+            .where(Follow.strategy_id == project)
+        )
+        data = {"day": day.isoformat(), "account": False, **found}
+        await send(followers, project, data)
 
 
 async def evolved(db, job, version, state, status):
