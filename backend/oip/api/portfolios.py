@@ -14,6 +14,7 @@ from starlette.responses import Response
 
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, visible
+from oip.api.wallet import MINIMUM, local, opened, pay, worth
 from oip.db import (
     Close,
     DailyState,
@@ -173,11 +174,14 @@ def summary(p, project, version, close):
         "revision": version.revision,
         "start": None if p.pending_start else iso(p.start),
         "replay": p.replay,
-        "frozen": p.frozen,
+        "frozen": p.frozen and not p.closed,
         "initial_cash": float(p.initial_cash),
         "error": p.error,
         "strategy_id": project.id,
         "asof": None,
+        "amount": None if p.amount is None else p.amount / 100,
+        "value": None if p.amount is None else round(worth(p, close), 2),
+        "closed": iso(p.closed),
     }
     if close:
         item.update(
@@ -190,6 +194,7 @@ def summary(p, project, version, close):
 
 
 async def accounts(user):
+    await opened(user)
     async with Session() as db:
         query = (
             select(Paper, Project, Version, Close)
@@ -204,9 +209,13 @@ async def accounts(user):
 
 
 async def create_account(user, body, **kwargs):
-    amount = Decimal(str(body["initial_cash"]))
-    if amount != amount.quantize(Decimal("0.01")):
-        return {"detail": "Initial cash supports at most two decimal places"}, 400
+    cents = Decimal(str(body["amount"])) * 100
+    if cents != cents.to_integral_value():
+        return {"detail": "The amount supports at most two decimal places"}, 400
+    cents = int(cents)
+    if cents < MINIMUM:
+        return {"detail": f"Invest at least {MINIMUM // 100} US dollars"}, 400
+    wallet = await opened(user)
     async with Session.begin() as db:
         pair = (
             await db.execute(visible(user).where(Version.id == body["version_id"]))
@@ -252,8 +261,11 @@ async def create_account(user, body, **kwargs):
             start=date.fromisoformat(start),
             replay=replay,
             pending_start=pending,
-            initial_cash=amount,
+            initial_cash=local(cents, wallet.rate),
+            amount=cents,
         )
+        if not await pay(db, user, cents):
+            return {"detail": "Not enough available cash"}, 409
         db.add(account)
         await db.flush()
         return summary(account, *pair, None), 201

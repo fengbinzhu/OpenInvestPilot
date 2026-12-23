@@ -18,7 +18,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m uvicorn oip.app:app --host 127.0.0.1 --port 8000
 ```
 
-另开终端执行 `.\.venv\Scripts\python.exe -m oip.worker`。访问 [Explore](http://127.0.0.1:8000/#Explore)。访客查看官方共享历史，Studio 保留个人回测。内置示例默认隐藏。管理员可从工作室打开并取消隐藏。注册后可关注或选择当前版本和初始资金启动模拟。正式账户自数据截至日的下一交易日开始。尚无下一交易日时先等待行情。仅开启 OIP_REPLAY=1 的管理员可指定历史日期并创建回放账户，在 My Pilot 查看。账户固定使用所选版本的默认参数，后续版本更替不影响已绑定的账户。初次结算由 worker 在有有效交易日后领取。需要更早的回放起点时请使用独立数据库，不会把已发布的日期向后回拨。
+另开终端执行 `.\.venv\Scripts\python.exe -m oip.worker`。访问 [Explore](http://127.0.0.1:8000/#Explore)。访客查看官方共享历史，Studio 保留个人回测。内置示例默认隐藏。管理员可从工作室打开并取消隐藏。注册后可关注，或从美元模拟账户投入指定金额开始模拟投资。正式账户自数据截至日的下一交易日开始。尚无下一交易日时先等待行情。仅开启 OIP_REPLAY=1 的管理员可指定历史日期并创建回放账户，在 My Pilot 查看。账户固定使用所选版本的默认参数，后续版本更替不影响已绑定的账户。初次结算由 worker 在有有效交易日后领取。需要更早的回放起点时请使用独立数据库，不会把已发布的日期向后回拨。
 
 ## 外部环境与运维
 
@@ -27,6 +27,7 @@ $python = ".\.venv\Scripts\python.exe"
 | OIP_ASOF | 选填，限制可处理的日期上限，默认取基准文件最后一个交易日 |
 | OIP_STANDARD_START | 官方及社区标准起点，默认 2020-01-01。管理员可在官方资料里用 standard_start 和 standard_end 单独覆盖，结束日不晚于有效交易日。变更区间后需重新执行 daily run |
 | OIP_TIME_START | 可选的择时起点，空值沿用标准起点 |
+| OIP_USD_CNY | 新建模拟账户使用的美元兑人民币固定汇率，默认 7，不影响已建立的账户 |
 | OIP_DAILY_WORKERS | 同时计算的不同输入组合数，默认 2 |
 | OIP_TIMEOUT | 单个引擎子进程的超时秒数，默认 900 |
 | OIP_WATCH_SECONDS | watch 轮询间隔秒数，默认 60 |

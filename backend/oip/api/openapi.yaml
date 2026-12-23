@@ -496,13 +496,14 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [version_id,initial_cash]
+              required: [version_id,amount]
               properties:
                 version_id: {type: string, maxLength: 36}
                 start: {type: string, format: date}
-                initial_cash: {type: number, minimum: 0.01, maximum: 999999999999}
+                amount: {type: number, minimum: 0.01, maximum: 999999999, description: US dollars taken from the simulated account}
       responses:
         '201': {description: Start tracking a pinned version}
+        '409': {description: Not enough available cash or no published close yet}
         '404': {description: Resource not visible}
   /papers/{id}:
     get:
@@ -513,6 +514,30 @@ paths:
       responses:
         '200': {description: Owner only paper result and signals}
         '404': {description: Resource not visible}
+  /papers/{id}/redeem:
+    post:
+      operationId: oip.api.wallet.redeem
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Sold at the last published close. The money is back in the account}
+        '404': {description: Resource not visible}
+        '409': {description: Already closed}
+  /portfolio:
+    get:
+      operationId: oip.api.wallet.portfolio
+      responses:
+        '200': {description: Simulated account of the current user with total assets per day and combined positions}
+        '503': {description: Portfolio files unavailable}
+  /portfolio/history:
+    get:
+      operationId: oip.api.wallet.history
+      parameters:
+        - {name: kind, in: query, schema: {type: string, enum: [cash, trade]}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Money moved between the account and strategies and their share trades newest first}
+        '503': {description: Portfolio files unavailable}
   /auth/register:
     post:
       security: []

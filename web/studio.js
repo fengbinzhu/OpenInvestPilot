@@ -210,7 +210,7 @@ function studioMenu(v){
   return `<details class="s-menu"><summary class="ib" title="${tr('More','更多操作')}" aria-label="${tr('More','更多操作')}">${ic('more')}</summary><div>
     ${item('panel:info','info',isPublic(v)?tr('Details and discussion','资料与讨论'):tr('Details','策略资料'))}
     ${item('copy','copy',tr('Make private copy','复制为私有策略'))}
-    ${item('paper','play',tr('Start simulation','开始模拟交易'))}
+    ${item('paper','play',tr('Simulated investment','模拟投资'))}
     ${isPublic(v)?item('follow','star',v.following?tr('Unfollow','取消关注'):tr('Follow','关注')):''}
     ${v.mine?item('publish','up',v.community?tr('Withdraw publication','撤回发布'):tr('Publish to community','发布到社区')):''}</div></details>`;
 }
@@ -231,7 +231,7 @@ function studioShell(v){
   const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['Forum','users',tr('Forum','论坛')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
   const views=[['files','file',tr('Strategies and code','策略与代码')],['diff','diff',names.diff],['test','chart',names.test]];
   return `<div id="studio">
-  <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home">${find('header .brand svg').outerHTML}<b>OpenInvestPilot</b></button>
+  <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home" aria-label="OpenInvestPilot">${find('header .brand svg').outerHTML}</button>
     <div class="s-mode" role="group" aria-label="${tr('Studio mode','工作台模式')}">${sb('mode:agent','Agent','')}${sb('mode:dev',tr('Developer','开发者'),'')}</div><span class="s-gap"></span>
     ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}<button type="button" class="ib bell" data-do="alerts"></button>${studioMenu(v)}</div>
   <div class="s-body">
@@ -243,7 +243,7 @@ function studioShell(v){
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
       <div class="s-head">${v?`<h1 class="strategyName">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
-      <div class="s-compose"><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
+      <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
         <div class="s-bar">${aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
         <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
@@ -344,7 +344,7 @@ const studioActions={
   jump(n){jumpTo(+n)},
   copy(){copyPilot(ws.v.id)},
   follow(){followPilot(ws.v.id,!ws.v.following)},
-  paper(){$('paperForm').hidden=false;studioActions.panel('info');$('paneInfo').scrollTop=0},
+  paper(){studioActions.panel('info');$('paneInfo').scrollTop=0;openPaper()},
   publish(){studioActions.panel('info');if($('preview'))$('preview').open=true;($('preview')||$('withdraw')).scrollIntoView({block:'start'})},
   generate(){openGenerator()},
   compare(){compareVersions()},
@@ -368,7 +368,7 @@ function studioLayout(){
   if(dev&&!ws.panel)ws.panel='code';
   if(ws.panel!=='diff')ws.peek=null;
   root.className=[dev?'dev':'agent',v?'':'home',talking()?'talking':'',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
-  studioWidths();
+  studioWidths();paintSend();
   root.querySelectorAll('.s-mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.do===(dev?'mode:dev':'mode:agent')));
   if(!v)return;
   (dev?$('sideForm'):$('paneForm')).append($('paramsForm'));
@@ -580,7 +580,7 @@ function paintChat(follow){
   const log=ws.chats.get(ws.v?.id||'')||[];
   $('studio').classList.toggle('talking',talking());
   const latest=!ws.v?'':ws.last?`<div class="s-latest">${resultCard(ws.last,ws.last.job?tr('Latest backtest','最近一次回测'):tr('Shared backtest','共享历史回测'))}</div>`:'';
-  const hero=`<div class="s-hero"><h2>${tr('What do you want to test today?','今天想验证什么策略？')}</h2><p>${tr('Describe an idea, or continue from an existing strategy','用一句话描述想法，或从已有策略继续改')}</p></div>`;
+  const hero=`<div class="s-hero">${pixiu()}<h2>${tr('What do you want to test today?','今天想验证什么策略？')}</h2><p>${tr('Describe an idea, or continue from an existing strategy','用一句话描述想法，或从已有策略继续改')}</p></div>`;
   const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?aiOn()?tr('Say what to change, or edit the code yourself. Nothing is saved until you confirm.','说出想怎么改，或直接编辑代码。确认之后才会保存。'):tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
   box.innerHTML=(ws.v?(ws.v.placeholder?`<p>${placeholderTag()}</p>`:'')+latest+hint:log.length?'':hero)+log.map(f=>'<div>'+f()+'</div>').join('');
   if(follow)$('chatScroll').scrollTop=$('chatScroll').scrollHeight;

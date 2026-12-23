@@ -78,7 +78,7 @@ function render(){
   $('account').className=name?'user':'guest';
   $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
   $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
-  $('footLinks').innerHTML='<button class="brand" onclick="go(\'Home\')">'+find('header .brand svg').outerHTML+'OpenInvestPilot</button>'+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
+  $('footLinks').innerHTML=find('header .brand').outerHTML+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
   $('account').title=name||'Log in · 登录';
   $('searchToggle').innerHTML=ic('search');paintBell();
   const remote=page!=='Home';

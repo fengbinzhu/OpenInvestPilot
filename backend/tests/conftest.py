@@ -32,6 +32,7 @@ os.environ.update(
     OIP_STRATEGY_DIR=str(root / "projects"),
     OIP_COLUMNS="{}",
     OIP_SLIPPAGE_BPS="5",
+    OIP_USD_CNY="1",
     OIP_BENCHMARK="sh.000300",
     OIP_CACHE_DIR=str(root / "cache"),
     OIP_OFFICIAL_DIR="",
