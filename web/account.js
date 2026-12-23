@@ -24,7 +24,8 @@ function auth(create=false){
     $('loginForm').onsubmit=async e=>{
       e.preventDefault();
       try{
-        account=await api('/auth/'+(create?'register':'login'),{username:$('username').value,password:$('pass').value});
+        signedIn(await api('/auth/'+(create?'register':'login'),{username:$('username').value,password:$('pass').value}));
+        storage.setItem('oip-session',String(Date.now()));
         const next=afterLogin; afterLogin=null; d.close();
         if(next)next();else go('Explore');
       }catch(err){$('authErr').textContent=err.message}
@@ -32,12 +33,54 @@ function auth(create=false){
   }
   if(!d.open)d.showModal();
 }
+// Unsent work stays in memory when a session ends, but only the same user gets it back.
+let owner=null;
+function forget(){
+  pilot=activeRun=null;pilotCatalog=[];
+  ws.reply?.abort();ws=newStudio();
+  Object.keys(forum.media).forEach(dropPicks);
+  Object.assign(forum,{drafts:{},prefill:undefined,catalog:[],strategy:null});forum.picked.clear();
+  feedbackDraft.text='';commentDrafts.clear();
+  for(const k in browse)delete browse[k];
+}
+// Returns whether another user was here before.
+function signedIn(user){
+  const changed=!!owner&&owner!==user.username;
+  if(changed)forget();
+  owner=user.username;account=user;
+  return changed;
+}
+function sessionLost(){
+  if(!account)return;
+  account=null;ws.reply?.abort();
+  $('account').className='guest';$('account').textContent='Log in';
+}
+function loginAgain(){
+  const who=owner,to=page,at=pilot,about=forum.strategy;
+  afterLogin=()=>{
+    if(owner!==who)return go('Explore');
+    pilot=at;forum.strategy=about;go(to,true);
+  };
+  auth();
+}
+// Tabs share one login. Follow a login or logout made in another tab.
+window.addEventListener('storage',async e=>{
+  if(e.key!=='oip-session')return;
+  const before=account?.username;
+  let user=null;
+  try{user=await api('/me')}catch(err){if(err.status!==401)return}
+  if(user?.username===before)return;
+  if(!user)return render();
+  const changed=signedIn(user);
+  afterLogin=null;$('modal').close();
+  if(changed)go('Explore');else render();
+});
 async function logout(){
   if(ws.drafts.size&&!confirm(tr('You have unsaved code. Log out and discard it?','还有未保存的代码，退出登录会丢失。确认退出？')))return;
   try{if(account)await api('/auth/logout',null)}
   catch(e){if(e.status!==401)return toast(e.message)}
-  account=pilot=activeRun=afterLogin=null; pilotCatalog=[];ws=newStudio();
-  Object.keys(forum.media).forEach(dropPicks);forum.drafts={};feedbackDraft.text='';
+  forget();account=owner=afterLogin=null;
+  storage.setItem('oip-session',String(Date.now()));
   $('modal').close();go('Explore');
 }
 function backendAction(fn){

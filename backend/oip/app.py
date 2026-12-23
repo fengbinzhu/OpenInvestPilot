@@ -5,7 +5,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
-from oip.api import media
+from oip.api import chat, media
 from oip.config import ROOT
 from oip.runtime import setup
 
@@ -16,6 +16,8 @@ api = AsyncApp(__name__)
 # Outside the specification, because its validator would buffer whole uploads.
 api.add_url_rule("/api/media", "upload", media.upload, methods=["POST"])
 api.add_url_rule("/api/media/{id}", "media", media.read, methods=["GET"])
+# Streams its answer, which the validator would buffer as well.
+api.add_url_rule("/api/chat", "chat", chat.chat, methods=["POST"])
 api.add_api("api/openapi.yaml", strict_validation=True)
 
 

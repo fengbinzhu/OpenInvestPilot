@@ -631,7 +631,8 @@ nav button{font-size:14px}
 @media(max-width:600px){
  .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(7){display:none}
 
- #pilotRows .sid{width:clamp(155px,54vw,252px);min-width:0;gap:4px}
+ #pilotRows .sid{width:clamp(120px,41vw,252px);min-width:0;gap:2px}
+ #pilotHead th button{gap:3px}
 
  #pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{min-width:0}
 
@@ -647,6 +648,12 @@ nav button{font-size:14px}
 }
 
 .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){display:table-cell}
+
+/* The column that sets the order is always visible. */
+.directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>.sorted:not(:first-child){display:table-cell}
+
+.rangeRead{margin:4px 0 0;font-size:13px}
+.rangeRead small{margin-left:10px;color:var(--muted)}
 
 .emptyPortfolio{text-align:center;padding-block:44px}
 .emptyPortfolio>.icon{width:36px;height:36px;color:var(--blue)}
@@ -1334,6 +1341,23 @@ div.s-item:hover{background:none}
 .s-me{background:var(--rail);border-radius:16px;padding:9px 15px;margin:20px 0 16px auto;width:fit-content;max-width:84%;white-space:pre-wrap}
 html[data-theme=dark] .s-me{background:var(--paper)}
 .s-chip{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;border:1px solid var(--edge);background:var(--paper);color:var(--ink);border-radius:12px;padding:10px 13px;margin:10px 0;text-align:left;font-weight:400}
+.s-change{display:block;cursor:default}
+.s-change:hover{border-color:var(--edge)}
+.s-change>div:first-child{display:flex;align-items:center;gap:10px}
+.s-change b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-change .muted{font-size:13px}
+.s-change .s-acts{margin:10px 0 2px}
+.s-change summary{cursor:pointer;font-size:13px;color:var(--muted);margin-top:8px}
+.s-ai{overflow-wrap:anywhere}
+.s-ai :is(ul,ol){margin:8px 0;padding-left:22px}
+.s-ai li{margin:3px 0}
+.s-ai p code,.s-ai li code{font:.92em var(--mono);background:var(--rail);border-radius:5px;padding:1px 5px}
+.s-ai pre{font:12.5px/1.6 var(--mono);background:var(--rail);border-radius:10px;padding:10px 12px;margin:8px 0;overflow:auto;max-height:420px;overflow-wrap:normal}
+:is(.s-ai,.s-thread) .bad{color:var(--red)}
+.s-busy{display:flex;align-items:center;gap:9px;color:var(--muted)}
+.s-busy i{width:8px;height:8px;border-radius:50%;background:var(--blue);animation:aiPulse 1.2s ease-in-out infinite}
+@keyframes aiPulse{50%{opacity:.25;transform:scale(.7)}}
+@media (prefers-reduced-motion:reduce){.s-busy i{animation:none}}
 .s-chip:hover{border-color:var(--muted);color:var(--ink)}
 .s-chip>.strategyName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
 .s-chip code{font:13px var(--mono)}
@@ -1356,8 +1380,10 @@ html[data-theme=dark] .s-me{background:var(--paper)}
 .s-send{margin-left:auto;width:34px;height:34px;border-radius:50%;background:var(--primary);color:var(--onprimary)}
 .s-send:hover{color:var(--onprimary);opacity:.86}
 .s-note{text-align:center;font-size:12px;color:var(--muted);padding-top:8px}
-.home .s-head,.home .s-note{display:none}
+.home .s-head,.home:not(.talking) .s-note,.talking :is(.s-samples,.s-wave){display:none}
+.talking .s-compose{margin-bottom:0}
 .home .s-scroll{flex:0 1 auto;margin-top:auto;padding-top:20px}
+.home.talking .s-scroll{flex:1;margin-top:0}
 .home .s-samples{margin-bottom:auto}
 .s-hero{text-align:center;padding-bottom:14px}
 .s-hero h2{font-size:clamp(28px,3.4vw,42px);font-weight:600;line-height:1.25;margin:0}
@@ -1440,7 +1466,7 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
 .dev .s-tabs{display:flex;align-self:stretch}
 .s-tabs button{height:100%;padding:0 16px;gap:6px;font-size:13px;font-weight:400;border-radius:0;color:var(--muted);border-right:1px solid var(--line)}
 .s-tabs button[aria-selected=true]{background:var(--paper);color:var(--ink);box-shadow:inset 0 2px var(--blue)}
-.dev .s-main{order:3;flex:none;width:var(--chat,360px);border-left:1px solid var(--line)}
+.dev .s-main{order:3;flex:none;width:var(--chat,clamp(290px,28vw,360px));border-left:1px solid var(--line)}
 .dev .s-head{height:42px;border-bottom:1px solid var(--line);background:var(--rail)}
 .dev .s-head .s-tools,.dev .s-head .s-tag,.dev .s-latest{display:none}
 .dev .s-thread{padding:10px 16px 20px}
@@ -1454,5 +1480,8 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
  .s-thread,.s-compose,.s-samples{padding-inline:16px}
  .s-samples button>span:last-child{display:none}
 }
-@media(max-width:480px){.s-brand{display:none}.s-mode{position:static;transform:none}.s-mode button{padding:0 10px}}
+#runLabel{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--muted);margin:10px 0}
+#runLabel b{color:var(--ink)}
+/* Developer mode needs a wide screen, so phones do not offer it. */
+@media(max-width:899px){.s-mode{display:none}}
 @media(prefers-reduced-motion:reduce){.s-wave:has(path){animation:none}}

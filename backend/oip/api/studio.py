@@ -2,16 +2,21 @@
 
 import asyncio
 import difflib
-from datetime import timedelta
+import json
+from datetime import date, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sqlalchemy import func, select, update
 
 from oip.api.handlers import describe, missing, readable, versions, visible
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Comment, Job, Paper, Project, Session, User, Version, now
+from oip.editing import check_code
 from oip.generate import placeholder
 from oip.market import current_market
 from oip.projects import create, revision
+from oip.strategy import heading
 
 
 def source(v):
@@ -85,6 +90,33 @@ async def edit(id, user, body, **kwargs):
         db.add(saved)
         await db.flush()
         return await describe(db, user, p, saved), 201
+
+
+async def draft(user, body, **kwargs):
+    """Create a private strategy from a whole file, for example one written by the AI."""
+    code, name = body["code"], " ".join(body["name"].split())
+    stock = body.get("symbol")
+    try:
+        kind, _ = await asyncio.to_thread(check_code, code)
+    except ValueError as e:
+        return {"detail": str(e)}, 400
+    market = await asyncio.to_thread(current_market)
+    if not name or (stock and (kind == "cross" or stock not in market.pool)):
+        return {"detail": "Check the name and the stock"}, 400
+    meta = {"name": name, "kind": kind, "pool": [stock] if stock else []}
+    meta |= {"params": {}, "limits": {}}
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        (folder / "strategy.py").write_bytes(code.encode("utf8"))
+        (folder / "version.json").write_text(json.dumps(meta), "utf8")
+        (folder / "params.json").write_text("{}", "utf8")
+        async with Session.begin() as db:
+            project, version = await create(
+                db, folder, name, meta["pool"], {}, {}, user
+            )
+            version.summary = heading(code)["summary"]
+            version.oos_start = date.today()
+            return await describe(db, user, project, version), 201
 
 
 async def publish(id, user, body, **kwargs):

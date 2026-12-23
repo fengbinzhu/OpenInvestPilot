@@ -186,10 +186,12 @@ paths:
   /posts/{id}:
     get:
       operationId: oip.api.forum.detail
-      parameters: [{$ref: '#/components/parameters/Id'}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
       responses:
         '200':
-          description: Post with up to 500 replies, oldest first
+          description: Post with up to 500 replies, oldest first. Continue from next
           content:
             application/json:
               schema:
@@ -197,6 +199,7 @@ paths:
                 properties:
                   post: {$ref: '#/components/schemas/Post'}
                   replies: {type: array, items: {$ref: '#/components/schemas/Post'}}
+                  next: {type: integer, nullable: true}
         '404': {description: Post not visible}
   /posts/{id}/like:
     post:
@@ -451,6 +454,25 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/Strategy'}}
+    post:
+      security: [{session: []}]
+      operationId: oip.api.studio.draft
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, name]
+              properties:
+                code: {type: string, minLength: 1, maxLength: 300000}
+                name: {type: string, minLength: 1, maxLength: 60}
+                symbol: {type: string, maxLength: 16, description: "One stock for a timing strategy, the index when omitted"}
+      responses:
+        '201': {$ref: '#/components/responses/Detail'}
+        '400': {description: Invalid file with offending line or an unknown stock}
   /strategies/{id}:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:

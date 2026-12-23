@@ -11,6 +11,7 @@ from uuid import uuid4
 from filelock import FileLock
 
 from oip.config import defaults, strategy_dir, tolerance
+from oip.errors import clean
 from oip.isolation import environment
 from oip.metrics import present, summarize
 
@@ -49,14 +50,21 @@ def prepare(version, start, cash, end, stamp):
                 dispatch(args, timeout)
             else:
                 with TemporaryDirectory(prefix="oip-job-") as cwd:
-                    subprocess.run(
+                    done = subprocess.run(
                         [sys.executable, "-m", "oip.worker", "--child"],
                         cwd=cwd,
                         env=environment(),
-                        check=True,
+                        check=False,
                         timeout=timeout,
                         input=json.dumps(args).encode(),
                         stdout=subprocess.DEVNULL,
+                    )
+                if done.returncode:
+                    error = runs / tmp / "error.txt"
+                    raise ValueError(
+                        clean(error.read_text("utf-8"))
+                        if error.is_file()
+                        else "EngineError"
                     )
             (runs / tmp).rename(folder)
     return str(folder.relative_to(strategy_dir()).as_posix())

@@ -65,10 +65,12 @@ function highlightPy(code){
 // Studio. Agent mode is chat first, developer mode is code first. Both share one shell and one state,
 // so switching modes only moves panels and keeps the strategy, chat, unsaved code and results.
 const wide=window.matchMedia('(min-width:900px)');
-const newStudio=()=>({mode:storage.getItem('oip-studio-mode')==='dev'?'dev':'agent',view:'files',panel:'',rail:wide.matches,side:true,
-  drafts:new Map(),chats:new Map(),forms:new Map(),list:[],v:null,src:null,saved:'',draft:'',note:'',text:'',changes:[],fault:null,saving:false,last:null,before:null,autorun:null});
+const newStudio=()=>({mode:storage.getItem('oip-studio-mode')==='dev'?'dev':'agent',view:'files',panel:'',rail:wide.matches,side:window.matchMedia('(min-width:1200px)').matches,
+  drafts:new Map(),chats:new Map(),forms:new Map(),list:[],v:null,src:null,saved:'',draft:'',note:'',texts:new Map(),runs:new Map(),shown:null,saves:new Map(),peek:null,ask:false,changes:[],fault:null,saving:false,last:null,before:null,autorun:null,
+  talks:new Map(),lastReply:new Map(),reply:null,replies:0,making:false});
 let ws=newStudio();
 const devMode=()=>ws.mode==='dev'&&wide.matches&&!!ws.v;
+const talking=()=>!ws.v&&!!ws.chats.get('')?.length;
 const dirty=()=>ws.draft!==ws.saved;
 const sb=(act,label,cls='s-btn',extra='')=>`<button type="button" class="sb ${cls}" data-do="${act}" ${extra}>${label}</button>`;
 const si=(act,icon,label,extra='')=>`<button type="button" class="ib" data-do="${act}" title="${label}" aria-label="${label}" ${extra}>${ic(icon)}</button>`;
@@ -161,8 +163,8 @@ async function studioLive(serial){
   if(serial!==viewSerial)return;
   if(ws.v?.id!==v?.id){ws.before=null;if(ws.panel==='info')ws.panel=''}
   if(ws.v?.version_id!==v?.version_id){ws.fault=null;ws.note=''}
-  Object.assign(ws,{list:visible,v,src,last:null,saving:false,saved:src?src.code.replace(/\r\n/g,'\n'):''});
-  ws.draft=v&&ws.drafts.get(v.version_id)||ws.saved;
+  Object.assign(ws,{list:visible,v,src,last:null,shown:null,peek:null,saving:false,saved:src?src.code.replace(/\r\n/g,'\n'):''});
+  ws.draft=v&&ws.drafts.has(v.version_id)?ws.drafts.get(v.version_id):ws.saved;
   ws.changes=lineDiff(ws.saved,ws.draft);
   if(!wide.matches)ws.rail=false;
   const flight=entering;entering=null;
@@ -176,9 +178,14 @@ async function studioLive(serial){
     if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
     mountCode();
   }
-  studioLayout();paintChat();
+  studioLayout();paintChat();paintSend();
   if(flight)requestAnimationFrame(()=>{if(serial===viewSerial&&$('studio'))flyNav(flight,true)});
-  if(!v){heroWave(serial);return}
+  if(!v){
+    heroWave(serial);
+    if(ws.ask&&aiOn()&&!ws.reply)$('chatForm').requestSubmit();
+    ws.ask=false;
+    return;
+  }
   if(ws.autorun===v.version_id){ws.autorun=null;submitBacktest()}
   else if(v.latest)watch(v.latest,serial);
   else if(isPublic(v)&&v.shared){
@@ -234,14 +241,14 @@ function studioShell(v){
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
       <div class="s-head">${v?`<h1 class="strategyName">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
-      <div class="s-compose"><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar"><span class="s-tag">${tr('AI not connected','AI 未接入')}</span><span>${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
-        <div class="s-note">${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
+      <div class="s-compose"><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
+        <div class="s-bar">${aiOn()?'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span>${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
       <div class="s-panes"><div class="s-pane" id="paneCode"></div><div class="s-pane" id="paneDiff"></div>
-        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div></div></div>
+        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
         <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}${isPublic(v)?'<div id="discussion"></div>':''}</div></div></div>
       <div class="s-foot"></div></section>`:''}
   </div><div class="s-status"></div></div>`;
@@ -278,15 +285,19 @@ function bindStudio(){
     studioActions[act](cut<0?'':b.dataset.do.slice(cut+1));
   };
   const input=$('chatInput'),fit=()=>{input.style.height='';input.style.height=Math.min(160,input.scrollHeight)+'px'};
-  input.value=ws.text;fit();
-  input.oninput=()=>{ws.text=input.value;fit()};
-  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('chatForm').requestSubmit()}};
+  const at=ws.v?.id||'';
+  input.value=ws.texts.get(at)||'';fit();
+  input.oninput=()=>{ws.texts.set(at,input.value);fit()};
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!ws.reply)$('chatForm').requestSubmit()}};
   $('chatForm').onsubmit=e=>{
     e.preventDefault();
+    if(ws.reply)return ws.reply.abort();
     const text=input.value.trim();
     if(!text)return;
-    input.value=ws.text='';fit();
+    input.value='';ws.texts.delete(at);fit();
     say(ws.v?.id||'',()=>`<div class="s-me">${esc(text)}</div>`);
+    if(aiOn()&&(!ws.v||ws.v.readable))return sendChat(text);
+    if(aiOn())return say(ws.v.id,()=>`<p>${tr('The source code of this strategy is private, so the AI cannot read or change it.','这个策略的源码未公开，AI 无法读取或修改。')}</p>`);
     say(ws.v?.id||'',()=>`<p>${tr('The AI service is not connected yet, so this message was not sent to any model.','AI 对话服务还没有接入，这条消息没有发送给任何模型。')} ${ws.v?tr('You can still edit the code yourself, save a version and run a backtest.','你仍然可以直接修改代码、保存版本并运行回测。'):tr('Pick a strategy to edit its code and run a backtest.','你可以先打开一个策略，修改代码并运行回测。')}</p>${ws.v?.readable?`<div class="s-acts">${sb('panel:code',tr('Open code','打开代码'))}</div>`:''}`);
   };
   const grip=$('grip');
@@ -318,10 +329,12 @@ const studioActions={
   theme(){toggleTheme()},
   account(){auth()},
   site(n){go(n)},
-  new(){ws.chats.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';go('Studio')},
+  new(then){if(ws.reply&&ws.lastReply.get('')?.state==='busy')ws.reply.abort();for(const m of [ws.chats,ws.talks,ws.lastReply])m.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';if(then)then();go('Studio')},
   open(id){if(!wide.matches)ws.rail=false;showPilot(id,true)},
   edit(id){ws.panel='code';showPilot(id,true)},
-  panel(p){ws.panel=p;studioLayout();if(p==='code')$('paneCode').querySelector('textarea')?.focus({preventScroll:true})},
+  panel(p){ws.panel=p;ws.peek=null;studioLayout();if(p==='code')$('paneCode').querySelector('textarea')?.focus({preventScroll:true})},
+  result(key){showRun(ws.runs.get(key))},
+  saved(key){peek(ws.saves.get(key))},
   toggle(p){studioActions.panel(ws.panel===p?'':p)},
   view(k){if(ws.view===k&&ws.side)ws.side=false;else{ws.view=k;ws.side=true}studioLayout()},
   jump(n){jumpTo(+n)},
@@ -349,7 +362,8 @@ function studioLayout(){
   if(!root)return;
   const dev=devMode(),{v}=ws;
   if(dev&&!ws.panel)ws.panel='code';
-  root.className=[dev?'dev':'agent',v?'':'home',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
+  if(ws.panel!=='diff')ws.peek=null;
+  root.className=[dev?'dev':'agent',v?'':'home',talking()?'talking':'',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
   studioWidths();
   root.querySelectorAll('.s-mode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.do===(dev?'mode:dev':'mode:agent')));
   if(!v)return;
@@ -365,8 +379,10 @@ function paintStudio(){
   const root=$('studio'),{v,src}=ws;
   if(!root||!v)return;
   const names=panels(),fault=currentFault(),changed=dirty();
-  const plus=ws.changes.filter(r=>r.t==='+').length,minus=ws.changes.filter(r=>r.t==='-').length;
-  const count=`<span class="s-plus">+${plus}</span> <span class="s-minus">-${minus}</span>`;
+  if(ws.peek?.reply&&proposal(ws.peek.reply)!=='waiting')ws.peek=null;
+  const seen=ws.panel==='diff'&&ws.peek;
+  const countOf=rows=>`<span class="s-plus">+${rows.filter(r=>r.t==='+').length}</span> <span class="s-minus">-${rows.filter(r=>r.t==='-').length}</span>`;
+  const count=countOf(ws.changes);
   const dot=`<span class="dot" title="${tr('Unsaved','未保存')}"></span>`;
   root.querySelectorAll('[data-tool]').forEach(b=>{
     b.setAttribute('aria-pressed',b.dataset.tool===ws.panel);
@@ -375,14 +391,14 @@ function paintStudio(){
   });
   const tabs=['code','diff','test',...(ws.panel==='info'?['info']:[])];
   root.querySelector('.s-tabs').innerHTML=tabs.map(k=>sb('panel:'+k,(k==='code'?'strategy.py':k==='test'?tr('Result','回测结果'):names[k])+(k==='code'&&changed?dot:''),'',`role="tab" aria-selected="${k===ws.panel}"`)).join('');
-  root.querySelector('.s-sub').innerHTML=ws.panel==='diff'&&changed?count:ws.panel==='code'?(src?src.editable?'':tr('Read only','只读'):''):'';
+  root.querySelector('.s-sub').innerHTML=seen?countOf(seen.rows):ws.panel==='diff'&&changed?count:ws.panel==='code'?(src?src.editable?'':tr('Read only','只读'):''):'';
   if(ws.panel==='diff')paintDiff();
   root.querySelectorAll('.s-gut i').forEach((n,i)=>n.classList.toggle('bad',fault?.[0]===i+1));
 
   const foot=root.querySelector('.s-foot');
-  foot.hidden=!src||!['code','diff'].includes(ws.panel)||ws.panel==='diff'&&!changed;
+  foot.hidden=!src||!['code','diff'].includes(ws.panel)||ws.panel==='diff'&&!changed&&!seen;
   const state=fault?faultText(fault):changed?tr('Unsaved changes','有未保存的改动'):tr('No unsaved changes','没有未保存的改动');
-  foot.innerHTML=!src?'':!src.editable?`<span class="msg">${tr('Copy first to edit','复制为私有策略后才可编辑')}</span>${sb('copy',tr('Make private copy','复制为私有策略'),'s-btn main')}`
+  foot.innerHTML=!src?'':seen?`<span class="msg">${seen.reply?tr('Applying replaces your draft. You can undo it.','采用后会替换当前草稿，之后可以撤销。'):''}</span>${sb('panel:diff',seen.reply?tr('Keep my draft','保留我的草稿'):tr('Current changes','查看当前改动'))}${seen.reply?sb('ai:apply.'+seen.reply.n,tr('Apply','采用这份改动'),'s-btn main'):''}`:!src.editable?`<span class="msg">${tr('Copy first to edit','复制为私有策略后才可编辑')}</span>${sb('copy',tr('Make private copy','复制为私有策略'),'s-btn main')}`
     :`<span class="msg ${fault?'bad':''}" role="status">${esc(state)}</span>${changed?`<input class="s-memo" maxlength="500" aria-label="${tr('Change summary','变更摘要')}" placeholder="${tr('Change summary (optional)','变更摘要（可不填）')}" value="${esc(ws.note)}">
       ${sb('discard',tr('Discard','放弃'))}${ws.panel==='code'?sb('panel:diff',tr('View changes','查看改动')):''}${sb('save',tr('Save','保存'),'s-btn',ws.saving?'disabled':'')}${sb('saveRun',ws.saving?tr('Saving…','保存中…'):tr('Save and backtest','保存并回测'),'s-btn main',ws.saving?'disabled':'')}`:sb('saveRun',tr('Backtest','运行回测'))}`;
   const memo=foot.querySelector('.s-memo');
@@ -396,7 +412,7 @@ function paintStudio(){
     ${src?`<div class="s-label">${tr('Outline','代码结构')}</div>${outline.map(([m,n])=>sb('jump:'+n,`<span><code>${m[2]}</code></span><span class="end">${n}</span>`,'s-item',m[1]?'style="padding-left:24px"':'')).join('')}`:''}
     ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>`<div class="s-item" title="${esc(r.note||'')}"><span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span></div>`).join('')}`:''}`;
   changes.innerHTML=`<h2>${names.diff}</h2>${changed?sb('panel:diff',ic('file')+'<span>strategy.py</span><span class="end">'+count+'</span>','s-item')+`<div class="s-label">${tr('Not saved yet','还没有保存')}</div>`:src?.diff?sb('panel:diff',ic('file')+'<span>strategy.py</span>','s-item')+`<div class="s-label">${tr('Compared with source','与来源版本相比')}</div>`:`<div class="s-label">${tr('No changes','没有改动')}</div>`}`;
-  paintLatest();
+  paintLatest();paintProposal();
   root.querySelector('.s-status').innerHTML=`<span class="strategyName">${esc(v.name)} v${v.revision}</span><span class="${fault?'bad':''}">${fault?esc(faultText(fault)):src?.editable?changed?tr('Local check passed','本地检查通过'):tr('Checks passed on save','已通过规范检查'):tr('Read only','只读')}</span><span>${changed?tr('Unsaved','未保存'):tr('Saved','已保存')}</span><span class="s-gap"></span><span>${feed.synthetic?tr('Synthetic data','合成数据'):tr('Daily bars','日线')}${tr(' to ','，至 ')}${feed.asof||feed.available||'—'}</span>${legalLinks()}`;
 }
 const percentShort=n=>n==null?'—':(n>0?'+':'')+(n*100).toFixed(2)+'%';
@@ -432,9 +448,13 @@ function jumpTo(line){
   area.focus({preventScroll:true});area.setSelectionRange(at,at);
   $('paneCode').scrollTop=Math.max(0,(line-4)*21);
 }
+// Shows another comparison in the changes panel, for example an earlier save.
+function peek(what){ws.panel='diff';ws.peek=what;studioLayout();$('paneDiff').scrollTop=0}
 function paintDiff(){
   let rows=ws.changes,title='';
-  if(!dirty()){
+  if(ws.peek){
+    rows=ws.peek.rows;title=`<div class="s-pad" style="padding-bottom:0;font-family:inherit">${ws.peek.title}</div>`;
+  }else if(!dirty()){
     rows=[];
     title=ws.src?.base_id?`<div class="s-pad" style="padding-bottom:0;font-family:inherit">${tr('Saved version compared with its source','当前版本与来源版本的差异')}${ws.v.note?' · <span class="strategyName">'+esc(ws.v.note)+'</span>':''}</div>`:'';
     let a=0,b=0;
@@ -464,16 +484,19 @@ function paintDiff(){
 
 // Saving always creates a new private version. The server validates the whole file first.
 async function saveVersion(run){
-  const {v,src}=ws,serial=viewSerial;
+  const state=ws,{v,src}=ws,serial=viewSerial;
   if(!src?.editable||ws.saving)return;
   if(!dirty())return run?submitBacktest():toast(tr('No changes to save','代码没有改动'));
-  const changed=ws.changes.filter(r=>r.t!==' '),plus=changed.filter(r=>r.t==='+').length,minus=changed.length-plus;
-  const note=ws.note.trim()||tr('Edited around line ','修改第 ')+changed[0].b+tr('',' 行附近')+` (+${plus} -${minus})`;
+  const rows=ws.changes,changed=rows.filter(r=>r.t!==' '),plus=changed.filter(r=>r.t==='+').length,minus=changed.length-plus;
+  const ai=ws.lastReply.get(v.id);
+  const note=ws.note.trim()||(ai&&proposal(ai)==='applied'?aiNote(ai):'')||tr('Edited around line ','修改第 ')+changed[0].b+tr('',' 行附近')+` (+${plus} -${minus})`;
   ws.saving=true;paintStudio();
   try{
     const next=await api('/versions/'+v.version_id+'/edit',{note,code:withLineEndings(ws.changes,src.code)});
+    if(state!==ws)return;
     ws.drafts.delete(v.version_id);
-    say(v.id,()=>`<p>${tr('Saved as ','已保存为 ')}v${next.revision}</p>${sb('panel:diff',`${ic('file')}<code>strategy.py</code><span class="strategyName">${esc(note)}</span><span class="s-gap"></span><span class="s-plus">+${plus}</span><span class="s-minus">-${minus}</span>`,'s-chip')}`);
+    ws.saves.set(next.version_id,{title:`v${v.revision} → v${next.revision} · <span class="strategyName">${esc(note)}</span>`,rows});
+    say(v.id,()=>`<p>${tr('Saved as ','已保存为 ')}v${next.revision}</p>${sb('saved:'+next.version_id,`${ic('file')}<code>strategy.py</code><span class="strategyName">${esc(note)}</span><span class="s-gap"></span><span class="s-plus">+${plus}</span><span class="s-minus">-${minus}</span>`,'s-chip')}`);
     if(serial!==viewSerial)return;
     if(ws.last?.job)ws.before={revision:v.revision,...ws.last};
     if(run){
@@ -515,8 +538,8 @@ async function compareVersions(){
     const [a,b]=await Promise.all(jobs.map(j=>api('/backtests/'+j.id+'/result')));
     if(serial!==viewSerial)return;
     box.innerHTML=`<table class="directory"><thead><tr><th>${esc(f.get('start'))} — ${esc(f.get('end'))}</th><th>${tr('Source','来源')}</th><th>v${v.revision}</th></tr></thead><tbody>${Object.entries(performanceFields()).map(([k,n])=>`<tr><td>${n}</td><td>${metricText(k,a.metrics.full[k])}</td><td>${metricText(k,b.metrics.full[k])}</td></tr>`).join('')}</tbody></table>`;
-    $('jobState').textContent=tr('Both backtests finished','两个版本均已完成回测');
     paintResult(jobs[1].id,b);studioResult({...jobs[1],status:'succeeded'},b);
+    $('jobState').textContent=tr('Both backtests finished','两个版本均已完成回测');
   }catch(e){if(serial===viewSerial)box.textContent=e.message}finally{button.disabled=false}
 }
 
@@ -531,17 +554,30 @@ function miniCurve(result){
   const line=(k,color,width,extra='')=>`<polyline points="${curve.map((p,i)=>(i/Math.max(1,curve.length-1)*700).toFixed(1)+','+(81-(p[k]-lo)/(hi-lo||1)*78).toFixed(1)).join(' ')}" fill="none" stroke="var(${color})" stroke-width="${width}" vector-effect="non-scaling-stroke" ${extra}/>`;
   return `<svg class="s-mini" viewBox="0 0 700 84" preserveAspectRatio="none" aria-hidden="true">${line('benchmark','--benchmark',1,'stroke-dasharray="4 3"')}${line('nav','--blue',2)}</svg>`;
 }
-function resultCard(result,label){
-  const m=result.metrics.full||result.metrics;
-  return sb('panel:test',`<span class="line s-num"><b>${label}</b><span>${tr('Return','累计收益')} <span class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</span></span><span>${tr('Max drawdown','最大回撤')} ${percentShort(m.max_drawdown)}</span><span>${tr('Sharpe','夏普比率')} ${m.sharpe==null?'—':m.sharpe.toFixed(2)}</span><span>${result.curve[0].date} — ${result.curve.at(-1).date}</span></span>${miniCurve(result)}`,'s-chip s-result');
+// Puts one finished run in the result panel, together with the version it belongs to.
+function showRun(run){
+  studioActions.panel('test');
+  if(run===ws.shown)return;
+  paintResult(run.key,run.result);paintShown(run);
+}
+function paintShown(run){
+  ws.shown=run;
+  const inputs=run.job?.inputs,{curve}=run.result;
+  if(run.job)$('jobState').textContent='';
+  $('runLabel').innerHTML=`<b>v${run.revision}</b><span>${inputs?inputs.start+' — '+inputs.end+Object.entries(inputs.params).map(([k,n])=>' · '+esc(k)+' '+n).join(''):curve[0].date+' — '+curve.at(-1).date}</span>${run===ws.last?'':`<span class="s-tag">${tr('Earlier result','较早的结果')}</span>${sb('result:'+ws.last.key,tr('Latest result','查看最近结果'))}`}`;
+}
+function resultCard(run,label){
+  const {result}=run,m=result.metrics.full||result.metrics;
+  return sb('result:'+run.key,`<span class="line s-num"><b>${label}</b><span>${tr('Return','累计收益')} <span class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</span></span><span>${tr('Max drawdown','最大回撤')} ${percentShort(m.max_drawdown)}</span><span>${tr('Sharpe','夏普比率')} ${m.sharpe==null?'—':m.sharpe.toFixed(2)}</span><span>${result.curve[0].date} — ${result.curve.at(-1).date}</span></span>${miniCurve(result)}`,'s-chip s-result');
 }
 function paintChat(follow){
   const box=$('chat');
   if(!box)return;
   const log=ws.chats.get(ws.v?.id||'')||[];
-  const latest=!ws.v?'':ws.last?`<div class="s-latest">${resultCard(ws.last.result,ws.last.job?tr('Latest backtest','最近一次回测'):tr('Shared backtest','共享历史回测'))}</div>`:'';
+  $('studio').classList.toggle('talking',talking());
+  const latest=!ws.v?'':ws.last?`<div class="s-latest">${resultCard(ws.last,ws.last.job?tr('Latest backtest','最近一次回测'):tr('Shared backtest','共享历史回测'))}</div>`:'';
   const hero=`<div class="s-hero"><h2>${tr('What do you want to test today?','今天想验证什么策略？')}</h2><p>${tr('Describe an idea, or continue from an existing strategy','用一句话描述想法，或从已有策略继续改')}</p></div>`;
-  const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
+  const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?aiOn()?tr('Say what to change, or edit the code yourself. Nothing is saved until you confirm.','说出想怎么改，或直接编辑代码。确认之后才会保存。'):tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
   box.innerHTML=(ws.v?(ws.v.placeholder?`<p>${placeholderTag()}</p>`:'')+latest+hint:log.length?'':hero)+log.map(f=>'<div>'+f()+'</div>').join('');
   if(follow)$('chatScroll').scrollTop=$('chatScroll').scrollHeight;
 }
@@ -551,20 +587,22 @@ function paintLatest(){
   if(!ws.last){box.innerHTML='';return}
   const {job,result}=ws.last,m=result.metrics.full||result.metrics;
   box.innerHTML=`<div class="s-label">${job?tr('Latest result','最近结果'):tr('Shared backtest','共享历史回测')} · v${ws.v.revision}</div><div style="padding:0 8px">${miniCurve(result)}</div>
-    <dl class="s-num"><dt>${tr('Return','累计收益')}</dt><dd class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</dd><dt>${tr('Max drawdown','最大回撤')}</dt><dd>${percentShort(m.max_drawdown)}</dd><dt>${tr('Sharpe','夏普比率')}</dt><dd>${m.sharpe==null?'—':m.sharpe.toFixed(2)}</dd><dt>${tr('Trades','成交笔数')}</dt><dd>${result.metrics.trades}</dd></dl>${sb('panel:test',tr('Full result and daily holdings','完整结果与每日持仓'))}`;
+    <dl class="s-num"><dt>${tr('Return','累计收益')}</dt><dd class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</dd><dt>${tr('Max drawdown','最大回撤')}</dt><dd>${percentShort(m.max_drawdown)}</dd><dt>${tr('Sharpe','夏普比率')}</dt><dd>${m.sharpe==null?'—':m.sharpe.toFixed(2)}</dd><dt>${tr('Trades','成交笔数')}</dt><dd>${result.metrics.trades}</dd></dl>${sb('result:'+ws.last.key,tr('Full result and daily holdings','完整结果与每日持仓'))}`;
 }
 // Called for every finished backtest. `fresh` marks a run the user just started.
 function studioResult(job,result,fresh){
   if(!$('studio'))return;
-  ws.last={job,result};
-  const {v,before}=ws,label='v'+v.revision+tr(' backtest finished',' 回测完成');
+  const {v,before}=ws,run={key:job?job.id:'/strategies/'+v.id+'/shared',job,result,revision:v.revision,version:v.version_id};
+  ws.runs.set(run.key,run);ws.last=run;paintShown(run);
+  const label='v'+v.revision+tr(' backtest finished',' 回测完成');
   if(fresh){
     let text='';
     if(before&&before.revision!==v.revision&&['start','end'].every(k=>before.job.inputs[k]===job.inputs[k])&&JSON.stringify(before.job.inputs.params)===JSON.stringify(job.inputs.params)){
       const a=before.result.metrics,b=result.metrics;
       text=`v${before.revision} → v${v.revision}${tr(', same settings: return ','，相同设置下累计收益 ')}${percentShort(a.cumulative)} → ${percentShort(b.cumulative)}${tr(', trades ','，成交笔数 ')}${a.trades} → ${b.trades}`;
     }
-    say(v.id,()=>(text?`<p>${text}</p>`:'')+resultCard(result,label));
+    const idle=result.metrics.trades===0;
+    say(v.id,()=>(text?`<p>${text}</p>`:'')+resultCard(run,label)+(idle?`<p>${tr('No trades were made. The signal may never have fired, or one lot of 100 shares costs more than the available cash.','这次回测没有成交。可能是信号没有触发，也可能是一手 100 股的金额超过了可用资金。')}</p>`:''));
   }else paintChat();
   paintLatest();
 }

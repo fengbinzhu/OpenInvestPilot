@@ -179,3 +179,82 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
         assert not (await a.get(url + "rotation")).json()["following"]
         # Keep later tests independent of the edited display metadata.
         await a.patch(admin, json={k: rotation[k] for k in fields})
+
+
+async def test_failed_strategy_is_isolated(tmp_path, monkeypatch):
+    """A broken strategy keeps its last result while the others move on."""
+    from oip import daily
+
+    market = tmp_path / "synthetic"
+    generate(market)
+    monkeypatch.setenv("OIP_DATA_DIR", str(market))
+    monkeypatch.setenv("OIP_STANDARD_START", day(3))
+    monkeypatch.setenv("OIP_TIME_START", day(3))
+    monkeypatch.setenv("OIP_ASOF", day(13))
+    monkeypatch.setenv("OIP_REPLAY", "1")
+    original = daily.prepare
+    async with client() as a:
+        creds = await register(a)
+        async with Session.begin() as db:
+            await db.execute(
+                update(User)
+                .where(User.username == creds["username"])
+                .values(is_admin=True)
+            )
+        trend = (await a.get("/api/strategies/trend")).json()["version_id"]
+        rotation = (await a.get("/api/strategies/rotation")).json()["version_id"]
+        assert await process(end=day(10)) >= 1
+        old = (await create(a, trend, day(3))).json()["id"]
+        good = (await create(a, rotation, day(3))).json()["id"]
+        await process(only_accounts=True)
+
+        def prepare(version, *args):
+            if version.id == trend:
+                raise ValueError("IndexError")
+            return original(version, *args)
+
+        async def papers():
+            return {p["id"]: p for p in (await a.get("/api/papers")).json()}
+
+        monkeypatch.setattr(daily, "prepare", prepare)
+        assert await process(end=day(11)) == 1
+        assert (await a.get("/api/daily")).json()["asof"] == day(11)
+        shared = "/api/strategies/{}/shared"
+        ends = [
+            (await a.get(shared.format(k))).json()["snapshot"]["end"]
+            for k in ("trend", "rotation")
+        ]
+        assert ends == [day(10), day(11)]
+        found = await papers()
+        assert found[old]["asof"] == day(10) and "last result" in found[old]["error"]
+        assert found[good]["asof"] == day(11) and found[good]["error"] is None
+        async with Session() as db:
+            failed = list(
+                await db.scalars(select(DailyLog).where(DailyLog.status == "failed"))
+            )
+        assert [r.step for r in failed] == ["official", "accounts"]
+        assert all(trend in r.error and "IndexError" in r.error for r in failed)
+
+        # A new account of the broken strategy does not stop another new account.
+        bad = (await create(a, trend, day(4))).json()["id"]
+        fine = (await create(a, rotation, day(4))).json()["id"]
+        await process(only_accounts=True)
+        found = await papers()
+        assert found[bad]["error"] and not found[bad]["asof"]
+        assert found[fine]["asof"] == day(11) and found[fine]["error"] is None
+
+        # When nothing can be calculated the day is not published at all.
+        def broken(*args):
+            raise OSError("no workers")
+
+        monkeypatch.setattr(daily, "prepare", broken)
+        with pytest.raises(RuntimeError):
+            await process(end=day(12))
+        assert (await a.get("/api/daily")).json()["asof"] == day(11)
+
+        # The next successful day catches up and clears the message.
+        monkeypatch.setattr(daily, "prepare", original)
+        assert await process(end=day(12)) == 1
+        found = await papers()
+        assert {found[i]["asof"] for i in (old, good, bad, fine)} == {day(12)}
+        assert not any(found[i]["error"] for i in (old, good, bad, fine))

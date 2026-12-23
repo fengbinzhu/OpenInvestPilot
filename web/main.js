@@ -1,7 +1,7 @@
 // Starts the page. Load this file last.
 'use strict';
 async function boot(){
-  try{account=await api('/me')}catch(e){if(e.status!==401)toast(e.message)}
+  try{signedIn(await api('/me'))}catch(e){if(e.status!==401)toast(e.message)}
   readRoute();
 }
 boot();window.addEventListener('resize',terrain);

@@ -93,6 +93,7 @@ function render(){
   if(leaving&&!shell&&flight)requestAnimationFrame(()=>{if(serial===viewSerial)flyNav(flight,false)});
   if(!shell)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
+  if(!account&&['Studio','My Pilot','Forum'].includes(page))return showError({status:401},serial);
   if(page==='Feedback')return feedbackPage(serial);
   if(page==='Forum')return forumPage(serial);
   if(page==='Terms'||page==='Privacy'){$('app').innerHTML=legalPage(page);return}

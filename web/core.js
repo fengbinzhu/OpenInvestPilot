@@ -12,6 +12,7 @@ $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 const find = selector => document.querySelector(selector);
 const paths={
+stop:'M7 7h10v10H7Z',
 image:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm-1 12 5-5 5 5 3-3 5 5M16.500 8.500h.01',
 video:'M3 6h12v12H3Zm12 4 6-3v10l-6-3',
 mic:'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4',
@@ -85,12 +86,13 @@ const percent=n=>(n*100).toFixed(3)+'%';
 const stateLabel=s=>({cancelled:tr('Cancelled','已取消'),queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
 
 async function api(path,body,method='POST'){
-  const r=await fetch('/api'+path,body===undefined?{cache:'no-store'}:{
+  const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')?'no-cache':'no-store'}:{
     method,headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
     body:body===null?undefined:JSON.stringify(body)
   });
   if(r.status===204)return;
   const data=await r.json().catch(()=>({}));
+  if(r.status===401)sessionLost();
   if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status});
   return data;
 }

@@ -18,7 +18,7 @@ const legalText=()=>({
     ['lock',tr('Cookies and browser storage','Cookie 与浏览器存储'),tr('One sign-in cookie keeps you logged in for up to 24 hours. Language, theme and Studio layout are saved in your browser. We use no advertising or tracking cookies.','登录后使用一个 Cookie 保持登录状态，最长 24 小时。语言、主题和工作台布局保存在你的浏览器中。我们不使用广告或跟踪 Cookie。')],
     ['terminal',tr('Logs','访问日志'),tr('Server logs may record IP address, time and requested address. They are used for security and troubleshooting.','服务器日志可能记录 IP 地址、访问时间和请求地址，用于安全防护和排查问题。')],
     ['compass',tr('Other websites','第三方网站'),tr('Some institution logos on the home page load from openfinarena.com, Google and Wikimedia. Those sites receive your IP address when the images load.','首页的部分机构标识从 openfinarena.com、Google 和 Wikimedia 加载，加载图片时这些网站会获得你的 IP 地址。')],
-    ['chat',tr('AI features','AI 功能'),tr('AI chat is not connected yet. We will update this page before it is, to explain what is sent to the model.','AI 对话尚未接入。接入前我们会更新本页，说明哪些内容会发送给模型。')],
+    ['chat',tr('AI features','AI 功能'),tr('When you use AI chat, your messages, the code you have open, the strategy details and its latest backtest figures are sent to a model service outside this site. Your username is not sent. We store only the time, the outcome and the amount of use, not the conversation. Do not enter personal or secret information.','使用 AI 对话时，你的消息、当前打开的代码、策略资料和最近一次回测指标会发送给平台以外的模型服务，不包含用户名。我们只保存使用时间、结果和用量，不保存对话内容。请不要输入个人信息或机密内容。')],
     ['trash',tr('Deleting your data','删除数据'),tr('Deleting a post also deletes its attachments. You can delete your posts and comments and withdraw published strategies yourself. To delete your account, ask us through the feedback page.','删除帖子时，附件会一并删除。你可以自行删除帖子和评论、撤回已发布的策略。如需删除账号，请通过反馈页联系我们。')]]]
 });
 function legalPage(name){
@@ -32,7 +32,7 @@ const feedbackDraft={kind:'idea',text:''};
 function feedbackPage(serial){
   $('app').innerHTML=`<article class="plain"><h2>${ic('chat')}${tr('Feedback','反馈')}</h2><p class="lead">${tr('Tell us what to add or what gets in your way.','想要什么功能，或者哪里不好用，都可以告诉我们。')}</p>
     <form id="feedbackForm" class="panel"><div class="kinds" role="radiogroup" aria-label="${tr('Type','类型')}">${Object.entries(feedbackKinds()).map(([k,[i,n]])=>`<label class="chip"><input type="radio" name="kind" value="${k}" ${k===feedbackDraft.kind?'checked':''}>${ic(i)}${n}</label>`).join('')}</div>
-     <textarea name="text" rows="6" required maxlength="2000" aria-label="${tr('Your feedback','反馈内容')}" placeholder="${tr('What happened, or what would help? Do not include passwords.','发生了什么，或者怎样会更好？请不要填写密码。')}">${esc(feedbackDraft.text)}</textarea>
+     <textarea name="text" rows="6" required maxlength="2000" aria-label="${tr('Your feedback','反馈内容')}" placeholder="${tr('What happened, or what would help? Do not include passwords.','发生了什么，或者怎样会更好？请不要填写密码。')}">${account||!owner?esc(feedbackDraft.text):''}</textarea>
      <div class="bar"><small id="feedbackState" role="status">${account?'':tr('Log in to send. Your text is kept.','登录后即可提交，已写的内容会保留')}</small><button class="dark">${ic('up')}${account?tr('Send','提交'):tr('Log in','登录')}</button></div></form>
     <div id="feedbackList"></div></article>`;
   const form=$('feedbackForm');
@@ -49,8 +49,10 @@ async function sendFeedback(){
   const button=$('feedbackForm').querySelector('button.dark');
   button.disabled=true;
   try{
-    await api('/feedback',{kind:feedbackDraft.kind,text:feedbackDraft.text});
-    feedbackDraft.text='';toast(tr('Sent. Thank you.','已提交，谢谢你的反馈'));
+    const {kind,text}=feedbackDraft;
+    await api('/feedback',{kind,text});
+    if(feedbackDraft.text===text)feedbackDraft.text='';
+    toast(tr('Sent. Thank you.','已提交，谢谢你的反馈'));
     if(page==='Feedback')render();
   }catch(e){
     button.disabled=false;

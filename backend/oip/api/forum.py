@@ -22,6 +22,9 @@ def public():
     )
 
 
+REPLIES = 500
+
+
 def posts(user):
     reply = aliased(Post)
     replies = select(func.count(reply.id)).where(
@@ -140,7 +143,15 @@ async def trending(user):
 
 async def mine(user):
     """Own totals for the forum profile card."""
-    own = (Post.owner == user, Post.text.is_not(None))
+    root = aliased(Post)
+    hidden = (
+        select(root.id)
+        .where(root.id == Post.parent_id, root.text.is_(None))
+        .correlate(Post)
+        .exists()
+    )
+    # A reply disappears with the post above it, so it no longer counts either.
+    own = (Post.owner == user, Post.text.is_not(None), ~hidden)
     async with Session() as db:
         return {
             "posts": await db.scalar(
@@ -162,7 +173,7 @@ async def mine(user):
         }
 
 
-async def detail(id, user):
+async def detail(id, user, offset=0):
     async with Session() as db:
         root = (
             await db.execute(posts(user).where(Post.id == id, Post.parent_id.is_(None)))
@@ -174,11 +185,17 @@ async def detail(id, user):
                 posts(user)
                 .where(Post.parent_id == id)
                 .order_by(Post.created, Post.id)
-                .limit(500)
+                .offset(offset)
+                .limit(REPLIES + 1)
             )
         ).all()
-        first, *rest = await render(db, user, [root, *replies])
-        return {"post": first, "replies": rest}
+        more = len(replies) > REPLIES
+        first, *rest = await render(db, user, [root, *replies[:REPLIES]])
+        return {
+            "post": first,
+            "replies": rest,
+            "next": offset + REPLIES if more else None,
+        }
 
 
 async def create(user, body, **kwargs):
