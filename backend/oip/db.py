@@ -82,6 +82,7 @@ class Project(Base):
     hidden: Mapped[bool] = mapped_column(default=False, server_default="0")
     community: Mapped[bool] = mapped_column(default=False, server_default="0")
     withdrawn: Mapped[bool] = mapped_column(default=False, server_default="0")
+    deleted: Mapped[datetime | None]  # Private strategies only, can be restored
     code_public: Mapped[bool] = mapped_column(default=False, server_default="0")
     official: Mapped[bool] = mapped_column(default=False)
 

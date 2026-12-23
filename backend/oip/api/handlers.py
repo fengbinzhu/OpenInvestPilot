@@ -145,7 +145,8 @@ async def rename(user, body, **kwargs):
 
 def access(user):
     public = or_(Project.official, Project.community)
-    return ~Project.withdrawn & (or_(public, Project.owner == user) if user else public)
+    live = ~Project.withdrawn & Project.deleted.is_(None)
+    return live & (or_(public, Project.owner == user) if user else public)
 
 
 def versions(user):
@@ -368,6 +369,11 @@ async def edit_description(id, user, body, **kwargs):
         ).first()
         if not pair:
             return missing
+        if "name" in body:
+            name = " ".join(body["name"].split())
+            if not name:
+                return {"detail": "Name required"}, 400
+            pair[0].name = name
         for field in ("summary", "how_it_works", "highlights"):
             if field in body:
                 setattr(pair[1], field, body[field].strip())

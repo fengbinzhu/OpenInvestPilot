@@ -116,7 +116,7 @@ function myAccounts(w,papers,list){
       <div class="cell go">${followStar(v)}</div></article>`;
   };
   return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
-    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>${runsArea()}`;
+    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>${runsArea()}${mineArea()}`;
 }
 async function livePage(serial,quiet){
   if(!quiet&&!$('studio')&&!entering)$('app').textContent=tr('Loading…','加载中…');

@@ -20,6 +20,8 @@ $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 const find = selector => document.querySelector(selector);
 const paths={
+edit:'M4 20l1-4L16.500 4.500l3 3L8 19ZM14 7l3 3',
+save:'M12 4v11m-5-4 5 5 5-5M4 20h16',
 mail:'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3.500 6.500 12 13l8.500-6.500',
 compare:'M12 3v18M4 8h4.500v9H4ZM15.500 5H20v12h-4.500Z',
 stop:'M7 7h10v10H7Z',

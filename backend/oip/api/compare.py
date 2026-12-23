@@ -18,9 +18,10 @@ PAGE = 30
 
 
 def open_to(user, project):
-    """A strategy withdrawn since the run can no longer be opened."""
+    """A strategy withdrawn or deleted since the run can no longer be opened."""
     public = project.official or project.community
-    return not project.withdrawn and (public or project.owner == user)
+    live = not project.withdrawn and project.deleted is None
+    return live and (public or project.owner == user)
 
 
 def older(query, last):

@@ -59,6 +59,14 @@ async def items(user, state="active", before=None):
         query = query.order_by(Job.created.desc(), Job.id.desc()).limit(PAGE + 1)
         rows = (await db.execute(query)).all()
         found = []
+        targets = {(r[0].snapshot or {}).get("project_id") for r in rows} - {None}
+        gone = set(
+            await db.scalars(
+                select(Project.id).where(
+                    Project.id.in_(targets), Project.deleted.is_not(None)
+                )
+            )
+        )
         for job, version, project, metrics in rows[:PAGE]:
             made = job.kind == "generate"  # Its version is only the template
             target = (job.snapshot or {}).get("project_id") if made else project.id
@@ -67,7 +75,9 @@ async def items(user, state="active", before=None):
                 "snapshot": None,
                 "kind": job.kind,
                 "position": await place(db, job),
-                "strategy_id": target if made or open_to(user, project) else None,
+                "strategy_id": target
+                if (target not in gone if made else open_to(user, project))
+                else None,
                 "version_id": None if made else version.id,
                 "name": None if made else project.name,
                 "revision": None if made else version.revision,

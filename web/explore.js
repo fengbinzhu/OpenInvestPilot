@@ -9,20 +9,25 @@ function toggleColumns(button){
  button.classList.toggle('on',expanded);
  $('pilotHead').closest('table').classList.toggle('expanded',expanded)
 }
+const pilotTabs=['papers','follows','library','runs','posts'];
 function setPilotSection(next){
- for(const key of ['papers','follows','library','runs']){
+ for(const key of pilotTabs){
    const selected=next===key;
    $('area-'+key).hidden=!selected;
    const b=$('tab-'+key);
    b.classList.toggle('on',selected);
    b.setAttribute('aria-pressed',String(selected));
+   if(selected)b.parentNode.scrollLeft=b.offsetLeft-b.parentNode.offsetLeft-(b.parentNode.clientWidth-b.offsetWidth)/2;
  }
+ // The address names the section, so a reload or a link opens it again.
+ history.replaceState(null,'','#My-Pilot'+(next==='papers'?'':'/'+next));
  if(next==='runs'&&!$('runRows').children.length)loadRuns(runsView.q);
+ if(next==='posts'&&!$('mineList').children.length)loadMine();
 }
 function portfolioNav(followed){
- const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略'),runs:tr('Backtests','回测历史')};
+ const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略'),runs:tr('Backtests','回测历史'),posts:tr('My posts','我的帖子')};
  return `<div class="titleRow"><h2>My Pilot</h2>
-   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers',runs:'clock'}[k])}${t}</button>`).join('')}</div>`
+   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers',runs:'clock',posts:'chat'}[k])}${t}</button>`).join('')}</div>`
 }
 function emptyPortfolio(msg){
  return `<div class="panel emptyPortfolio">${ic('chart')}<p>${msg}</p><button onclick="browseMarket()" class="dark">${tr('Explore strategies','探索策略')}${ic('arrow')}</button></div>`

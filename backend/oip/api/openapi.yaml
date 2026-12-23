@@ -178,6 +178,14 @@ paths:
       operationId: oip.api.forum.mine
       responses:
         '200': {description: "Own totals: posts, replies and likes received"}
+  /posts/own:
+    get:
+      operationId: oip.api.forum.own
+      parameters:
+        - {name: replies, in: query, schema: {type: boolean, default: false}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200': {description: "Own posts, or own replies with the post above each one, newest first"}
   /posts/trending:
     get:
       operationId: oip.api.forum.trending
@@ -662,6 +670,26 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '400': {description: Invalid file with offending line or an unknown stock}
+  /strategies/deleted:
+    get:
+      operationId: oip.api.studio.deleted
+      responses:
+        '200': {description: "Own deleted strategies, latest first"}
+  /strategies/{id}/delete:
+    post:
+      operationId: oip.api.studio.remove
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Moved to the deleted ones and its running tasks cancelled}
+        '404': {description: Not an own private strategy}
+        '409': {description: A simulated investment still uses it}
+  /strategies/{id}/restore:
+    post:
+      operationId: oip.api.studio.restore
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Restored}
+        '404': {description: Not an own deleted strategy}
   /strategies/{id}:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -683,12 +711,14 @@ paths:
               additionalProperties: false
               minProperties: 1
               properties:
+                name: {type: string, minLength: 1, maxLength: 128}
                 summary: {type: string, maxLength: 500}
                 how_it_works: {type: string, maxLength: 3000}
                 highlights: {type: string, maxLength: 1500}
       responses:
         '200': {$ref: '#/components/responses/Detail'}
-        '404': {description: Not the owner}
+        '400': {description: Empty name}
+        '404': {description: Not the owner or already published}
   /strategies/{id}/copy:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
@@ -840,6 +870,7 @@ components:
       properties:
         id: {type: string}
         parent_id: {type: string, nullable: true}
+        parent: {type: object, description: "In the list of own replies: id, text, username and name of the post above"}
         text: {type: string}
         created: {type: string, format: date-time}
         username: {type: string}

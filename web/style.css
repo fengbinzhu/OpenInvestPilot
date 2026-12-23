@@ -1312,10 +1312,6 @@ body.studioOn{overflow:hidden;padding:0;height:100dvh}
 .s-mode button[aria-pressed=true]{background:var(--paper);color:var(--ink);font-weight:600}
 .s-text{font-size:13px;height:32px;padding:0 9px;color:var(--muted)}
 .s-text:hover{background:var(--ghost);color:var(--ink)}
-.s-menu{position:relative}
-.s-menu summary{list-style:none;display:grid;place-items:center;padding:0}
-.s-menu summary::-webkit-details-marker{display:none}
-.s-menu>div{position:absolute;right:0;top:38px;width:218px;padding:6px;border:1px solid var(--edge);border-radius:12px;background:var(--paper);box-shadow:0 10px 30px #1414131f}
 .s-body{flex:1;min-height:0;display:flex;position:relative}
 .s-item{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:34px;padding:6px 8px;border-radius:8px;text-align:left;font-weight:400;font-size:13.5px;color:var(--ink)}
 .s-item:hover{background:var(--ghost);color:var(--ink)}
@@ -1784,3 +1780,33 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 .paperPreview{grid-column:1/-1;display:grid;gap:12px}
 .paperPreview .walletFacts{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .paperPreview .bad{display:flex;align-items:center;gap:7px;color:var(--red)}
+/* Strategy menu */
+#ctx{position:fixed;z-index:60;min-width:232px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;padding:5px;border:1px solid var(--edge);border-radius:12px;background:var(--paper);box-shadow:0 12px 36px #14141333}
+#ctx>div+div{margin-top:5px;padding-top:5px;border-top:1px solid var(--line)}
+#ctx button{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:32px;padding:5px 10px;border-radius:7px;font-size:13.5px;font-weight:400;text-align:left;color:var(--ink)}
+#ctx button>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ctx button:is(:hover,:focus){background:var(--ghost);outline:0}
+#ctx .icon{width:16px;height:16px;flex:none;color:var(--muted)}
+#ctx kbd{font:12px var(--mono);color:var(--faint)}
+#ctx .bad,#ctx .bad .icon{color:var(--red)}
+#ctx [aria-disabled=true]{opacity:.45;cursor:default}
+.s-row{position:relative}
+.s-row>.ib{position:absolute;right:3px;top:3px;width:28px;height:28px;border-radius:7px;opacity:0}
+.s-row:is(:hover,:focus-within)>.ib{opacity:1}
+.s-row:is(:hover,:focus-within)>.s-item{padding-right:34px;background:var(--ghost)}
+@media(hover:none){.s-row>.ib{opacity:.6}.s-row>.s-item{padding-right:34px}}
+.verList{display:grid;max-height:min(60vh,520px);overflow:auto;margin-top:6px}
+.verList>div{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.verList>div>span{flex:1;min-width:0;display:grid;gap:2px}
+.verList small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* My posts */
+#mineList{max-width:760px;margin:18px auto 0}
+[data-mine] small{color:var(--muted);font-weight:400}
+.sums span{padding:4px 10px}
+.sums .sb{display:grid;height:auto;padding:4px 10px;gap:0;color:var(--ink);border-radius:10px}
+.above{display:flex;align-items:center;gap:6px;margin-top:4px;color:var(--muted);font-size:13px;min-width:0}
+.above .icon{width:14px;height:14px;flex:none}
+.above b{font-weight:600;white-space:nowrap}
+.above span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mineLink{display:none}
+@media(max-width:1240px){.mineLink{display:grid}}
