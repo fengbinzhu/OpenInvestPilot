@@ -75,7 +75,7 @@ function render(){
   $('searchDialog').close();stopScene();stopTune();miniObserver?.disconnect();listCurves.clear();++requestDay;
   clearTimeout(pollTimer);
   const serial=++viewSerial;
-  const current=page==='A-Shares'?'Explore':page;
+  const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
   const menus=[['Home','home'],['Explore','compass'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
   $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
   const name=account?.username||'';
@@ -84,9 +84,9 @@ function render(){
   $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
   $('footLinks').innerHTML=find('header .brand').outerHTML+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
   $('account').title=name||'Log in · 登录';
-  $('searchToggle').innerHTML=ic('search');paintBell();
+  $('searchToggle').innerHTML=ic('search');paintBell();paintBasket();
   const remote=page!=='Home';
-  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:''):'';
+  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):''):'';
   const shell=remote&&page==='Studio';
   // Entering Studio keeps the old page, dimmed, until the shell can be drawn, so the menu has a place to fly to.
   if(shell&&!leaving&&flight)entering=flight;
@@ -100,6 +100,7 @@ function render(){
   if(!account&&['Studio','My Pilot','Forum'].includes(page))return showError({status:401},serial);
   if(page==='Feedback')return feedbackPage(serial);
   if(page==='Forum')return forumPage(serial);
+  if(page==='Compare')return comparePage(serial);
   if(page==='Terms'||page==='Privacy'){$('app').innerHTML=legalPage(page);return}
   if(remote)return livePage(serial);
   $('app').innerHTML=landing();
@@ -108,7 +109,16 @@ function render(){
 function readRoute(){
   const [slug,id,about]=location.hash.slice(1).split('/');
   pilot=null;forum.strategy=null;
-  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Compare','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  if(page==='Compare'){
+    compareKeys=validKeys(decodeURIComponent(id||''));compareView.range='All';
+    // Own backtests need the account they belong to.
+    if(!account&&compareKeys.some(k=>k[0]==='b')){
+      const keys=compareKeys;
+      page='Home';render();
+      return backendAction(()=>{compareKeys=keys;go('Compare')});
+    }
+  }
   const known=/^[a-z0-9-]{1,36}$/;
   if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
   else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&known.test(id||''))pilot=id;

@@ -189,13 +189,14 @@ async function studioLive(serial){
     return;
   }
   if(ws.autorun===v.version_id){ws.autorun=null;submitBacktest()}
-  else if(v.latest)watch(v.latest,serial);
+  else if(v.latest)await watch(v.latest,serial);
   else if(isPublic(v)&&v.shared){
     const path='/strategies/'+v.id+'/shared',result=await api(path);
     if(serial!==viewSerial)return;
     $('jobState').textContent=tr('Shared backtest. You have not run your own yet.','共享历史回测，你还没有运行自己的回测。');
     paintResult(path,result);studioResult(null,result);
   }else $('jobState').textContent=tr('No backtest yet','还没有回测');
+  if(serial===viewSerial&&ws.want?.strategy_id===v.id)await openRun(ws.want);
 }
 function studioRows(rows){
   return rows.map(s=>`<button type="button" class="sb s-item" data-do="open:${s.id}" aria-current="${s.id===ws.v?.id}" title="${esc(s.name)}">${ic('file')}<span class="strategyName">${esc(s.name)}</span>${ws.drafts.has(s.version_id)?`<span class="dot" title="${tr('Unsaved','未保存')}"></span>`:''}</button>`).join('');
@@ -250,7 +251,7 @@ function studioShell(v){
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
       <div class="s-panes"><div class="s-pane" id="paneCode"></div><div class="s-pane" id="paneDiff"></div>
-        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
+        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
         <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}${isPublic(v)?'<div id="discussion"></div>':''}</div></div></div>
       <div class="s-foot"></div></section>`:''}
   </div><div class="s-status"></div></div>`;
@@ -541,7 +542,7 @@ async function compareVersions(){
     if(serial!==viewSerial)return;
     const [a,b]=await Promise.all(jobs.map(j=>api('/backtests/'+j.id+'/result')));
     if(serial!==viewSerial)return;
-    box.innerHTML=`<table class="directory"><thead><tr><th>${esc(f.get('start'))} — ${esc(f.get('end'))}</th><th>${tr('Source','来源')}</th><th>v${v.revision}</th></tr></thead><tbody>${Object.entries(performanceFields()).map(([k,n])=>`<tr><td>${n}</td><td>${metricText(k,a.metrics.full[k])}</td><td>${metricText(k,b.metrics.full[k])}</td></tr>`).join('')}</tbody></table>`;
+    box.innerHTML=`<table class="directory"><thead><tr><th>${esc(f.get('start'))} — ${esc(f.get('end'))}</th><th>${tr('Source','来源')}</th><th>v${v.revision}</th></tr></thead><tbody>${Object.entries(performanceFields()).map(([k,n])=>`<tr><td>${n}</td><td>${metricText(k,a.metrics.full[k])}</td><td>${metricText(k,b.metrics.full[k])}</td></tr>`).join('')}</tbody></table><button class="more" onclick="openCompare(['b:${jobs[0].id}','b:${jobs[1].id}'])">${ic('compare')}${tr('Full comparison','完整对比')}</button>`;
     paintResult(jobs[1].id,b);studioResult({...jobs[1],status:'succeeded'},b);
     $('jobState').textContent=tr('Both backtests finished','两个版本均已完成回测');
   }catch(e){if(serial===viewSerial)box.textContent=e.message}finally{button.disabled=false}
@@ -568,7 +569,7 @@ function paintShown(run){
   ws.shown=run;
   const inputs=run.job?.inputs,{curve}=run.result;
   if(run.job)$('jobState').textContent='';
-  $('runLabel').innerHTML=`<b>v${run.revision}</b><span>${inputs?inputs.start+' — '+inputs.end+Object.entries(inputs.params).map(([k,n])=>' · '+esc(k)+' '+n).join(''):curve[0].date+' — '+curve.at(-1).date}</span>${run===ws.last?'':`<span class="s-tag">${tr('Earlier result','较早的结果')}</span>${sb('result:'+ws.last.key,tr('Latest result','查看最近结果'))}`}`;
+  $('runLabel').innerHTML=`<b>v${run.revision}</b><span>${inputs?inputs.start+' — '+inputs.end+Object.entries(inputs.params).map(([k,n])=>' · '+esc(k)+' '+n).join(''):curve[0].date+' — '+curve.at(-1).date}</span>${run===ws.last||!ws.last?'':`<span class="s-tag">${tr('Earlier result','较早的结果')}</span>${sb('result:'+ws.last.key,tr('Latest result','查看最近结果'))}`}`;
 }
 function resultCard(run,label){
   const {result}=run,m=result.metrics.full||result.metrics;
@@ -600,6 +601,7 @@ function studioResult(job,result,fresh){
   ws.runs.set(run.key,run);ws.last=run;paintShown(run);
   const label='v'+v.revision+tr(' backtest finished',' 回测完成');
   if(fresh){
+    if($('runsFold')?.open)loadStrategyRuns();
     let text='';
     if(before&&before.revision!==v.revision&&['start','end'].every(k=>before.job.inputs[k]===job.inputs[k])&&JSON.stringify(before.job.inputs.params)===JSON.stringify(job.inputs.params)){
       const a=before.result.metrics,b=result.metrics;

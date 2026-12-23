@@ -165,6 +165,7 @@ function liveDetail(v){
      <small>${sourceName(v)} · v${v.revision} · ${universe(v)} ${v.profile_draft?tip('doc',tr('Draft profile, pending review','草稿资料，待组内确认')):''}</small>${v.placeholder?placeholderTag():''}</div></div>
      <div class="row actions">
        ${iconButton('copy',tr('Make private copy','复制为私有策略'),`backendAction(()=>copyPilot('${v.id}'))`)}
+       ${pickFor(v)}
        ${iconButton('work',tr('Open in Studio','在工作台打开'),`backendAction(()=>showPilot('${v.id}',true))`)}
        ${toolsFor(v)}
      </div></div>

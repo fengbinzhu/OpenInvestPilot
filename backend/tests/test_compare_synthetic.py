@@ -1,0 +1,165 @@
+"""Backtest history and results side by side over the same days."""
+
+import json
+
+import pytest
+from oip.config import strategy_dir
+from oip.daily import process
+from oip.db import Result, Session
+from oip.metrics import period
+from oip.worker import once
+from test_api import client, register
+
+
+@pytest.fixture(autouse=True)
+def market(monkeypatch):
+    monkeypatch.setenv("OIP_STANDARD_START", "2025-03-03")
+    monkeypatch.setenv("OIP_TIME_START", "2025-03-03")
+    monkeypatch.setenv("OIP_ASOF", "2025-03-14")
+
+
+async def detail(c, id):
+    return (await c.get("/api/strategies/" + id)).json()
+
+
+async def run(c, v, start="2025-03-03", end="2025-03-28", **params):
+    body = {
+        "version_id": v["version_id"],
+        "start": start,
+        "end": end,
+        "params": {**v["params"], **params},
+    }
+    r = await c.post("/api/backtests", json=body)
+    assert r.status_code == 202, r.text
+    assert await once()
+    return r.json()["id"]
+
+
+async def compare(c, *keys, **extra):
+    return await c.get("/api/comparison", params={"items": ",".join(keys), **extra})
+
+
+async def test_history(monkeypatch):
+    async with client() as a, client() as b, client() as guest:
+        await register(a)
+        await register(b)
+        assert (await guest.get("/api/backtests")).status_code == 401
+        assert (await a.get("/api/backtests")).json() == {"items": [], "more": False}
+        trend, rotation = await detail(a, "trend"), await detail(a, "rotation")
+        first = await run(a, trend)
+        second = await run(a, rotation)
+        failed = await run(a, trend, "2030-01-01", "2030-02-01")
+        await run(b, trend)
+
+        rows = (await a.get("/api/backtests")).json()["items"]
+        assert [r["id"] for r in rows] == [failed, second, first]
+        assert rows[0]["status"] == "failed" and rows[0]["error"]
+        assert rows[0]["metrics"] is None
+        assert rows[2]["strategy_id"] == "trend" and rows[2]["revision"] == 1
+        assert rows[2]["metrics"]["full"]["observations"] == 19
+        assert rows[2]["inputs"]["params"] == trend["params"]
+
+        async def ids(**params):
+            r = await a.get("/api/backtests", params=params)
+            return [x["id"] for x in r.json()["items"]]
+
+        assert await ids(strategy="rotation") == [second]
+        assert await ids(q=trend["name"][:4].upper()) == [failed, first]
+        assert await ids(q="%") == []
+
+        # A run that arrives between two pages neither repeats nor hides one.
+        monkeypatch.setattr("oip.api.compare.PAGE", 2)
+        page = (await a.get("/api/backtests")).json()
+        assert page["more"] and len(page["items"]) == 2
+        await run(a, trend)
+        assert await ids(before=page["items"][-1]["id"]) == [first]
+        r = await b.get("/api/backtests", params={"before": first})
+        assert r.status_code == 404
+
+
+async def test_comparison():
+    async with client() as a, client() as b, client() as guest:
+        await register(a)
+        await register(b)
+        trend, rotation = await detail(a, "trend"), await detail(a, "rotation")
+        whole = await run(a, trend)
+        late = await run(a, rotation, "2025-03-10", "2025-03-21")
+        one, two = "b:" + whole, "b:" + late
+
+        got = (await compare(a, one, two)).json()
+        assert got["start"] == "2025-03-10" and got["end"] == "2025-03-21"
+        assert got["dates"][0] == got["start"] and len(got["dates"]) == 10
+        assert got["differs"] == [] and got["synthetic"]
+        long, short = got["items"]
+        assert long["start"] == "2025-03-03" and short["start"] == "2025-03-10"
+        assert long["nav"][0] == short["nav"][0] == got["base"][0] == 1
+        curve = (await a.get(f"/api/backtests/{whole}/result")).json()["curve"]
+        part = [p for p in curve if "2025-03-10" <= p["date"] <= "2025-03-21"]
+        want = period(part)
+        assert all(long["metrics"][k] == v for k, v in want.items())
+        # Fills before the shared window are not counted in it.
+        full = (await a.get(f"/api/backtests/{late}/result")).json()["metrics"]
+        assert short["metrics"]["trades"] == full["trades"]
+        assert short["metrics"]["cost_initial"] == pytest.approx(full["cost_initial"])
+        assert short["metrics"]["sharpe"] == full["full"]["sharpe"]
+        matrix = got["correlation"]
+        assert matrix[0][1] == matrix[1][0] and matrix[0][0] == pytest.approx(1)
+
+        # A weekend counts from the Friday before it.
+        later = (await compare(a, one, two, start="2025-03-16")).json()
+        assert later["start"] == "2025-03-14" and later["bounds"] == {
+            "start": "2025-03-10",
+            "end": "2025-03-21",
+        }
+
+        assert (await compare(a, one, one)).status_code == 400
+        assert (await compare(a, one)).status_code == 400
+        assert (await compare(a, one, "x:1")).status_code == 400
+        assert (await compare(a, *[f"b:{i}" for i in range(6)])).status_code == 400
+        assert (await compare(b, one, two)).status_code == 404
+        assert (await compare(guest, one, two)).status_code == 404
+        early = await run(a, trend, "2025-03-03", "2025-03-07")
+        assert (await compare(a, "b:" + early, two)).status_code == 409
+        failed = await run(a, trend, "2030-01-01", "2030-02-01")
+        assert (await compare(a, one, "b:" + failed)).status_code == 409
+
+
+async def test_shared_and_different_settings(monkeypatch):
+    async with client() as a, client() as guest:
+        await register(a)
+        trend = await detail(a, "trend")
+        assert (await compare(guest, "s:trend", "s:rotation")).status_code == 404
+        await process(end="2025-03-14")
+        got = (await compare(guest, "s:trend", "s:rotation")).json()
+        assert [i["shared"] for i in got["items"]] == [True, True]
+        assert got["end"] == "2025-03-14"
+        public = (await guest.get("/api/strategies/trend/shared")).json()
+        assert (
+            got["items"][0]["metrics"]["sharpe"] == public["metrics"]["full"]["sharpe"]
+        )
+
+        plain = await run(a, trend)
+        monkeypatch.setenv("OIP_SLIPPAGE_BPS", "50")
+        dear = await run(a, trend)
+        got = (await compare(a, "b:" + plain, "b:" + dear, "s:trend")).json()
+        assert got["differs"] == ["slippage"]
+
+        # Results from before the accounting change lack slippage per fill.
+        async with Session.begin() as db:
+            stored = await db.get(Result, plain)
+            stored.metrics = {
+                k: stored.metrics[k] for k in ("nav", "cumulative", "sharpe")
+            }
+            path = strategy_dir() / stored.files["trades"]
+        fills = json.loads(path.read_text("utf-8"))
+        for t in fills:
+            t.pop("slippage")
+        path.write_text(json.dumps(fills), "utf-8")
+        got = (await compare(a, "b:" + plain, "b:" + dear)).json()
+        assert "accounting" in got["differs"]
+        assert got["items"][0]["metrics"]["cost_initial"] is None
+        assert got["items"][0]["metrics"]["trades"] == len(fills)
+
+        path.unlink()
+        r = await compare(a, "b:" + plain, "b:" + dear)
+        assert r.status_code == 503

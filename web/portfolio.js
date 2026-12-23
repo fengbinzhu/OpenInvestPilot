@@ -115,7 +115,7 @@ function myAccounts(w,papers,list){
       <div class="cell go">${followStar(v)}</div></article>`;
   };
   return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
-    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>`;
+    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>${runsArea()}`;
 }
 async function livePage(serial,quiet){
   if(!quiet&&!$('studio')&&!entering)$('app').textContent=tr('Loading…','加载中…');
@@ -156,7 +156,8 @@ async function livePage(serial,quiet){
       const [list,papers,w]=await Promise.all([api('/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
       if(serial!==viewSerial)return;
       pilotCatalog=list;
-      const section=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
+      const section=own&&openTab||find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
+      if(own)openTab=null;
       $('app').innerHTML=asOf()+(own?myAccounts(w,papers,list):'')+pilotList();
       if(section&&page==='My Pilot')setPilotSection(section);
       if(own)bindWallet();

@@ -10,18 +10,19 @@ function toggleColumns(button){
  $('pilotHead').closest('table').classList.toggle('expanded',expanded)
 }
 function setPilotSection(next){
- for(const key of ['papers','follows','library']){
+ for(const key of ['papers','follows','library','runs']){
    const selected=next===key;
    $('area-'+key).hidden=!selected;
    const b=$('tab-'+key);
    b.classList.toggle('on',selected);
    b.setAttribute('aria-pressed',String(selected));
  }
+ if(next==='runs'&&!$('runRows').children.length)loadRuns(runsView.q);
 }
 function portfolioNav(followed){
- const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略')};
+ const names={papers:tr('My account','我的账户'),follows:tr('Following','我的关注')+' · '+followed.length,library:tr('My strategies','我的策略'),runs:tr('Backtests','回测历史')};
  return `<div class="titleRow"><h2>My Pilot</h2>
-   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers'}[k])}${t}</button>`).join('')}</div>`
+   </div><div class="marketTabs">${Object.entries(names).map(([k,t])=>`<button id="tab-${k}" onclick="setPilotSection('${k}')" class="${k==='papers'?'on':''}" aria-pressed="${k==='papers'}">${ic({papers:'pulse',follows:'star',library:'layers',runs:'clock'}[k])}${t}</button>`).join('')}</div>`
 }
 function emptyPortfolio(msg){
  return `<div class="panel emptyPortfolio">${ic('chart')}<p>${msg}</p><button onclick="browseMarket()" class="dark">${tr('Explore strategies','探索策略')}${ic('arrow')}</button></div>`
@@ -206,7 +207,7 @@ function filterPilots(){
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Placeholder generator, not AI','占位生成器，非 AI 结果'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
-      </div>${isPublic(v)?followStar(v):''}</div></td>
+      </div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
      <td class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
      ${columns.map(k=>'<td class="'+sorted(k)+' '+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;

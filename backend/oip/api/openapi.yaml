@@ -636,7 +636,45 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '404': {description: Unknown or inaccessible}
+  /comparison:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.compare.compare
+      parameters:
+        - name: items
+          in: query
+          required: true
+          description: Two to five results, b:<backtest id> of the caller or s:<strategy id> with a shared result
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+        - {name: start, in: query, description: Count from the last common close on or before this day, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Curves rebased to one over the days all results have, metrics for those days and settings that differ
+          content:
+            application/json:
+              schema: {type: object}
+        '400': {description: Fewer than two different results}
+        '404': {description: Unknown or inaccessible result}
+        '409': {description: A run is not finished or there are no common days}
+        '503': {description: Result files unavailable}
   /backtests:
+    get:
+      operationId: oip.api.compare.history
+      parameters:
+        - {name: strategy, in: query, schema: {type: string, maxLength: 36}}
+        - {name: q, in: query, description: Part of the strategy name, schema: {type: string, maxLength: 100}}
+        - {name: before, in: query, description: Continue after this backtest, schema: {type: string, maxLength: 36}}
+      responses:
+        '200':
+          description: Own backtests, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Job'}}
+                  more: {type: boolean}
+        '404': {description: Unknown backtest to continue after}
     post:
       operationId: oip.api.handlers.submit
       parameters: [{$ref: '#/components/parameters/CSRF'}]
