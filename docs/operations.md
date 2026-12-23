@@ -6,7 +6,7 @@
 
 - 检查 `dc ps -a`、/api/health 与 /api/daily。health 的 503 表示数据库或行情就绪条件不满足。asof 是最后有效日，pending 为首个待补日，空库首次盘后前可为空。服务健康不保证日期已推进。
 - 先核实行情交付、基准交易日、成分股名单和价格字段。补齐缺口后执行 `dc exec -T daily python -m oip.daily run`。指定日期用 `--date YYYY-MM-DD`。历史回放用 `python -m oip.daily replay --from YYYY-MM-DD --to YYYY-MM-DD`，在新的独立环境启动，不回拨已发布的有效日。重复运行同一天不重复入账。
-- `dc logs --tail 100 api daily queue worker` 查看近期事件。应用日志按时间、级别、模块、任务编号输出，目录 OIP_LOG_DIR，默认每文件 10 MiB，保留五份轮转。可用 `dc exec -T worker tail -n 80 /logs/worker.log` 查询计算错误。原始异常可能含敏感内容，只给授权维护人员查看。数据库 daily_logs 按日记录步骤、耗时和失败状态。
+- `dc logs --tail 100 api daily evolve queue worker` 查看近期事件。应用日志按时间、级别、模块、任务编号输出，目录 OIP_LOG_DIR，默认每文件 10 MiB，保留五份轮转。可用 `dc exec -T worker tail -n 80 /logs/worker.log` 查询计算错误。原始异常可能含敏感内容，只给授权维护人员查看。数据库 daily_logs 按日记录步骤、耗时和失败状态。
 - queue 停止时等待任务保留。重启后运行中任务超过截止时间会失败，可重新提交。若任务堆积，查看 worker 心跳、卷权限、磁盘和超时。单槽交接期间不要手工删除锁或请求文件。MySQL 断开后先检查数据库健康，恢复后用一次测试回测验证。nginx 502 时检查 API 健康，重新创建 API 后重启 nginx 刷新内部地址。
 - 命令行更新官方策略使用部署指南的只读 /import 命令。输入变化产生新版本，模拟账户继续绑定原版本。管理员从工作室进入官方详情，修改资料、隐藏标志、代码公开状态、样本外起点和标准区间，随后重算盘后结果。核准前样本外起点保持空白。
 
@@ -35,7 +35,7 @@ transfer verify_migration
 先安排维护窗口。停止 API、调度和 watch，确保没有运行中的写入。保留数据库服务。备份包含各表的 JSONL、策略与 runs 文件、UTC 时间戳和校验清单，不含行情、密钥、缓存或运行锁。归档内含账号密码哈希及私有策略，未内置加密，需加密存放并限制访问。只恢复可信备份。为临时文件和归档预留足够磁盘。
 
 ```bash
-dc stop nginx api daily queue worker
+dc stop nginx api daily evolve queue worker
 dc run --rm --no-deps -v /srv/oip/backup:/backup api python scripts/backup.py /backup
 dc up -d --wait
 ```

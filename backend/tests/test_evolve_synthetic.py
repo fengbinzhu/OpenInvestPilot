@@ -1,0 +1,302 @@
+import asyncio
+import json
+import re
+
+import pytest
+from oip import evolve, worker
+from oip.api import chat
+from oip.db import Job, Session, now
+from oip.evolve import score
+from oip.evolve.search import Search, Unusable, apply, split
+from sqlalchemy import select
+from test_api import client, register
+from test_chat import GOOD, Model, fenced
+
+BODY = {
+    "train": ["2025-03-03", "2025-03-20"],
+    "test": ["2025-03-21", "2025-03-28"],
+    "goal": "Trade less",
+    "lang": "en",
+}
+
+
+def test_edits():
+    code = "a = 1\nb = 2\n"
+    block = "<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE\n"
+    assert apply(code, "Why\n" + block.format("a = 1", "a = 3")) == "a = 3\nb = 2\n"
+    # One mistranscribed block does not lose the other.
+    text = block.format("missing", "x") + block.format("b = 2", "b = 4")
+    assert apply(code, text) == "a = 1\nb = 4\n"
+    with pytest.raises(Unusable):
+        apply(code, block.format("missing", "x"))
+    with pytest.raises(Unusable):
+        apply(code, "no edit")
+    answer = "<think>x</think>\n**Fewer trades.**\n```python\nclass A:\n    pass\n```"
+    assert split(answer) == ("Fewer trades.", "class A:\n    pass\n")
+    assert split("nothing")[1] is None
+    assert (
+        split("卖得更早。以下是完整代码：\n```python\nclass A: 1\n```")[0]
+        == "卖得更早。"
+    )
+
+
+def curve(days, growth):
+    return [{"date": d, "nav": growth**i, "benchmark": 1.0} for i, d in enumerate(days)]
+
+
+def test_score():
+    days = [
+        f"{y}-{m:02d}-{d:02d}"
+        for y in (2020, 2021)
+        for m in range(1, 13)
+        for d in range(1, 21)
+    ]
+    points = curve(days + ["2022-01-04"], 1.001)
+    parts = score.windows(points)
+    # The single day of 2022 joins 2021, and every year starts at the previous close.
+    assert [(p[0]["date"], p[-1]["date"]) for p in parts] == [
+        ("2020-01-01", "2020-12-20"),
+        ("2020-12-20", "2022-01-04"),
+    ]
+    trades = [{"date": d, "side": "sell"} for d in days[::4]]
+    base = score.evaluate(points, trades)
+    assert 0 < base["score"] < 100 and len(base["windows"]) == 2
+    # Hardly trading any more costs points, trading more earns nothing by itself.
+    few = score.evaluate(points, trades[::20], base["floor"])
+    assert few["score"] < base["score"] / 2
+    assert score.evaluate(points, trades * 3, base["floor"])["score"] == base["score"]
+    assert score.evaluate(points, [])["error"] == "No trades"
+    assert score.reward(0.2, -0.15, 1, 1) == pytest.approx(50)
+
+
+async def test_search_keeps_the_best_and_remembers():
+    asked = []
+
+    async def ask(system, request):
+        asked.append(request)
+        return "Summary"
+
+    items = [
+        {"n": i, "code": f"c{i}", "score": float(i), "windows": [], "error": None}
+        for i in range(6)
+    ]
+    items[3]["error"] = "Broken"
+    search = Search(ask, "", goal="Trade less", seed="s")
+    base, _, feedback = await search.step(items, 6)
+    assert feedback == "Summary" and base["n"] != 3
+    # Five summaries, one shared memory and the gradient itself.
+    assert len(asked) == 7 and search.memory == "Summary"
+    assert "Trade less" in asked[-1] and "Past Experience" in asked[-1]
+    assert (await search.step(items, 6))[0] == base  # Repeatable after a restart
+
+
+class Writer(Model):
+    """Answers by prompt, because the size of each step is drawn at random."""
+
+    fail = False
+    broken = False
+    source = GOOD
+
+    def __init__(self, monkeypatch):
+        super().__init__(monkeypatch)
+        self.prompts = []
+
+    def reply(self, request):
+        body = json.loads(request.content)
+        system, text = (m["content"] for m in body["messages"])
+        self.prompts.append(text)
+        if self.fail and len(self.prompts) > 4:
+            answer = 503
+        elif text.startswith("# Task"):
+            answer = "Change the window."
+        elif text.startswith("Debug"):
+            self.broken = False
+            answer = "Fixed.\n" + fenced(self.fresh())
+        elif "SEARCH/REPLACE" in system:
+            answer = "no usable edit"
+        else:
+            code = "import os\n" + self.source if self.broken else self.fresh()
+            answer = "Uses another window.\n" + fenced(code)
+        self.answers = [answer]
+        return super().reply(request)
+
+    def fresh(self):
+        return self.source.replace(
+            "quantity=100", f"quantity={100 * (len(self.prompts) + 1)}"
+        )
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    monkeypatch.setattr(evolve, "DAYS", (5, 3))
+    monkeypatch.setattr(evolve, "ROUNDS", 3)
+    monkeypatch.setattr(evolve, "WAITS", ())
+    runs = []
+
+    async def compute(args, timeout, job):
+        """Skip the engine: larger lots score better."""
+        from pathlib import Path
+
+        path = Path(args["path"])
+        lot = int(re.search(r"quantity=(\d+)", (path / "strategy.py").read_text())[1])
+        runs.append((path.name, args["start"]))
+        out = path / "runs" / args["job_id"]
+        out.mkdir(parents=True)
+        days = [f"2025-03-{d:02d}" for d in range(3, 21)]
+        (out / "curve.json").write_text(json.dumps(curve(days, 1 + lot / 1e6)))
+        trades = [{"date": days[4], "side": s} for s in ("buy", "sell")]
+        (out / "trades.json").write_text(json.dumps(trades))
+
+    monkeypatch.setattr(worker, "compute", compute)
+    return runs
+
+
+async def begin(c, code=GOOD, **changes):
+    fields = {"code": code, "name": "Mine", "symbol": "sz.000001"}
+    v = (await c.post("/api/strategies", json=fields)).json()
+    r = await c.post(
+        f"/api/versions/{v['version_id']}/evolve", json={**BODY, **changes}
+    )
+    return v, r
+
+
+async def test_evolution(monkeypatch, quick):
+    model = Writer(monkeypatch)
+    model.broken = True
+    monkeypatch.setenv("OIP_EVOLVE_EFFORT", "low")
+    async with client() as c, client() as other:
+        assert (await c.get("/api/evolutions")).status_code == 401
+        await register(c)
+        await register(other)
+        found = (await c.get("/api/evolutions")).json()
+        assert found["rounds"] == 3 and found["train"][1] < found["test"][0]
+        for bad in (
+            {"test": ["2025-03-10", "2025-03-28"]},
+            {"train": ["2025-03-19", "2025-03-20"]},
+            {"train": ["2025-13-19", "2025-13-20"]},
+            {"test": ["2025-03-21", "2030-03-28"]},
+        ):
+            assert (await begin(c, **bad))[1].status_code == 400
+        v, r = await begin(c)
+        assert r.status_code == 202 and r.json()["position"] == 1
+        job = r.json()["id"]
+        assert (await begin(c))[1].status_code == 409
+        path = f"/api/versions/{v['version_id']}/evolve"
+        assert (await other.post(path, json=BODY)).status_code == 404
+        for url in (f"/api/evolutions/{job}", f"/api/evolutions/{job}/rounds/0"):
+            assert (await other.get(url)).status_code == 404
+        # The ordinary queue leaves it alone.
+        assert await worker.claim(10) is None
+        assert await evolve.once()
+        done = (await c.get(f"/api/evolutions/{job}")).json()
+        assert done["status"] == "succeeded" and done["step"] is None
+        assert [i["n"] for i in done["items"]] == [0, 1, 2, 3]
+        # The forbidden import was repaired within its round.
+        assert not any(i["error"] for i in done["items"])
+        assert any(t.startswith("Debug") for t in model.prompts)
+        assert done["best"] == max(done["items"], key=lambda i: i["score"])["n"] > 0
+        assert set(done["test_result"]) == {"base", "best"}
+        assert done["tokens"]["input"] > 0
+        assert all(s["reasoning_effort"] == "low" for s in model.seen)
+        assert not {"memory", "floor"} & set(done)
+        # The test period is only touched after the search has ended.
+        assert [s for _, s in quick] == ["2025-03-03"] * 4 + ["2025-03-21"] * 2
+        listed = await c.get("/api/evolutions", params={"strategy": v["id"]})
+        assert [j["id"] for j in listed.json()["jobs"]] == [job]
+        original = (await c.get(f"/api/evolutions/{job}/rounds/0")).json()["code"]
+        assert original.replace("\r\n", "\n") == GOOD
+
+        notes = (await c.get("/api/alerts")).json()
+        assert notes["unread"] == 1 and notes["items"][0]["better"] is True
+        assert (await other.get("/api/alerts")).json()["items"] == []
+        id = notes["items"][0]["id"]
+        await c.post("/api/alerts/read", json={"id": id})
+        assert (await c.get("/api/alerts")).json()["unread"] == 0
+
+        adopt = f"/api/evolutions/{job}/adopt"
+        assert (await other.post(adopt, json={"note": "x"})).status_code == 404
+        saved = await c.post(adopt, json={"note": "Evolved"})
+        assert saved.status_code == 201 and saved.json()["revision"] == 2
+        assert (await c.post(adopt, json={"note": "Again"})).status_code == 409
+        code = await c.get(f"/api/versions/{saved.json()['version_id']}/code")
+        best = await c.get(f"/api/evolutions/{job}/rounds/{done['best']}")
+        assert code.json()["code"] == best.json()["code"]
+
+
+async def test_evolution_resumes_and_cancels(monkeypatch, quick):
+    model = Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        _, r = await begin(c)
+        url = f"/api/evolutions/{r.json()['id']}"
+        # Two rounds in, the worker disappears.
+        run = evolve.Run(*await evolve.claim())
+        first = evolve.Run.round
+
+        async def crash(self, search, items, n):
+            if n == 2:
+                raise asyncio.CancelledError
+            await first(self, search, items, n)
+
+        monkeypatch.setattr(evolve.Run, "round", crash)
+        with pytest.raises(asyncio.CancelledError):
+            await run.work()
+        monkeypatch.setattr(evolve.Run, "round", first)
+        assert not await evolve.once()  # Still leased
+        async with Session.begin() as db:
+            (await db.get(Job, run.job.id)).deadline = now()
+        before = (await c.get(url)).json()["items"]
+        assert await evolve.once()
+        done = (await c.get(url)).json()
+        assert done["status"] == "succeeded" and done["items"][:2] == before
+        assert [i["n"] for i in done["items"]] == [0, 1, 2, 3]
+
+        # The service goes away: keep what was found instead of failing.
+        _, r = await begin(c)
+        model.prompts.clear()
+        model.fail = True
+        assert await evolve.once()
+        done = (await c.get(f"/api/evolutions/{r.json()['id']}")).json()
+        assert done["status"] == "succeeded" and done["stopped"] == "service"
+        assert 1 < len(done["items"]) < 4
+        model.fail = False
+
+        _, r = await begin(c)
+        url = f"/api/evolutions/{r.json()['id']}"
+        run = evolve.Run(*await evolve.claim())
+        assert (await c.post(url + "/cancel")).status_code == 200
+        with pytest.raises(evolve.Stopped):
+            await run.save("base")
+        assert (await c.post(url + "/cancel")).status_code == 404
+        # Cancelled runs count, the model was already asked.
+        assert (await begin(c))[1].status_code == 429
+        async with Session() as db:
+            row = await db.scalar(select(Job).where(Job.id == run.job.id))
+            assert (row.status, row.slot) == ("cancelled", None)
+
+
+async def test_evolution_with_the_engine(monkeypatch):
+    """One round through the real isolated backtest."""
+    monkeypatch.setattr(evolve, "DAYS", (5, 3))
+    monkeypatch.setattr(evolve, "ROUNDS", 1)
+    # The example reads a parameter that a new strategy does not have.
+    plain = GOOD.replace('self.params["window"]', "4")
+    Writer(monkeypatch).source = plain
+    async with client() as c:
+        await register(c)
+        _, r = await begin(c, plain)
+        assert await evolve.once()
+        done = (await c.get(f"/api/evolutions/{r.json()['id']}")).json()
+        assert done["status"] == "succeeded", done["error"]
+        assert done["items"][0]["windows"], done
+        assert done["test_result"]["base"]["curve"]
+    folder = evolve.folder(r.json()["id"], 0)
+    assert not (folder / "runs").exists()
+
+
+async def test_off(monkeypatch):
+    async with client() as c:
+        await register(c)
+        monkeypatch.delenv("OIP_AI_URL", raising=False)
+        assert not chat.configured()
+        assert (await begin(c))[1].status_code == 503

@@ -63,6 +63,11 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
         assert (await guest.get("/api/papers/" + ids[0])).status_code == 401
         assert (await b.get("/api/papers/" + ids[0])).status_code == 404
         assert await process(day(3), day(4)) == 2
+        notes = (await a.get("/api/alerts")).json()["items"]
+        found = [n for n in notes if n["strategy_id"] == "rotation"]
+        # Two accounts and a follow of the same strategy give one notice.
+        assert [(n["day"], n["account"]) for n in found] == [(day(3), True)]
+        assert (await b.get("/api/alerts")).json()["items"] == []
         public = url + "rotation/shared"
         first = (await guest.get(public)).json()
         assert first["snapshot"]["pythonhashseed"] == "0"

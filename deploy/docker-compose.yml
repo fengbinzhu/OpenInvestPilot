@@ -98,6 +98,7 @@ services:
       OIP_AI_KEY: ${OIP_AI_KEY:-}
       OIP_AI_MODEL: ${OIP_AI_MODEL:-}
       OIP_AI_DAILY: ${OIP_AI_DAILY:-100}
+      OIP_EVOLVE_DAILY: ${OIP_EVOLVE_DAILY:-3}
       # Read by uvicorn as its number of processes
       WEB_CONCURRENCY: ${OIP_API_WORKERS:-4}
     depends_on:
@@ -111,6 +112,20 @@ services:
     healthcheck:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","queue"]
+  evolve:
+    <<: *scheduler
+    # Needs a way out to the model service. Generated code still runs in `worker`.
+    networks: [private, front]
+    environment:
+      <<: *env
+      OIP_AI_URL: ${OIP_AI_URL:-}
+      OIP_AI_KEY: ${OIP_AI_KEY:-}
+      OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+      OIP_EVOLVE_EFFORT: ${OIP_EVOLVE_EFFORT:-}
+    command: ["python","-m","oip.evolve"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.runtime","evolve"]
   daily:
     <<: *scheduler
     command: ["python","-m","oip.daily","watch"]

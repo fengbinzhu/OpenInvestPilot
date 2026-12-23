@@ -67,7 +67,8 @@ function highlightPy(code){
 const wide=window.matchMedia('(min-width:900px)');
 const newStudio=()=>({mode:storage.getItem('oip-studio-mode')==='dev'?'dev':'agent',view:'files',panel:'',rail:wide.matches,side:window.matchMedia('(min-width:1200px)').matches,
   drafts:new Map(),chats:new Map(),forms:new Map(),list:[],v:null,src:null,saved:'',draft:'',note:'',texts:new Map(),runs:new Map(),shown:null,saves:new Map(),peek:null,ask:false,changes:[],fault:null,saving:false,last:null,before:null,autorun:null,
-  talks:new Map(),lastReply:new Map(),reply:null,replies:0,making:false});
+  talks:new Map(),lastReply:new Map(),reply:null,replies:0,making:false,
+  evolve:{on:false,info:null,train:null,test:null,next:null,starting:false},evolutions:new Map(),watching:new Set()});
 let ws=newStudio();
 const devMode=()=>ws.mode==='dev'&&wide.matches&&!!ws.v;
 const talking=()=>!ws.v&&!!ws.chats.get('')?.length;
@@ -178,7 +179,8 @@ async function studioLive(serial){
     if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
     mountCode();
   }
-  studioLayout();paintChat();paintSend();
+  studioLayout();paintChat();paintSend();paintBell();
+  if(aiOn()){paintEvolve();loadEvolution(serial)}
   if(flight)requestAnimationFrame(()=>{if(serial===viewSerial&&$('studio'))flyNav(flight,true)});
   if(!v){
     heroWave(serial);
@@ -231,7 +233,7 @@ function studioShell(v){
   return `<div id="studio">
   <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home">${find('header .brand svg').outerHTML}<b>OpenInvestPilot</b></button>
     <div class="s-mode" role="group" aria-label="${tr('Studio mode','工作台模式')}">${sb('mode:agent','Agent','')}${sb('mode:dev',tr('Developer','开发者'),'')}</div><span class="s-gap"></span>
-    ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}${studioMenu(v)}</div>
+    ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}<button type="button" class="ib bell" data-do="alerts"></button>${studioMenu(v)}</div>
   <div class="s-body">
     <div class="s-act" role="navigation" aria-label="${tr('Developer tools','开发者工具')}">${views.map(([k,i,n])=>si('view:'+k,i,n,`data-view="${k}"`)).join('')}<span class="s-gap"></span>${si('site:Explore','compass',tr('Back to site','返回网站'))}${si('account','user',tr('Account','账号'))}</div>
     <section class="s-side" aria-label="${tr('Sidebar','侧边栏')}"><div data-for="files"></div><div data-for="diff"></div><div data-for="test"><h2>${names.test}</h2><div id="sideForm"></div><div id="sideResult"></div></div></section>
@@ -242,7 +244,7 @@ function studioShell(v){
       <div class="s-head">${v?`<h1 class="strategyName">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
       <div class="s-compose"><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar">${aiOn()?'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span>${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <div class="s-bar">${aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
         <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
@@ -259,7 +261,7 @@ function studioSamples(){
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +row('generate',tr('Generate a private strategy','生成私有策略'),tr('Placeholder generator, not AI','占位生成器，非 AI 结果'));
+    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Placeholder generator, not AI','占位生成器，非 AI 结果')));
 }
 // Decorative background, drawn from a published strategy curve.
 async function heroWave(serial){
@@ -292,10 +294,11 @@ function bindStudio(){
   $('chatForm').onsubmit=e=>{
     e.preventDefault();
     if(ws.reply)return ws.reply.abort();
-    const text=input.value.trim();
-    if(!text)return;
+    const text=input.value.trim(),evolve=ws.evolve.on&&aiOn()&&!!ws.v?.readable;
+    if(!text&&!evolve)return;
     input.value='';ws.texts.delete(at);fit();
-    say(ws.v?.id||'',()=>`<div class="s-me">${esc(text)}</div>`);
+    say(ws.v?.id||'',()=>`<div class="s-me">${text?esc(text):tr('Evolve this strategy','对这个策略进行自进化')}</div>`);
+    if(evolve)return startEvolve(text);
     if(aiOn()&&(!ws.v||ws.v.readable))return sendChat(text);
     if(aiOn())return say(ws.v.id,()=>`<p>${tr('The source code of this strategy is private, so the AI cannot read or change it.','这个策略的源码未公开，AI 无法读取或修改。')}</p>`);
     say(ws.v?.id||'',()=>`<p>${tr('The AI service is not connected yet, so this message was not sent to any model.','AI 对话服务还没有接入，这条消息没有发送给任何模型。')} ${ws.v?tr('You can still edit the code yourself, save a version and run a backtest.','你仍然可以直接修改代码、保存版本并运行回测。'):tr('Pick a strategy to edit its code and run a backtest.','你可以先打开一个策略，修改代码并运行回测。')}</p>${ws.v?.readable?`<div class="s-acts">${sb('panel:code',tr('Open code','打开代码'))}</div>`:''}`);
@@ -328,6 +331,7 @@ const studioActions={
   language(){setLanguage(currentLang==='en'?'zh-CN':'en');syncTheme()},
   theme(){toggleTheme()},
   account(){auth()},
+  alerts(){openAlerts()},
   site(n){go(n)},
   new(then){if(ws.reply&&ws.lastReply.get('')?.state==='busy')ws.reply.abort();for(const m of [ws.chats,ws.talks,ws.lastReply])m.delete('');if(!wide.matches)ws.rail=false;ws.mode='agent';if(then)then();go('Studio')},
   open(id){if(!wide.matches)ws.rail=false;showPilot(id,true)},
@@ -408,7 +412,7 @@ function paintStudio(){
 
   const [files,changes]=root.querySelectorAll('.s-side>div');
   const outline=ws.draft.split('\n').map((l,i)=>[/^(\s*)(?:class|def)\s+(\w+)/.exec(l),i+1]).filter(x=>x[0]);
-  files.innerHTML=`<h2>${tr('Strategies and code','策略与代码')}${si('generate','plus',tr('Generate a private strategy','生成私有策略'))}</h2>${studioLibrary()}
+  files.innerHTML=`<h2>${tr('Strategies and code','策略与代码')}${aiOn()?si('new','plus',tr('New chat','新对话')):si('generate','plus',tr('Generate a private strategy','生成私有策略'))}</h2>${studioLibrary()}
     ${src?`<div class="s-label">${tr('Outline','代码结构')}</div>${outline.map(([m,n])=>sb('jump:'+n,`<span><code>${m[2]}</code></span><span class="end">${n}</span>`,'s-item',m[1]?'style="padding-left:24px"':'')).join('')}`:''}
     ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>`<div class="s-item" title="${esc(r.note||'')}"><span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span></div>`).join('')}`:''}`;
   changes.innerHTML=`<h2>${names.diff}</h2>${changed?sb('panel:diff',ic('file')+'<span>strategy.py</span><span class="end">'+count+'</span>','s-item')+`<div class="s-label">${tr('Not saved yet','还没有保存')}</div>`:src?.diff?sb('panel:diff',ic('file')+'<span>strategy.py</span>','s-item')+`<div class="s-label">${tr('Compared with source','与来源版本相比')}</div>`:`<div class="s-label">${tr('No changes','没有改动')}</div>`}`;

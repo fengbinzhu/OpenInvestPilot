@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 from datetime import timedelta
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
@@ -22,7 +23,11 @@ async def claim(timeout):
     async with Session.begin() as session:
         await session.execute(
             update(Job)
-            .where(Job.status == "running", Job.deadline < now())
+            .where(
+                Job.kind != "evolve",  # Has its own loop, see oip.evolve
+                Job.status == "running",
+                Job.deadline < now(),
+            )
             .values(
                 status="failed",
                 slot=None,
@@ -33,7 +38,11 @@ async def claim(timeout):
         active = select(Job.owner).where(Job.slot == 1)
         candidate = await session.scalar(
             select(Job.id)
-            .where(Job.status == "queued", Job.owner.not_in(active))
+            .where(
+                Job.kind != "evolve",
+                Job.status == "queued",
+                Job.owner.not_in(active),
+            )
             .order_by(Job.created, Job.id)
             .limit(1)
         )
@@ -61,6 +70,25 @@ async def claim(timeout):
             return job, version
 
 
+async def compute(args, timeout, job):
+    """Run one backtest in isolation. The files appear in runs/<job_id>."""
+    if os.getenv("OIP_DISPATCH") == "offline":
+        from oip.spool import dispatch
+
+        await asyncio.to_thread(dispatch, args, timeout)
+        return
+    with TemporaryDirectory(prefix="oip-job-") as cwd:
+        err, returncode = await launch(args, timeout, cwd)
+    if returncode:
+        logging.getLogger(__name__).error(
+            "%s", err.decode(errors="replace")[-12000:], extra={"job": job}
+        )
+        error = Path(args["path"]) / "runs" / args["job_id"] / "error.txt"
+        raise ValueError(
+            clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
+        )
+
+
 async def execute(job, version, timeout):
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
@@ -68,22 +96,7 @@ async def execute(job, version, timeout):
     args.setdefault(
         "oos_start", version.oos_start.isoformat() if version.oos_start else None
     )
-    if os.getenv("OIP_DISPATCH") == "offline":
-        from oip.spool import dispatch
-
-        await asyncio.to_thread(dispatch, args, timeout)
-        return collect(job, version)
-    with TemporaryDirectory(prefix="oip-job-") as cwd:
-        err, returncode = await launch(args, timeout, cwd)
-    run = folder / "runs" / job.id
-    if returncode:
-        logging.getLogger(__name__).error(
-            "%s", err.decode(errors="replace")[-12000:], extra={"job": job.id}
-        )
-        error = run / "error.txt"
-        raise ValueError(
-            clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
-        )
+    await compute(args, timeout, job.id)
     return collect(job, version)
 
 
@@ -236,6 +249,14 @@ async def poll():
             await asyncio.sleep(3)
 
 
+async def serve():
+    from oip.api.chat import configured
+    from oip.evolve import poll as evolve
+
+    # In Docker the queue has no way out to the model, so `oip.evolve` runs on its own.
+    await asyncio.gather(poll(), *([evolve()] if configured() else []))
+
+
 def child():
     constrain()
     from oip.cli import backtest
@@ -267,4 +288,4 @@ if __name__ == "__main__":
     elif "--child" in sys.argv:
         child()
     else:
-        asyncio.run(poll())
+        asyncio.run(serve())

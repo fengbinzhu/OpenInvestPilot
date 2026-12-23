@@ -50,14 +50,16 @@ Answer in the language of the user. Be brief and plain: say what you changed and
 
 When code should change, end with the COMPLETE new file in one ```python block. Change only what was asked and keep the rest as it is. Do not output a full file when no change is needed.
 
-The file must follow these rules or it is rejected:
+"""
+
+LIMITS = """The file must follow these rules or it is rejected:
 - Top level: an optional docstring, imports, constants, helper functions and exactly one class that directly inherits akquant.Strategy.
 - Timing strategies trade one instrument and implement on_bar(self, bar). Cross-section strategies select stocks and implement on_cross_section(self, trading_date, timestamp). An existing strategy cannot switch between them.
 - Allowed imports only, at top level: {imports}. The names np, pd, aq and math must refer to these modules. Built-in functions such as max, min, abs, sum, sorted and len work without an import. Never import those names from numpy, because numpy.max(a, b) fails.
 - No files, network, printing, format(), global, nonlocal, match, nested classes or names starting with two underscores except __init__. Never read attributes starting with an underscore unless this file sets them on self. getattr and hasattr need one plain public string.
 
 Useful Strategy members: self.subscribe(symbol) in on_start; self.get_history(count=, symbol=, field="close") returns an array, oldest first, possibly shorter than count; self.get_history_map(count=, symbols=, field=) returns a dict of arrays; fields are open, high, low, close, volume; self.get_position(symbol); self.positions; self.equity; self.cash; self.buy(symbol=, quantity=); self.sell(symbol=, quantity=); self.order_target_percent(symbol=, target_percent=); self.close_position(symbol=). At most 252 past bars are available. Orders fill on the next session, lots are 100 shares, T+1 applies and there is no short selling. No fundamentals, news or minute bars exist. Prices are backward adjusted and therefore higher than market quotes. For example sh.600519 (Kweichow Moutai) is near 10,000 per share, so one lot costs more than the starting cash of 1,000,000 and a strategy on it never trades. Warn the user and suggest another stock in that case.
-Timing: subscribe to "target_symbol" and use bar.symbol and bar.close. Cross section: subscribe to every code in self.all_symbols; self.date2symbols[trading_date] lists the CSI 300 members on that day. trading_date is a datetime.date, so for example trading_date.isocalendar()[:2] identifies a week and trading_date.month a month. In on_bar the same date is self.now.date(). Guard against short histories and missing codes. Sell before buying when rotating.
+Timing: subscribe to "target_symbol" and use bar.symbol and bar.close. Cross section: subscribe to every code in self.all_symbols; self.date2symbols[trading_date] lists the CSI 300 members on that day (only this lookup works, it has no get method). trading_date is a datetime.date, so for example trading_date.isocalendar()[:2] identifies a week and trading_date.month a month. In on_bar the same date is self.now.date(). Guard against short histories and missing codes. Sell before buying when rotating.
 """
 
 NEW = """
@@ -65,9 +67,14 @@ The user has no strategy open. If they describe an idea, write a new strategy. S
 """
 
 
-def rules():
+def limits():
+    """What a strategy file may contain. Evolution uses the same rules."""
     imports = "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in ALLOWED.items())
-    return RULES.replace("{imports}", imports)
+    return LIMITS.replace("{imports}", imports)
+
+
+def rules():
+    return RULES + limits()
 
 
 def template(name):
@@ -193,13 +200,15 @@ class Upstream(Exception):
     pass
 
 
-async def ask(http, messages, usage):
+async def ask(http, messages, usage, effort=None):
     """Yield text pieces of one model answer."""
     url = os.environ["OIP_AI_URL"].rstrip("/")
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"
     headers = {"Authorization": "Bearer " + os.environ["OIP_AI_KEY"]}
     body = {"model": os.environ["OIP_AI_MODEL"], "messages": messages, "stream": True}
+    if effort:
+        body["reasoning_effort"] = effort
     size = 0
     async with http.stream("POST", url, headers=headers, json=body) as reply:
         if reply.status_code != 200:

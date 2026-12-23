@@ -50,6 +50,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     nickname: Mapped[str | None]
+    alerts: Mapped[bool] = mapped_column(default=True, server_default="1")
 
 
 class DeviceSession(Base):
@@ -267,6 +268,21 @@ class AICall(Base):
     status: Mapped[str]
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
+class Alert(Base):
+    """A notice on the site. `key` keeps a repeated daily run from sending it twice."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (UniqueConstraint("owner", "key", name="one_alert"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    key: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str]
+    strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"))
+    data: Mapped[dict]
+    seen: Mapped[bool] = mapped_column(default=False, server_default="0")
     created: Mapped[datetime] = mapped_column(default=now)
 
 

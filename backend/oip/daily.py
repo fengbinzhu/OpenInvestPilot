@@ -10,6 +10,7 @@ from time import perf_counter
 from filelock import FileLock
 from sqlalchemy import select
 
+from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
 from oip.config import benchmark_code, strategy_dir
 from oip.db import Close, DailyLog, DailyState, Paper, Session, Shared, Version, engine
@@ -115,7 +116,7 @@ class Batch:
                 self.fail(k, exc)
 
 
-async def publish(day, closes, links, logs, only_accounts):
+async def publish(day, closes, links, logs, only_accounts, notify=False):
     async with Session.begin() as db:
         for close in closes.values():
             if not await db.get(Close, close.id):
@@ -141,6 +142,8 @@ async def publish(day, closes, links, logs, only_accounts):
                 await db.merge(Shared(version_id=version, close_id=close_id))
         if not only_accounts:
             await db.merge(DailyState(id=1, asof=day, pending=None))
+            if notify:
+                await rebalanced(db, day, closes, links)
         logs.append(log(day, "publish", perf_counter() - logs.timer))
         db.add_all(logs)
 
@@ -189,7 +192,8 @@ async def run(day, batch, official, papers, problem, check_time, only_accounts):
             raise RuntimeError("Every strategy calculation failed")
         logs.finish(day)
         logs.start("publish")
-        await publish(day, closes, links, logs, only_accounts)
+        recent = (date.fromisoformat(batch.end) - day).days < RECENT
+        await publish(day, closes, links, logs, only_accounts, recent)
         return True
     except Exception as exc:
         logs.append(
