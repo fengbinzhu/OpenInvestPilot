@@ -134,12 +134,13 @@ function evolutionResult(e,score,act){
   const part=(title,span,rows)=>`<tr><th colspan="3">${title} <span class="muted">${evolveSpan(span)}</span></th></tr>${rows}`;
   const names=[tr('Annualized','年化收益'),tr('Max drawdown','最大回撤'),tr('Sharpe','夏普比率')];
   const three=(x,y)=>x&&y&&!x.error&&!y.error?row(names[0],pct(x.annualized),pct(y.annualized))+row(names[1],pct(x.max_drawdown),pct(y.max_drawdown))+row(names[2],num(x.sharpe),num(y.sharpe)):`<tr><td colspan="3" class="bad">${tr('This backtest failed: ','回测失败：')}${esc(evolveProblem(x?.error||y?.error||''))}</td></tr>`;
-  const worse=a&&b&&!a.error&&!b.error&&b.annualized<a.annualized;
+  const failed=!a||!b||a.error||b.error,less=(x,y)=>x!=null&&y!=null&&y<x;
+  const worse=failed?[]:['annualized','max_drawdown','sharpe'].map((k,i)=>less(a[k],b[k])&&(currentLang==='en'?names[i].toLowerCase():names[i])).filter(Boolean);
   return `${best.note?`<p>${esc(best.note)}</p>`:''}<table class="evoTable s-num"><thead><tr><td></td><td>${tr('Original','原策略')}</td><td>${tr('Round ','第 ')}${e.best}${tr('',' 轮')}</td></tr></thead><tbody>
     ${part(tr('Evolution period','进化区间'),e.train,row(tr('Score','得分'),score(base.score),score(best.score))+three(base,best))}
     ${part(tr('Test period','检验区间'),e.test,three(a,b))}</tbody></table>
-    <p class="${worse?'bad':'muted'}">${worse?tr('It did worse than the original on later data, so it may only fit the past. Think twice before using it.','它在检验区间不如原策略，可能只是贴合了过去的行情，请谨慎采用。'):tr('Better in the past does not mean better in the future.','过去表现更好，不代表以后也会更好。')}</p>
-    ${e.adopted?`<p class="muted">${tr('Saved as ','已保存为 ')}v${e.adopted}</p>`:''}<div class="s-acts">${act('look'+e.best,tr('View changes','查看改动'))}${e.adopted?'':act('adopt',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`;
+    <p class="${failed||worse.length?'bad':'muted'}">${failed?tr('It could not be tested on later data, so nothing shows that the improvement holds.','检验没有完成，还不能说明改进在之后的行情里有效。'):worse.length?tr('Worse than the original in the test period: ','检验区间里不如原策略：')+worse.join(tr(', ','、'))+tr('. It may only fit the past.','。可能只是贴合了过去的行情，请谨慎采用。'):tr('Better in the past does not mean better in the future.','过去表现更好，不代表以后也会更好。')}</p>
+    ${e.adopted||e.copied?`<p class="muted">${e.copied?tr('Saved as a new strategy','已另存为新策略'):tr('Saved as ','已保存为 ')+'v'+e.adopted}</p>`:''}<div class="s-acts">${act('look'+e.best,tr('View changes','查看改动'))}${e.adopted||e.copied?'':act('adopt',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`;
 }
 
 async function startEvolve(goal){
@@ -176,7 +177,7 @@ studioActions.evolveCopy=async goal=>{
   }catch(e){toast(e.message)}
   finally{state.making=false}
 };
-studioActions.evo=async arg=>{
+studioActions.evo=async(arg,how)=>{
   const [name,id]=arg.split('.'),e=ws.evolutions.get(id),state=ws;
   if(!e)return;
   try{
@@ -195,15 +196,37 @@ studioActions.evo=async arg=>{
       if(dirty())return toast(tr('Save or discard your unsaved changes first.','请先保存或放弃当前未保存的改动。'));
       if(e.adopting)return;
       e.adopting=true;
-      const best=e.items.find(i=>i.n===e.best);
-      const next=await api('/evolutions/'+id+'/adopt',{note:(tr('Evolved: ','自进化：')+(best.note||tr('round ','第 ')+e.best+tr('',' 轮'))).slice(0,500)});
-      e.adopted=next.revision;
+      const best=e.items.find(i=>i.n===e.best),copy=how?.copy;
+      const next=await api('/evolutions/'+id+'/adopt',{...how,note:(tr('Evolved: ','自进化：')+(best.note||tr('round ','第 ')+e.best+tr('',' 轮'))).slice(0,500)});
+      if(copy)e.copied=next.id;else e.adopted=next.revision;
       if(state!==ws)return;
-      if(ws.last?.job)ws.before={revision:ws.v.revision,...ws.last};
+      if(!copy&&ws.last?.job)ws.before={revision:ws.v.revision,...ws.last};
       ws.autorun=next.version_id;
       if(devMode()){ws.view='test';ws.side=true}else ws.panel='test';
       showPilot(next.id,true);
     }
-  }catch(err){toast(evolveProblem(err.message))}
+  }catch(err){
+    if(err.data?.latest&&state===ws&&$('studio'))evolveConflict(e,err.data.latest);
+    else toast(evolveProblem(err.message));
+  }
   finally{e.adopting=false}
 };
+// The strategy got a newer version while the evolution ran. Saving on top would drop those edits.
+function evolveConflict(e,latest){
+  const d=$('modal'),now='v'+latest.revision,best=tr('round ','第 ')+e.best+tr('',' 轮');
+  d.innerHTML=`<div class="bar"><h2>${tr('This strategy has a newer version','策略已有新版本')} ${now}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
+    <p>${tr(`The evolution started before ${now}. Its result does not contain the edits made in ${now}.`,`自进化开始时还没有 ${now}，它的结果不包含 ${now} 里的修改。`)}</p>
+    <div class="s-acts"><button type="button" data-pick="copy" class="dark">${tr('Save as a new strategy','另存为新策略')}</button><button type="button" data-pick="look">${tr('Compare with '+now,'与 '+now+' 对比')}</button><button type="button" data-pick="onto">${tr('Replace ','替换 ')}${now}</button></div>`;
+  if(!d.open)d.showModal();
+  d.querySelectorAll('[data-pick]').forEach(b=>b.onclick=async()=>{
+    const pick=b.dataset.pick,state=ws;
+    d.close();
+    if(pick!=='look')return studioActions.evo('adopt.'+e.id,pick==='copy'?{copy:true}:{onto:latest.version_id});
+    try{
+      const [a,c]=await Promise.all([api('/versions/'+latest.version_id+'/code'),api('/evolutions/'+e.id+'/rounds/'+e.best)]);
+      if(state!==ws||!$('studio'))return;
+      const text=x=>x.code.replace(/\r\n/g,'\n');
+      peek({title:now+' → '+best,rows:lineDiff(text(a),text(c))});
+    }catch(err){toast(err.message)}
+  });
+}

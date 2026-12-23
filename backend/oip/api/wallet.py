@@ -76,15 +76,24 @@ def worth(paper, close):
     return paper.amount / 100 * (close.metrics["nav"] if close else 1)
 
 
-def sale_cost(close):
-    """Fees and slippage for selling everything at the last close, in yuan."""
+def sale_rates(close):
+    """Slippage and fees, as shares of what is sold at the last close."""
     engine = close.snapshot["engine"]
-    share = (
-        engine["commission_rate"]
-        + engine["stamp_tax_rate"]
-        + engine["slippage"]["value"]
+    return (
+        engine["slippage"]["value"],
+        engine["commission_rate"] + engine["stamp_tax_rate"],
     )
-    return (close.metrics["final_value"] - close.cash) * share
+
+
+def returns(paper, close, fx):
+    """Cents that come back when everything is sold now."""
+    if paper.proceeds is not None:
+        return paper.proceeds
+    if not close:
+        return paper.amount
+    cost = (close.metrics["final_value"] - close.cash) * sum(sale_rates(close))
+    back = Decimal(worth(paper, close)) - Decimal(cost) / fx
+    return max(0, int((back * 100).to_integral_value(ROUND_HALF_UP)))
 
 
 async def redeem(id, user, **kwargs):
@@ -98,12 +107,8 @@ async def redeem(id, user, **kwargs):
         if p.closed:
             return {"detail": "This investment is already closed"}, 409
         close = await db.get(Close, p.close_id) if p.close_id else None
-        proceeds = p.amount
-        if close:
-            back = Decimal(worth(p, close))
-            wallet = await db.get(Wallet, user)
-            back -= Decimal(sale_cost(close)) / wallet.rate
-            proceeds = max(0, int((back * 100).to_integral_value(ROUND_HALF_UP)))
+        wallet = await db.get(Wallet, user)
+        proceeds = returns(p, close, wallet.rate)
         state = await db.get(DailyState, 1)
         day = close.day if close else (state and state.asof) or now().date()
         # Frozen accounts are left alone by the daily run.
@@ -149,6 +154,7 @@ def extract(close):
             {**p, "cost": book[p["symbol"]][1]}
             for p in read(ref, "positions").get(last, [])
         ],
+        "rates": sale_rates(close),
         "realized": {k: v[2] for k, v in book.items()},
         "trades": trades,
         "names": read(ref, "snapshot")["names"],
@@ -204,6 +210,22 @@ def total_curve(initial, rows, data):
     return points
 
 
+def final_sales(paper, series):
+    """The share sales behind a redemption. The strategy itself never made them."""
+    slip, fees = series["rates"]
+    return [
+        {
+            "side": "sell",
+            "date": paper.closed.isoformat(),
+            "symbol": x["symbol"],
+            "quantity": x["quantity"],
+            "price": x["close"] * (1 - slip),
+            "fee": x["quantity"] * x["close"] * fees,
+        }
+        for x in series["positions"]
+    ]
+
+
 def holdings(rows, data, fx, total):
     """Shares held by all running investments together, and the profit per share."""
     held, gains = {}, defaultdict(float)
@@ -219,6 +241,7 @@ def holdings(rows, data, fx, total):
             value, cost = x["quantity"] * x["close"], x["cost"]
             gains[x["symbol"]] += (value - cost) / fx
             if p.closed:
+                gains[x["symbol"]] -= value * sum(s["rates"]) / fx
                 continue
             row = held.setdefault(
                 x["symbol"],
@@ -247,7 +270,11 @@ def holdings(rows, data, fx, total):
     ]
     symbols.sort(key=lambda r: -r["pnl"])
     if len(symbols) > 10:
-        symbols = symbols[:5] + symbols[-5:]
+        # The rest is one row, so the list still adds up to the whole profit.
+        rest = symbols[5:-5]
+        pnl = round(fsum(r["pnl"] for r in rest), 2)
+        middle = {"symbol": None, "count": len(rest), "pnl": pnl}
+        symbols = [*symbols[:5], middle, *symbols[-5:]]
     return positions, symbols
 
 
@@ -316,6 +343,7 @@ async def history(user, kind=None, offset=0, limit=50, **kwargs):
                     )
             if c and kind != "cash":
                 s = data[c.id]
+                trades = s["trades"] + (final_sales(p, s) if p.closed else [])
                 items += [
                     {
                         **base,
@@ -328,7 +356,7 @@ async def history(user, kind=None, offset=0, limit=50, **kwargs):
                         "fee": t["fee"] / fx,
                         "value": t["quantity"] * t["price"] / fx,
                     }
-                    for t in s["trades"]
+                    for t in trades
                 ]
         # Later entries of one day happened later, so reverse the whole order.
         items.sort(key=lambda i: i["date"] or "9999")

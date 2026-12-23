@@ -1,5 +1,6 @@
 """Use a disposable database and a separate synthetic fixture tree."""
 
+import asyncio
 import os
 import secrets
 import subprocess
@@ -79,6 +80,43 @@ def setup():
             logger.removeHandler(handler)
             handler.close()
     temp.cleanup()
+
+
+seeded = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def fresh(setup):
+    """Each file starts from the seeded tables. Published days never move backwards,
+    so one file would otherwise decide which days the next one can still use."""
+    from oip.db import Base, engine
+    from sqlalchemy import text
+
+    async def reset():
+        tables = Base.metadata.sorted_tables
+        async with engine.begin() as db:
+            if not seeded:
+                for t in tables:
+                    rows = (await db.execute(t.select())).mappings()
+                    seeded[t.name] = [dict(r) for r in rows]
+                return
+            # Versions and comments refer to rows of their own table.
+            mysql = engine.dialect.name == "mysql"
+            if mysql:
+                await db.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+            for t in reversed(tables):
+                await db.execute(t.delete())
+            for t in tables:
+                if seeded[t.name]:
+                    await db.execute(t.insert(), seeded[t.name])
+            if mysql:
+                await db.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+
+    async def run():
+        await reset()
+        await engine.dispose()
+
+    asyncio.run(run())
 
 
 @pytest.fixture(autouse=True)

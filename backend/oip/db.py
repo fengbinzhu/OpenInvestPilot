@@ -150,7 +150,10 @@ class ExactDocument(TypeDecorator):
         return json.dumps(value, allow_nan=False) if dialect.name == "mysql" else value
 
     def process_result_value(self, value, dialect):
-        return json.loads(value) if dialect.name == "mysql" else value
+        # An outer join without a match has no document at all.
+        if value is None or dialect.name != "mysql":
+            return value
+        return json.loads(value)
 
 
 class Result(Base):

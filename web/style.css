@@ -631,8 +631,10 @@ nav button{font-size:14px}
 @media(max-width:600px){
  .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(7){display:none}
 
- #pilotRows .sid{width:clamp(120px,41vw,252px);min-width:0;gap:2px}
- #pilotHead th button{gap:3px}
+ #pilotRows .sid{width:clamp(112px,36vw,252px);min-width:0;gap:2px}
+ #pilotHead th button{gap:3px;white-space:normal;text-align:right}
+ #pilotHead th:first-child button{text-align:left}
+ #pilotHead .icon{flex:none}
 
  #pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{min-width:0}
 
@@ -1034,7 +1036,7 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
  .rowHead{display:none}
  .rowItem{grid-template-columns:1fr auto auto;gap:10px 14px;padding:15px 16px}
  .rowItem:first-of-type{border-top:0}
- .rowItem .sid{grid-column:1/3}
+ .rowItem .sid{grid-column:1/-1;grid-row:1;padding-right:34px}
  .rowItem .go{grid-column:3;grid-row:1}
  .rowItem .cell.spark{display:none}
  .rowItem .cell:not(.go,.spark,.wide):before{content:attr(data-label);display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
@@ -1617,6 +1619,12 @@ footer .brand svg.logo{height:17px!important}
 .gainBars i.neg:after{background:var(--neg);left:auto;right:50%}
 .gainBars b{text-align:right;font-weight:600}
 .rowItem .key small{font-size:12px}
+@media(max-width:760px){
+ .rowItem .identity small{flex-wrap:wrap;row-gap:0;overflow:visible}
+ .walletTabs{width:100%}
+ .walletTabs button[class],.walletTabs button:not(.on){flex:1!important;justify-content:center;padding:7px 4px!important}
+ .walletTabs :is(.icon,.n){display:none}
+}
 #paperForm strong small{display:block;font-weight:400;margin-top:4px}
 .paperShares{display:flex;gap:6px;margin-top:6px}
 .paperShares button{flex:1;height:28px;border:1px solid var(--line);border-radius:99px;font-size:12.5px}

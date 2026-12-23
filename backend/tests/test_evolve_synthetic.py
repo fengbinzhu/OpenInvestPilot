@@ -1,6 +1,8 @@
 import asyncio
 import json
 import re
+from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from oip import evolve, worker
@@ -221,6 +223,53 @@ async def test_evolution(monkeypatch, quick):
         code = await c.get(f"/api/versions/{saved.json()['version_id']}/code")
         best = await c.get(f"/api/evolutions/{job}/rounds/{done['best']}")
         assert code.json()["code"] == best.json()["code"]
+
+
+async def test_newer_version_is_not_replaced_silently(monkeypatch, quick):
+    Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        v, r = await begin(c)
+        job = r.json()["id"]
+        assert await evolve.once()
+        edited = GOOD + "\n# My own edit\n"
+        url = f"/api/versions/{v['version_id']}/edit"
+        mine = (await c.post(url, json={"note": "Mine", "code": edited})).json()
+        adopt = f"/api/evolutions/{job}/adopt"
+        for body in ({}, {"onto": v["version_id"]}):
+            r = await c.post(adopt, json={"note": "Evolved", **body})
+            assert r.status_code == 409
+            newer = {"version_id": mine["version_id"], "revision": 2}
+            assert r.json()["latest"] == newer
+        # As a strategy of its own it leaves the edited one alone.
+        copy = await c.post(adopt, json={"note": "Evolved", "copy": True})
+        assert copy.status_code == 201, copy.text
+        assert copy.json()["id"] != v["id"] and copy.json()["mine"]
+        now = (await c.get("/api/strategies/" + v["id"])).json()
+        assert now["version_id"] == mine["version_id"]
+        assert (await c.post(adopt, json={"note": "Again"})).status_code == 409
+
+        v, r = await begin(c)
+        assert await evolve.once()
+        url = f"/api/versions/{v['version_id']}/edit"
+        mine = (await c.post(url, json={"note": "Mine", "code": edited})).json()
+        adopt = f"/api/evolutions/{r.json()['id']}/adopt"
+        body = {"note": "Evolved", "onto": mine["version_id"]}
+        saved = await c.post(adopt, json=body)
+        assert saved.status_code == 201 and saved.json()["revision"] == 3
+
+
+def test_default_periods_are_always_valid():
+    first = date(2024, 6, 3)
+    for n in (180, 200, 218, 236, 400):
+        days = [(first + timedelta(days=k)).isoformat() for k in range(n)]
+        market = SimpleNamespace(first=days[0], last=days[-1], dates=days)
+        train, test = evolve.ranges(market)
+        assert evolve.valid(market, train, test) is None, n
+    # Long history that ends soon after the usual start of the test period.
+    days = [(date(2018, 1, 1) + timedelta(days=k)).isoformat() for k in range(2200)]
+    market = SimpleNamespace(first=days[0], last=days[-1], dates=days)
+    assert evolve.valid(market, *evolve.ranges(market)) is None
 
 
 async def test_evolution_resumes_and_cancels(monkeypatch, quick):

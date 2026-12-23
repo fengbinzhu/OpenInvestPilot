@@ -119,11 +119,22 @@ async def test_account_lifecycle(market):
         assert (await account(b))["total"] == 1_000_000
         sold = (await a.post(url)).json()
         assert sold["closed"] == day(10)
+        assert sold["proceeds"] == rows[first["id"]]["returns"]
         assert 0 < sold["proceeds"] <= rows[first["id"]]["value"]
         assert (await a.post(url)).status_code == 409
         after = await account(a)
         assert after["cash"] == pytest.approx(700_000 + sold["proceeds"], abs=0.001)
         assert after["curve"][-1]["total"] == pytest.approx(after["total"], abs=0.02)
+        # The costs of selling are part of the profit by share and of the history.
+        assert sum(s["pnl"] for s in after["symbols"]) == pytest.approx(
+            after["pnl"], abs=0.1
+        )
+        trades = (await a.get("/api/portfolio/history?kind=trade&limit=200")).json()
+        mine = [i for i in trades["items"] if i["paper"] == first["id"]]
+        flow = sum(
+            (1 if i["kind"] == "sell" else -1) * i["value"] - i["fee"] for i in mine
+        )
+        assert flow == pytest.approx(sold["proceeds"] - 200_000, abs=0.1)
 
         # A sold investment no longer moves, the other one does.
         assert await process(end=day(11)) == 1
@@ -150,6 +161,16 @@ async def test_account_lifecycle(market):
             "invest",
             "redeem",
         ]
+
+
+def test_missing_documents():
+    """An investment without a result yet joins to nothing."""
+    from oip.db import ExactDocument
+    from sqlalchemy.dialects import mysql, sqlite
+
+    for dialect in (mysql.dialect(), sqlite.dialect()):
+        assert ExactDocument().process_result_value(None, dialect) is None
+    assert ExactDocument().process_result_value("[1]", mysql.dialect()) == [1]
 
 
 async def test_cash_is_spent_once(market):

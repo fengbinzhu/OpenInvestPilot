@@ -14,7 +14,7 @@ from starlette.responses import Response
 
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, visible
-from oip.api.wallet import MINIMUM, local, opened, pay, worth
+from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
 from oip.db import (
     Close,
     DailyState,
@@ -166,7 +166,7 @@ async def profile(id, user, body, **kwargs):
         return await describe(db, user, project, version)
 
 
-def summary(p, project, version, close):
+def summary(p, project, version, close, fx):
     item = {
         "id": p.id,
         "name": project.name,
@@ -181,6 +181,7 @@ def summary(p, project, version, close):
         "asof": None,
         "amount": None if p.amount is None else p.amount / 100,
         "value": None if p.amount is None else round(worth(p, close), 2),
+        "returns": None if p.amount is None else returns(p, close, fx) / 100,
         "closed": iso(p.closed),
     }
     if close:
@@ -194,7 +195,7 @@ def summary(p, project, version, close):
 
 
 async def accounts(user):
-    await opened(user)
+    wallet = await opened(user)
     async with Session() as db:
         query = (
             select(Paper, Project, Version, Close)
@@ -205,7 +206,7 @@ async def accounts(user):
             .where(Paper.owner == user)
             .order_by(Paper.start, Paper.id)
         )
-        return [summary(*row) for row in (await db.execute(query)).all()]
+        return [summary(*row, wallet.rate) for row in (await db.execute(query)).all()]
 
 
 async def create_account(user, body, **kwargs):
@@ -268,7 +269,7 @@ async def create_account(user, body, **kwargs):
             return {"detail": "Not enough available cash"}, 409
         db.add(account)
         await db.flush()
-        return summary(account, *pair, None), 201
+        return summary(account, *pair, None, wallet.rate), 201
 
 
 async def account(id, user, day=None):

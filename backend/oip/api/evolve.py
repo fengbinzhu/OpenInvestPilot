@@ -9,9 +9,10 @@ from oip import evolve
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, readable, visible
 from oip.api.studio import lookup
+from oip.config import strategy_dir
 from oip.db import Job, Session, User, Version, now
 from oip.market import current_market
-from oip.projects import revision
+from oip.projects import create, revision
 
 ACTIVE = ("queued", "running")
 
@@ -142,7 +143,11 @@ async def cancel(id, user, **kwargs):
 
 
 async def adopt(id, user, body, **kwargs):
-    """Save the winner as a new version on top of the latest one."""
+    """Save the winner as a new version, or as a strategy of its own.
+
+    It was made from the version the evolution started with. If the strategy moved on
+    since then, saving replaces those edits, so the caller has to name the version.
+    """
     async with Session.begin() as db:
         # Serialize edits, including on SQLite which ignores FOR UPDATE.
         await db.execute(
@@ -160,14 +165,30 @@ async def adopt(id, user, body, **kwargs):
         if not pair or pair[0].owner != user or not readable(*pair):
             return missing
         project, latest = pair
-        if job.snapshot.get("adopted"):
+        if job.snapshot.get("adopted") or job.snapshot.get("copied"):
             return {"detail": "Already saved as a version"}, 409
+        copy = body.get("copy")
+        if not copy and latest.id not in (base.id, body.get("onto")):
+            newer = {"version_id": latest.id, "revision": latest.revision}
+            return {"detail": "Newer version", "latest": newer}, 409
         text = await asyncio.to_thread(evolve.read, id, job.snapshot["best"])
+        if copy:
+            project, latest = await create(
+                db,
+                strategy_dir() / base.code_ref,
+                project.name[:115] + " (copy)",
+                base.pool,
+                base.params,
+                base.limits,
+                user,
+                base,
+            )
         try:
             saved = await asyncio.to_thread(revision, latest, text, body["note"])
         except ValueError as e:
             return {"detail": str(e)}, 400
         db.add(saved)
         await db.flush()
-        job.snapshot = {**job.snapshot, "adopted": saved.revision}
+        done = {"copied": project.id} if copy else {"adopted": saved.revision}
+        job.snapshot = {**job.snapshot, **done}
         return await describe(db, user, project, saved), 201

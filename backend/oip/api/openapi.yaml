@@ -348,15 +348,19 @@ paths:
               required: [note]
               properties:
                 note: {type: string, minLength: 1, maxLength: 500}
+                onto: {type: string, maxLength: 36, description: The newer version the user agreed to replace}
+                copy: {type: boolean, description: Save as a new strategy instead}
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '404': {description: Resource not visible or nothing better was found}
-        '409': {description: Already adopted}
+        '409': {description: "Already adopted, or the strategy has a newer version, named in `latest`"}
   /alerts:
     get:
       operationId: oip.api.alerts.items
+      parameters:
+        - {name: before, in: query, schema: {type: integer, minimum: 1}, description: Only notices older than this one}
       responses:
-        '200': {description: "Own notices, newest first, and the unread count"}
+        '200': {description: "Up to 50 own notices, newest first, whether older ones exist, and the unread count"}
   /alerts/read:
     post:
       operationId: oip.api.alerts.read
@@ -365,9 +369,9 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: integer, minimum: 0}}}
+            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: integer, minimum: 0}, since: {type: integer, minimum: 0}}}
       responses:
-        '200': {description: Marked as read up to this notice}
+        '200': {description: "Marked as read up to this notice, from `since` if given"}
   /me/alerts:
     post:
       operationId: oip.api.alerts.switch

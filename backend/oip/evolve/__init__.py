@@ -56,9 +56,12 @@ def ranges(market):
     """Default periods, cut to the data that exists."""
     first, last = market.first, market.last
     train, test = list(TRAIN), [TEST[0], min(TEST[1], last)]
-    if first > TRAIN[0] or last <= TEST[0]:
+    if first > TRAIN[0] or valid(market, train, test):
         days = sorted(d for d in market.dates if first <= d <= last)
+        # Three quarters to train, but both periods get their minimum first.
         cut = len(days) * 3 // 4
+        if len(days) >= sum(DAYS):
+            cut = max(DAYS[0], min(cut, len(days) - DAYS[1]))
         train, test = [days[0], days[cut - 1]], [days[cut], last]
     return train, test
 

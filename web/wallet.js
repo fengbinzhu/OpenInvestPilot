@@ -17,7 +17,7 @@ function walletArea(w,papers,labels,paperRow){
   const last=moves(w).at(-1),fact=(label,body,hint='')=>`<div><small>${label}${hint}</small><b>${body}</b></div>`;
   const running=papers.filter(p=>!p.closed),closed=papers.filter(p=>p.closed);
   const shares=[...running.filter(p=>p.amount!=null).map(p=>({label:p.name,value:p.value,color:colors[hash(p.strategy_id)%colors.length]})),{label:tr('Available cash','可用现金'),value:w.cash,color:'var(--edge)'}];
-  const tabs={plans:['layers',tr('Strategies','策略')+' · '+running.length],held:['pilot',tr('Positions','持仓')+' · '+w.positions.length],profit:['chart',tr('P/L analysis','收益分析')],log:['clock',tr('History','历史记录')]};
+  const tabs={plans:['layers',tr('Strategies','策略')+`<span class="n"> · ${running.length}</span>`],held:['pilot',tr('Positions','持仓')+`<span class="n"> · ${w.positions.length}</span>`],profit:['chart',tr('P/L','收益')+`<span class="n">${tr(' analysis','分析')}</span>`],log:['clock',tr('History','历史')+`<span class="n">${tr('','记录')}</span>`]};
   return `<div class="walletTop"><div class="panel walletSum">
       <small>${tr('Total assets','总资产')} · USD ${rateTip(w)}</small><strong>${usd(w.total)}</strong>
       <div class="walletGain">${last?fact(tr('Latest day','当日盈亏'),`<span class="${signed(last.day)}">${gain(last.day)}</span>`,' · '+last.date):''}${fact(tr('Total P/L','累计盈亏'),`<span class="${signed(w.pnl)}">${gain(w.pnl)} <em>${percentShort(w.pnl/w.initial)}</em></span>`)}</div>
@@ -25,14 +25,14 @@ function walletArea(w,papers,labels,paperRow){
       <div class="walletFacts">${fact(tr('Available cash','可用现金'),usd(w.cash,0))}${fact(tr('In strategies','策略市值'),usd(w.invested,0))}${w.waiting?fact(tr('Waiting to start','等待开始'),usd(w.waiting,0),' '+tip('clock',tr('Starts with the next daily update','下一次盘后更新时开始'))):''}${fact(tr('Starting money','初始资金'),usd(w.initial,0))}</div>
       <button class="dark" onclick="browseMarket()">${ic('plus')}${tr('Invest in a strategy','选择策略投资')}</button></div>
     <div class="panel walletChart" id="walletChart"></div></div>
-    <div class="marketTabs walletTabs">${Object.entries(tabs).map(([k,[icon,label]])=>`<button data-wallet="${k}" onclick="walletTab('${k}')">${ic(icon)}${label}</button>`).join('')}</div>
+    <div class="marketTabs walletTabs">${Object.entries(tabs).map(([k,[icon,label]])=>`<button data-wallet="${k}" onclick="walletTab('${k}')">${ic(icon)}<span>${label}</span></button>`).join('')}</div>
     <div data-pane="plans">${running.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),...labels,'')}${running.map(paperRow).join('')}</div>`:emptyPortfolio(tr('Pick a strategy and decide how much to invest.','选一个策略，决定投入多少资金。'))}
       ${closed.length?`<details class="fold"><summary>${ic('check')}<b>${tr('Closed','已结束')}</b><span>${closed.length}</span>${ic('down')}</summary><div class="rows">${closed.map(paperRow).join('')}</div></details>`:''}</div>
     <div data-pane="held">${heldTable(w)}</div><div data-pane="profit">${profitPane(w,papers)}</div><div data-pane="log" id="walletLog"></div>`;
 }
 function bindWallet(){
   if(!$('walletChart'))return;
-  walletView.items=[];walletView.count=0;
+  Object.assign(walletView,{items:[],count:0,turn:null});
   paintWalletChart();walletTab(walletView.tab);
 }
 function walletTab(k){
@@ -68,21 +68,36 @@ function profitPane(w,papers){
   return `<div class="topMetrics walletStats">${stats.map(([k,v,c])=>`<div><small>${k}</small><b class="${c}">${v}</b></div>`).join('')}</div>
     <div class="panel"><h3>${tr('Monthly P/L','月度盈亏')} · USD</h3><div class="scroll"><table class="monthGrid"><thead><tr><th></th>${Array.from({length:12},(_,i)=>`<th>${i+1}${tr('','月')}</th>`).join('')}<th>${tr('Year','全年')}</th></tr></thead><tbody>${years.map(y=>`<tr><th>${y}</th>${Array.from({length:12},(_,i)=>cell(y+'-'+String(i+1).padStart(2,'0'))).join('')}<td class="sum ${signed(sum(y))}">${gain(sum(y),0).replace('$','')}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="gainGrid"><div class="panel"><h3>${tr('P/L by strategy','各策略盈亏')}</h3>${gainBars(parts)}</div>
-    <div class="panel"><h3>${tr('P/L by instrument','各标的盈亏')} ${tip('info',tr('Realized and unrealized, after fees. With more than ten, the five best and five worst are shown.','含已实现与浮动盈亏，已扣费用。超过十只时显示盈利和亏损各五只。'))}</h3>${w.symbols.length?gainBars(w.symbols.map(s=>({label:instrument(s.symbol,{[s.symbol]:s.name}),pnl:s.pnl}))):`<p class="none">${tr('No trades yet','暂无成交')}</p>`}</div></div>`;
+    <div class="panel"><h3>${tr('P/L by instrument','各标的盈亏')} ${tip('info',tr('Realized and unrealized, after fees. With more than ten, the five best and five worst are listed and the others are added up.','含已实现与浮动盈亏，已扣费用。超过十只时列出盈利和亏损各五只，其余合并为一行。'))}</h3>${w.symbols.length?gainBars(w.symbols.map(s=>({label:s.symbol?instrument(s.symbol,{[s.symbol]:s.name}):tr(`${s.count} others`,`其余 ${s.count} 只`),pnl:s.pnl}))):`<p class="none">${tr('No trades yet','暂无成交')}</p>`}</div></div>`;
 }
 async function walletLog(kind=walletView.kind){
-  const v=walletView,serial=viewSerial;
+  const v=walletView,turn={kind};
+  // One page at a time, and only the latest request may add rows.
+  if(v.turn?.kind===kind)return;
+  v.turn=turn;
   if(kind!==v.kind)Object.assign(v,{kind,items:[],count:0});
+  const more=$('walletLog').querySelector('.more');
+  if(more)more.disabled=true;
   try{
     const got=await api(`/portfolio/history?offset=${v.items.length}${kind?'&kind='+kind:''}`);
-    if(serial!==viewSerial||kind!==v.kind||!$('walletLog'))return;
+    if(turn!==v.turn||!$('walletLog'))return;
     v.items.push(...got.items);v.count=got.total;
-  }catch(e){if(serial===viewSerial)toast(e.message);return}
+  }catch(e){if(turn===v.turn){toast(e.message);if(more)more.disabled=false}return}
+  finally{if(turn===v.turn)v.turn=null}
   const names={invest:['arrow',tr('Invest','投入策略')],redeem:['reply',tr('Sell and return','卖出收回')],cancel:['close',tr('Cancelled','取消投资')],buy:['',tr('Buy','买入')],sell:['',tr('Sell','卖出')]};
-  const rows=v.items.map(i=>[i.date||tr('Next session','下一交易日'),`<span class="${i.kind==='buy'?'pos':i.kind==='sell'?'neg':''}">${names[i.kind][0]?ic(names[i.kind][0])+' ':''}${names[i.kind][1]}</span>`,i.symbol?instrument(i.symbol,{[i.symbol]:i.name}):'—',i.symbol?Number(i.quantity).toLocaleString('en-US')+' × '+i.price.toFixed(2):'—',usd(i.value,i.symbol?0:2),i.symbol?usd(i.fee):'—',`<span class="strategyName">${esc(i.strategy)}</span>`]);
+  const rows=v.items.map(i=>[i.date||tr('Next session','下一交易日'),`<span class="${i.kind==='buy'?'pos':i.kind==='sell'?'neg':''}">${names[i.kind][0]?ic(names[i.kind][0])+' ':''}${names[i.kind][1]}</span>`,i.symbol?instrument(i.symbol,{[i.symbol]:i.name}):'—',i.symbol?Number(i.quantity).toLocaleString('en-US')+' × '+i.price.toFixed(2):'—',usd(i.value),i.symbol?usd(i.fee):'—',`<span class="strategyName">${esc(i.strategy)}</span>`]);
   $('walletLog').innerHTML=`<div class="bar"><div class="row presets">${[['',tr('All','全部')],['cash',tr('Money','资金')],['trade',tr('Trades','成交')]].map(([k,n])=>`<button class="${k===v.kind?'on':''}" aria-pressed="${k===v.kind}" onclick="walletLog('${k}')">${n}</button>`).join('')}</div><small>${v.count.toLocaleString('en-US')} ${tr('records','条记录')}</small></div>
     ${rows.length?plain([tr('Date','日期'),tr('Type','类型'),tr('Instrument','标的'),tr('Quantity × price','数量 × 价格')+' '+tip('info',tr('Back-adjusted price in yuan','后复权价格，人民币')),tr('Amount','金额')+' USD',tr('Fee','费用')+' USD',tr('Strategy','策略')],rows):`<p class="none">${tr('No records yet','暂无记录')}</p>`}
     ${v.items.length<v.count?`<button class="more" onclick="walletLog()">${tr('Show more','显示更多')}</button>`:''}`;
+}
+// Round steps, and one unit with enough digits that no two labels are the same.
+function axis(lo,hi){
+  const raw=(hi-lo)/4,ten=10**Math.floor(Math.log10(raw)),step=Math.max(.01,[1,2,ten<.05?2:2.5,5,10].map(k=>k*ten).find(k=>k>=raw*.999));
+  const ticks=[];
+  for(let k=Math.floor(lo/step+1e-6);k<=Math.ceil(hi/step-1e-6);k++)ticks.push(k*step);
+  const top=Math.max(...ticks.map(Math.abs)),digits=u=>[0,1,2,3].find(d=>{const n=step/u*10**d;return n>.99&&Math.abs(n-Math.round(n))<1e-6});
+  const [unit,mark]=[[1e6,'M',3],[1e3,'k',2]].find(([u,,most])=>top>=u&&digits(u)<=most)||[1,''],d=digits(unit)??2;
+  return {ticks,label:n=>(n<0?'-':'')+'$'+(Math.abs(n)/unit).toLocaleString('en-US',{minimumFractionDigits:n?d:0,maximumFractionDigits:n?d:0})+(n?mark:'')};
 }
 function paintWalletChart(){
   const box=$('walletChart'),w=wallet,all=moves(w),{chart,range}=walletView;
@@ -94,20 +109,21 @@ function paintWalletChart(){
   // Keep the zero line in view for profit, so a gain never looks like a loss.
   let lo=Math.min(...v),hi=Math.max(...v);
   if(chart!=='total'){lo=Math.min(lo,0);hi=Math.max(hi,0)}
-  if(hi-lo<1){lo-=1000;hi+=1000}
-  const W=Math.max(280,box.clientWidth-parseFloat(getComputedStyle(box).paddingLeft)*2),H=W<500?170:260,x=i=>58+(pts.length>1?i/(pts.length-1):.5)*(W-60),y=n=>16+H-(n-lo)/(hi-lo)*H,path=v.map((n,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(n).toFixed(1)).join('');
-  const short=n=>Math.abs(n)>=1e6?'$'+(n/1e6).toFixed(hi-lo<2e4?3:2)+'M':(n<0?'-':'')+'$'+(Math.abs(n)/1e3).toFixed(hi-lo<2e4?1:0)+'k';
-  const width=Math.max(1,(W-60)/pts.length*.7),shown=base>=lo&&base<=hi;
+  if(hi-lo<.04){lo-=1;hi+=1}
+  const {ticks,label}=axis(lo,hi),marks=ticks.map(label),left=10+Math.max(...marks.map(m=>m.length))*7;
+  lo=ticks[0];hi=ticks.at(-1);
+  const W=Math.max(280,box.clientWidth-parseFloat(getComputedStyle(box).paddingLeft)*2),H=W<500?170:260,x=i=>left+(pts.length>1?i/(pts.length-1):.5)*(W-left-2),y=n=>16+H-(n-lo)/(hi-lo)*H,path=v.map((n,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(n).toFixed(1)).join('');
+  const width=Math.max(1,(W-left-2)/pts.length*.7),shown=base>=lo&&base<=hi;
   box.innerHTML=head(true)+`<div class="walletRead" aria-live="off"></div><svg viewBox="0 0 ${W} ${H+48}" role="img" aria-label="${modes[chart]}">
-    ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M58 ${(16+H-H*r).toFixed(1)}H${W}"/><text x="0" y="${(21+H-H*r).toFixed(1)}">${short(lo+(hi-lo)*r)}</text>`).join('')}
+    ${ticks.map((n,i)=>`<path stroke="var(--line)" d="M${left} ${y(n).toFixed(1)}H${W}"/><text x="0" y="${(y(n)+5).toFixed(1)}">${marks[i]}</text>`).join('')}
     ${chart==='day'?v.map((n,i)=>`<rect class="${n<0?'neg':'pos'}" x="${(x(i)-width/2).toFixed(1)}" y="${Math.min(y(n),y(0)).toFixed(1)}" width="${width.toFixed(1)}" height="${Math.max(.6,Math.abs(y(n)-y(0))).toFixed(1)}"/>`).join('')
       :`<defs><linearGradient id="walletFill" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".2"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient></defs><path fill="url(#walletFill)" d="${path}L${x(v.length-1)} ${16+H}L${x(0)} ${16+H}Z"/><path fill="none" stroke="var(--blue)" stroke-width="2.200" stroke-linejoin="round" d="${path}"/>${v.length===1?`<circle cx="${x(0)}" cy="${y(v[0])}" r="4" fill="var(--blue)"/>`:''}`}
-    ${shown?`<path stroke="var(--faint)" stroke-dasharray="4 4" d="M58 ${y(base).toFixed(1)}H${W}"/>`:''}<path class="at" stroke="var(--ink)" stroke-dasharray="3 4"/>
-    <text x="58" y="${H+40}">${pts[0].date}</text><text x="${W}" y="${H+40}" text-anchor="end">${pts.at(-1).date}</text></svg>`;
+    ${shown?`<path stroke="var(--faint)" stroke-dasharray="4 4" d="M${left} ${y(base).toFixed(1)}H${W}"/>`:''}<path class="at" stroke="var(--ink)" stroke-dasharray="3 4"/>
+    <text x="${left}" y="${H+40}">${pts[0].date}</text><text x="${W}" y="${H+40}" text-anchor="end">${pts.at(-1).date}</text></svg>`;
   const svg=box.querySelector('svg'),read=box.querySelector('.walletRead');
   const show=i=>{const p=pts[i];read.innerHTML=`<span>${p.date}</span><span>${modes.total} <b>${usd(p.total)}</b></span><span>${modes.pnl} <b class="${signed(p.pnl)}">${gain(p.pnl)}</b></span><span>${modes.day} <b class="${signed(p.day)}">${gain(p.day)}</b></span>`};
   show(pts.length-1);
-  svg.onpointermove=e=>{const r=svg.getBoundingClientRect(),i=Math.round(Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*W-58)/(W-60)))*(pts.length-1));svg.querySelector('.at').setAttribute('d',`M${x(i)} 12V${16+H}`);show(i)};
+  svg.onpointermove=e=>{const r=svg.getBoundingClientRect(),i=Math.round(Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*W-left)/(W-left-2)))*(pts.length-1));svg.querySelector('.at').setAttribute('d',`M${x(i)} 12V${16+H}`);show(i)};
   svg.onpointerleave=()=>{svg.querySelector('.at').removeAttribute('d');show(pts.length-1)};
 }
 
@@ -128,8 +144,8 @@ async function openPaper(){
     $('paperShares').onclick=e=>{const b=e.target.closest('[data-share]');if(b)input.value=b.dataset.share};
   }catch(e){toast(e.message)}
 }
-async function redeemPaper(id,started,value){
-  if(!confirm(started?tr('Sell everything at the last close and return about ','按最近收盘价全部卖出，约 ')+usd(value,0)+tr(' to your cash, less trading costs?',' 回到可用现金（会扣除交易费用）。确认卖出？'):tr('Cancel this investment and return ','取消这笔投资，退回 ')+usd(value,0)+tr('?','？')))return;
+async function redeemPaper(id,day,value,back){
+  if(!confirm(day?tr(`Sell everything at the close of ${day}?`,`按 ${day} 收盘价全部卖出？`)+'\n\n'+[[tr('Market value','市值'),value],[tr('Commission, stamp tax and slippage','佣金、印花税和滑点'),back-value],[tr('Returned to your cash','回到可用现金'),back]].map(([k,n])=>k+tr(': ','：')+usd(n)).join('\n'):tr('Cancel this investment and return ','取消这笔投资，退回 ')+usd(value)+tr('?','？')))return;
   try{
     const got=await api('/papers/'+id+'/redeem',null);
     toast(usd(got.proceeds)+tr(' returned to your cash',' 已回到可用现金'));
