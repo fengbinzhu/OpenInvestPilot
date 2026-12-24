@@ -343,7 +343,7 @@ async function paintOverlap(day){
       <div class="scroll"><table><thead><tr><th>${tr('Pair','组合')}</th><th>${tr('Overlap','当日重合度')}</th><th>${tr('Average','区间均值')}</th><th>${tr('Common holdings','共同持有')}</th></tr></thead>
       <tbody>${got.pairs.map(p=>{
         const hidden=[p.a,p.b].some(i=>got.unavailable.includes(i));
-        return `<tr><td>${mark(p.a)} ${mark(p.b)}</td>${hidden?`<td colspan="3">${unavailable}</td>`:`<td>${p.score==null?na:percentPlain(p.score)}</td><td>${p.average==null?na:percentPlain(p.average)+' · '+p.count+tr(' d',' 日')}</td><td>${p.common.length?`<details><summary>${p.common.length}${tr(' instruments',' 只')}</summary><div class="commonStocks">${p.common.map(s=>esc(s)).join(' · ')}</div></details>`:'—'}</td>`}</tr>`;
+        return `<tr><td>${mark(p.a)} ${mark(p.b)}</td>${hidden?`<td colspan="3">${unavailable}</td>`:`<td>${p.score==null?na:percentPlain(p.score)}</td><td>${p.average==null?na:percentPlain(p.average)+' · '+p.count+tr(' d',' 日')}</td><td>${p.common.length?`<details><summary>${p.common.length}${tr(' instruments',' 只')}</summary><div class="commonStocks">${p.common.map(s=>`<span>${instrument(s,got.names)}</span>`).join('')}</div></details>`:'—'}</td>`}</tr>`;
       }).join('')}</tbody></table></div>`;
     if(day)box.querySelector('select').focus({preventScroll:true});
   }catch(e){

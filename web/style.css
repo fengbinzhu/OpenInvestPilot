@@ -1607,13 +1607,19 @@ footer .brand svg.logo{height:17px!important}
 .pnlGrid button[data-period].neg{color:var(--neg);background:color-mix(in srgb,var(--neg) 8%,transparent)}
 .pnlGrid button[data-period]:is(:hover,[aria-pressed=true]){border-color:currentColor}
 .calBlank{background:transparent;color:var(--muted);font-size:12px}
+.pnlGrid i{display:none;font-style:normal}
 #pnlSplit:not(:empty){border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
 #pnlSplit .bar{margin:6px 0}
 @media(max-width:850px){
- .pnlGrid:not(.byMonth){grid-template-columns:repeat(2,minmax(0,1fr))}
- .pnlGrid.byMonth{grid-template-columns:repeat(2,minmax(0,1fr))}
- .pnlGrid>small,.pnlGrid>span:empty{display:none}
+ .pnlGrid.byMonth{grid-template-columns:repeat(3,minmax(0,1fr))}
  .pnlGrid button[data-period],.calBlank{padding:6px 8px}
+}
+@media(max-width:640px){
+ .pnlGrid{gap:3px}
+ .pnlGrid:not(.byMonth) :is(button[data-period],.calBlank){justify-items:center;gap:2px;padding:6px 0;min-height:48px;font-size:11px}
+ .pnlGrid:not(.byMonth) :is(button[data-period],.calBlank)>:not(small,i){display:none}
+ .pnlGrid:not(.byMonth) i{display:block;font-weight:600}
+ .calBlank i{font-size:10px;opacity:.75}
 }
 .gainGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
 .gainGrid .panel{margin:0}
@@ -1826,7 +1832,9 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 
 #overlap select{padding:6px 12px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px}
 #overlap[aria-busy=true]{opacity:.65}
-.commonStocks{max-width:320px;white-space:normal;overflow-wrap:anywhere;line-height:1.8}
+.commonStocks{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;max-width:320px;margin-left:auto;line-height:1.8}
+.commonStocks span{white-space:nowrap}
+@media(max-width:640px){#overlap :is(th,td){padding-inline:5px}.commonStocks{max-width:76px;line-height:1.4}.commonStocks span{white-space:normal}}
 
 .runNotes{display:flex;align-items:center;gap:4px;cursor:default}
 .runNotes .ib{width:28px;height:28px;flex:none}

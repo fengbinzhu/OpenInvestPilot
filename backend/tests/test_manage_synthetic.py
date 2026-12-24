@@ -237,3 +237,101 @@ async def test_empty_trash_preserves_shared_code_and_checks_paths():
         assert (strategy_dir() / ref / "strategy.py").is_file()
         assert (await b.post(path)).json()["removed"] == 1
         assert not (strategy_dir() / ref).exists()
+
+
+async def test_erased_while_running(monkeypatch):
+    """The run ends after its strategy is gone. Nothing it writes may stay."""
+    from oip import worker
+    from oip.api import purge
+    from oip.config import strategy_dir
+    from oip.db import Job, PendingRemoval, Version
+
+    async with client() as a:
+        await register(a)
+        from test_chat import NEW
+
+        v = (
+            await a.post(
+                "/api/strategies",
+                json={"code": NEW, "name": "Synthetic", "symbol": "sz.000001"},
+            )
+        ).json()
+        url = "/api/strategies/" + v["id"]
+        async with Session() as db:
+            version = await db.get(Version, v["version_id"])
+        folder = strategy_dir() / version.code_ref
+        body = {
+            "start": "2025-03-03",
+            "end": "2025-03-28",
+            "params": {},
+            "version_id": v["version_id"],
+        }
+        assert (await a.post("/api/backtests", json=body)).status_code == 202
+        compute = worker.compute
+
+        async def late(args, timeout, job):
+            await compute(args, timeout, job)
+            # Offline runs are not interrupted, so this one ends after the removal.
+            monkeypatch.setenv("OIP_DISPATCH", "offline")
+            files = {p.name: p.read_bytes() for p in folder.glob("runs/*/*")}
+            assert (await a.post(url + "/delete")).status_code == 200
+            assert (await a.post(url + "/purge")).status_code == 200
+            assert not folder.exists()
+            output = folder / "runs" / args["job_id"]
+            output.mkdir(parents=True)
+            for name, data in files.items():
+                (output / name).write_bytes(data)
+
+        monkeypatch.setattr(worker, "compute", late)
+        assert await worker.once()
+        assert await purge.retry() == 0
+        assert not folder.parent.exists()
+
+        gone = Job(id="a" * 32, kind="evolve")
+        path = strategy_dir() / "evolve" / gone.id / "1"
+        path.mkdir(parents=True)
+        await purge.leftovers(gone, version)
+        assert await purge.retry() == 0
+        assert not path.parent.exists()
+        async with Session() as db:
+            assert not (await db.scalars(select(PendingRemoval))).all()
+
+
+def test_offline_result_does_not_restore_an_erased_folder(tmp_path, monkeypatch):
+    import json
+    import shutil
+    import time
+    from types import SimpleNamespace
+
+    import pytest
+    from oip import spool
+
+    monkeypatch.setattr(spool, "IN", tmp_path / "in")
+    monkeypatch.setattr(spool, "OUT", tmp_path / "out")
+    spool.IN.mkdir()
+    (spool.OUT / "runs").mkdir(parents=True)
+
+    def run(erase):
+        source = tmp_path / "project" / "v1"
+        source.mkdir(parents=True)
+
+        def engine(seconds):  # Runs while the dispatcher waits
+            request = json.loads((spool.IN / "request.json").read_text())
+            token = request["args"]["job_id"]
+            (spool.OUT / "runs" / token).mkdir()
+            for name in spool.RESULTS:
+                (spool.OUT / "runs" / token / name).write_text("{}")
+            if erase:
+                shutil.rmtree(source.parent)
+            status = json.dumps({"token": token, "error": None})
+            (spool.OUT / "status").write_text(status)
+
+        clock = SimpleNamespace(monotonic=time.monotonic, sleep=engine)
+        monkeypatch.setattr(spool, "time", clock)
+        spool.dispatch({"path": str(source), "job_id": "job"}, 20)
+        return source
+
+    with pytest.raises(ValueError, match="removed"):
+        run(erase=True)
+    assert not (tmp_path / "project").exists()
+    assert (run(erase=False) / "runs" / "job" / "curve.json").is_file()

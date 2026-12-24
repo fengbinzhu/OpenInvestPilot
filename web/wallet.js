@@ -179,6 +179,8 @@ async function loadCalendar(){
     const first=items[0].date.slice(0,7),last=items.at(-1).date.slice(0,7);
     let month=last,monthly=false,chosen='';
     const pad=n=>String(n).padStart(2,'0');
+    // Seven columns leave no room for the full amount on a phone. A tap shows it.
+    const short=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1,signDisplay:'exceptZero'}),brief=n=>short.format(Math.abs(n)<.005?0:n);
     function draw(){
       const [y,m]=month.split('-').map(Number),year=String(y);
       const period=monthly?year:month,cut=period.length;
@@ -194,12 +196,12 @@ async function loadCalendar(){
         const row=monthly?months.get(key):dayMap.get(key);
         if(!row){
           const shut=!monthly&&!market.has(key)&&((key>=sessions[0]&&key<=sessions.at(-1))||[0,6].includes(new Date(y,m-1,n).getDay()));
-          cells.push(`<span class="calBlank"><small>${label}</small><span>${shut?closed:none}</span></span>`);continue;
+          cells.push(`<span class="calBlank"><small>${label}</small><span>${shut?closed:none}</span><i>${shut?tr('Shut','休市'):tr('None','无数据')}</i></span>`);continue;
         }
         const cents=monthly?row.cents:Math.round(row.pnl*100),value=cents/100;
         const rate=monthly?(row.base?cents/row.base:null):row.rate;
         sum+=cents;
-        cells.push(`<button data-period="${key}" aria-pressed="${chosen===key}" class="${signed(value)}"><small>${label}</small><b>${gain(value)}</b>${rate==null?'':`<span>${percentShort(rate)}</span>`}</button>`);
+        cells.push(`<button data-period="${key}" aria-pressed="${chosen===key}" class="sb ${signed(value)}"><small>${label}</small><b>${gain(value)}</b><i>${brief(value)}</i>${rate==null?'':`<span>${percentShort(rate)}</span>`}</button>`);
       }
       box.innerHTML=`<div class="bar"><h3>${tr('P/L calendar','盈亏日历')} · USD</h3><div class="row presets">${[tr('Daily','按日'),tr('Monthly','按月')].map((s,i)=>`<button data-monthly="${i}" class="${monthly===!!i?'on':''}" aria-pressed="${monthly===!!i}">${s}</button>`).join('')}</div></div>
         <div class="row calRange"><button class="ib" data-step="-1" aria-label="${tr('Previous','上一期')}" ${period<=first.slice(0,cut)?'disabled':''}>${ic('left')}</button><b>${period}</b><button class="ib" data-step="1" aria-label="${tr('Next','下一期')}" ${period>=last.slice(0,cut)?'disabled':''}>${ic('right')}</button><strong class="${signed(sum)}">${gain(sum/100)}</strong></div>

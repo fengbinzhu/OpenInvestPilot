@@ -204,6 +204,32 @@ def test_workflow(site, browser_page):
     expect(find('[data-period="2025-03-17"] b')).to_have_text("$0.00")
     expect(find(".calBlank").filter(has_text="Market closed").first).to_be_visible()
     expect(find(".calBlank").filter(has_text="No data").first).to_be_visible()
+    # Gains and losses must keep their colors, also on the selected day.
+    colors = p.evaluate(
+        """() => {
+          const day = document.querySelector('[data-period="2025-03-17"]');
+          const root = document.createElement('i');
+          day.parentNode.append(root);
+          const color = (item, value) => {
+            if (value) item.style.color = value;
+            return getComputedStyle(item).color;
+          };
+          const found = ['pos', 'neg'].map(name => {
+            day.style.transition = 'none';
+            day.classList.add(name);
+            const pair = [color(day), color(root, `var(--${name})`)];
+            day.classList.remove(name);
+            return pair;
+          });
+          root.remove();
+          return found;
+        }"""
+    )
+    assert all(shown == wanted for shown, wanted in colors), colors
+    assert colors[0] != colors[1]
+    p.set_viewport_size({"width": 390, "height": 844})
+    grid = "getComputedStyle(document.querySelector('.pnlGrid'))"
+    assert len(p.evaluate(grid + ".gridTemplateColumns").split()) == 7
     mobile(p)
     find('[data-monthly="1"]').click()
     expect(find('[data-period="2025-03"]')).to_be_visible()
@@ -220,6 +246,7 @@ def test_workflow(site, browser_page):
     find("#language").select_option("en")
     visit("Compare/s:trend,s:rotation")
     expect(find("#overlap tbody tr")).to_have_count(1)
+    assert p.evaluate("instrument('sz.000001', {'sz.000001': 'A'})") == "000001 A"
     find("#overlap select").select_option(index=1)
     expect(find("#overlap")).not_to_have_attribute("aria-busy", "true")
     assert len(download(p, "curve")[0]) == 4

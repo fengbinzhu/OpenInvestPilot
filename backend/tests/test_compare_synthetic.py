@@ -207,6 +207,11 @@ async def test_shared_and_different_settings(monkeypatch):
             await guest.get("/api/result-rows?item=s:rotation&kind=positions")
         ).json()["rows"]
         assert max(records) == got["end"]
+        # Every shared holding comes with its name.
+        same = "/api/comparison/overlap?items=s:rotation,s:trend"
+        held = (await guest.get(same)).json()
+        common = held["pairs"][0]["common"]
+        assert set(held["names"]) == set(common)
         public = (await guest.get("/api/strategies/trend/shared")).json()
         assert (
             got["items"][0]["metrics"]["sharpe"] == public["metrics"]["full"]["sharpe"]
@@ -248,9 +253,11 @@ def test_weight_overlap():
             for d, holdings in zip(("a", "b", "c"), weights)
         }
         return {
-            "document": lambda name: (
-                [{"date": d} for d in rows] if name == "curve" else rows
-            )
+            "document": {
+                "curve": [{"date": d} for d in rows],
+                "positions": rows,
+                "snapshot": {"names": {"x": "Shared", "z": "Other"}},
+            }.__getitem__
         }
 
     a = book([{}, {"x": 0.4}, {"x": 0.3, "y": 0.3}])
@@ -264,6 +271,8 @@ def test_weight_overlap():
         "average": 0.25,
         "count": 2,
     }
+    # Only instruments in the answer are named.
+    assert overlap([a, b], None, None)["names"] == {"x": "Shared"}
     assert overlap([a, b], None, "a")["pairs"][0]["score"] is None
     assert overlap([a, b], "b", "b")["pairs"][0]["score"] == 0
     assert len(overlap([a, b, a, b, b], None, None)["pairs"]) == 10

@@ -70,7 +70,12 @@ def dispatch(args, timeout):
                         raise TimeoutError
                     raise ValueError(clean(response["error"]))
                 folder = source / "runs" / args["job_id"]
-                folder.mkdir(parents=True)
+                # The strategy may have been erased during the run. Leave it that way.
+                try:
+                    folder.parent.mkdir(exist_ok=True)
+                except FileNotFoundError:
+                    raise ValueError("Strategy removed") from None
+                folder.mkdir()
                 for name in (
                     *RESULTS,
                     *(("ledger.json",) if args.get("daily") else ()),

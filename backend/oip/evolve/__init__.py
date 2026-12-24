@@ -371,6 +371,8 @@ async def finish(run, status, error=None):
 
 async def once():
     """Run one evolution. Returns False when nothing is waiting."""
+    from oip.api.purge import leftovers
+
     found = await claim()
     if not found:
         return False
@@ -395,6 +397,7 @@ async def once():
         for task in (work, alive):
             task.cancel()
         await asyncio.gather(work, alive, return_exceptions=True)
+        await leftovers(run.job, run.version)
     return True
 
 

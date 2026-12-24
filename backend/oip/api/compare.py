@@ -110,6 +110,8 @@ async def load(db, key, user):
 
         def document(name):
             values = read(close.series_ref, name)
+            if name == "snapshot":
+                return values
             if name == "positions":
                 return {d: rows for d, rows in values.items() if d <= day}
             return [x for x in values if x["date"] <= day]
@@ -320,9 +322,16 @@ def overlap(found, start, day):
                 item.update(score=score, common=sorted(common))
         if scores:
             item.update(count=len(scores), average=fsum(scores) / len(scores))
+    names, shared = {}, {symbol for pair in pairs for symbol in pair["common"]}
+    for f in found if shared else ():
+        try:
+            names |= f["document"]("snapshot").get("names") or {}
+        except (KeyError, OSError, json.JSONDecodeError):
+            pass  # The codes are enough
     return {
         "day": day,
         "pairs": pairs,
+        "names": {symbol: names[symbol] for symbol in shared if symbol in names},
         "unavailable": [i for i, book in enumerate(books) if book is None],
     }
 

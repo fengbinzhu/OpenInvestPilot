@@ -31,7 +31,11 @@ from oip.db import (
 log = logging.getLogger(__name__)
 ID = r"[0-9a-f]{32}"
 VERSION = rf"{ID}/(?:v[1-9][0-9]*|{ID})"
-ALLOWED = re.compile(rf"evolve/{ID}|{VERSION}(?:/runs/(?:{ID}|[0-9a-f]{{64}}))?")
+RUN = rf"runs/(?:{ID}|[0-9a-f]{{64}})"
+# Older copies can share the folder of a template. Only their own runs may go there.
+ALLOWED = re.compile(
+    rf"evolve/{ID}|{VERSION}(?:/{RUN})?|[a-z0-9][a-z0-9-]*/v[1-9][0-9]*/{RUN}"
+)
 
 
 def remove_files(ref):
@@ -75,6 +79,22 @@ async def retry():
                 delete(PendingRemoval).where(PendingRemoval.path.in_(done))
             )
     return len(paths) - len(done)
+
+
+async def leftovers(job, version):
+    """A run can write once more while its strategy is erased. Clean that up as well."""
+    async with Session.begin() as db:
+        if await db.scalar(select(Job.id).where(Job.id == job.id)):
+            return
+        if job.kind == "evolve":
+            path = f"evolve/{job.id}"
+        elif await db.scalar(
+            select(Version.id).where(Version.code_ref == version.code_ref).limit(1)
+        ):
+            path = f"{version.code_ref}/runs/{job.id}"
+        else:
+            path = version.code_ref
+        await db.merge(PendingRemoval(path=path))
 
 
 async def erase(db, projects, user):
