@@ -113,6 +113,22 @@ async def test_account_lifecycle(market):
         money = (await a.get("/api/portfolio/history?kind=cash&limit=1")).json()
         assert money["total"] == 2 and len(money["items"]) == 1
 
+        url = "/api/portfolio/history?kind=pnl"
+        assert (await guest.get(url)).status_code == 401
+        assert not (await b.get(url)).json()["items"]
+        assert (await b.get(url + "&day=" + day(5))).status_code == 404
+        grid = (await a.get(url)).json()
+        assert day(8) not in grid["sessions"] and day(3) in grid["sessions"]
+        assert [i["total"] for i in grid["items"]] == [i["total"] for i in got["curve"]]
+        previous = got["initial"]
+        for i in grid["items"]:
+            assert i["pnl"] == round(i["total"] - previous, 2)
+            assert i["rate"] == pytest.approx(i["pnl"] / previous)
+            split = (await a.get(url + "&day=" + i["date"])).json()
+            assert round(sum(x["pnl"] for x in split["items"]), 2) == i["pnl"]
+            previous = i["total"]
+        assert round(sum(i["pnl"] for i in grid["items"]), 2) == got["pnl"]
+
         # Others neither see nor sell it.
         url = f"/api/papers/{first['id']}/redeem"
         assert (await b.post(url)).status_code == 404
@@ -123,6 +139,8 @@ async def test_account_lifecycle(market):
         assert 0 < sold["proceeds"] <= rows[first["id"]]["value"]
         assert (await a.post(url)).status_code == 409
         after = await account(a)
+        closed_grid = (await a.get("/api/portfolio/history?kind=pnl")).json()
+        assert round(sum(i["pnl"] for i in closed_grid["items"]), 2) == after["pnl"]
         assert after["cash"] == pytest.approx(700_000 + sold["proceeds"], abs=0.001)
         assert after["curve"][-1]["total"] == pytest.approx(after["total"], abs=0.02)
         # The costs of selling are part of the profit by share and of the history.
@@ -161,6 +179,25 @@ async def test_account_lifecycle(market):
             "invest",
             "redeem",
         ]
+
+
+def test_calendar_month_boundary_and_zero_denominator(market):
+    from types import SimpleNamespace
+
+    from oip.api.wallet import profit_history
+
+    receipt = SimpleNamespace(id="a", name="A", amount=10000, closed=None)
+    series = {
+        "days": ["2025-03-28", "2025-03-31", "2025-04-01", "2025-04-02"],
+        "nav": [1, 0, 0.5, 1.5],
+    }
+    grid = profit_history(100, [(receipt, receipt, None, receipt)], {"a": series})[
+        "items"
+    ]
+    assert [x["pnl"] for x in grid] == [0, -100, 50, 100]
+    assert grid[0]["rate"] == 0 and grid[2]["rate"] is None
+    assert sum(x["pnl"] for x in grid if x["date"].startswith("2025-04")) == 150
+    assert sum(x["pnl"] for x in grid) == grid[-1]["total"] - 100
 
 
 def test_missing_documents():

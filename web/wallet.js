@@ -39,6 +39,7 @@ function walletTab(k){
   walletView.tab=k;
   $('area-papers').querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==k);
   $('area-papers').querySelectorAll('[data-wallet]').forEach(b=>{b.classList.toggle('on',b.dataset.wallet===k);b.setAttribute('aria-pressed',String(b.dataset.wallet===k))});
+  if(k==='profit')loadCalendar();
   if(k==='log'&&!walletView.items.length)walletLog();
 }
 const plain=(head,rows)=>`<div class="scroll"><table class="directory walletTable"><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
@@ -59,14 +60,9 @@ function profitPane(w,papers){
   for(const d of days){high=Math.max(high,d.total);drop=Math.min(drop,d.total/high-1)}
   const active=days.filter(d=>Math.abs(d.day)>=.005),best=days.reduce((a,b)=>b.day>a.day?b:a),worst=days.reduce((a,b)=>b.day<a.day?b:a);
   const stats=[[tr('Max drawdown','最大回撤'),percentShort(drop),''],[tr('Winning days','盈利天数占比'),active.length?percentPlain(active.filter(d=>d.day>0).length/active.length):'—',''],[tr('Best day','单日最大盈利')+' · '+best.date,gain(best.day,0),signed(best.day)],[tr('Worst day','单日最大亏损')+' · '+worst.date,gain(worst.day,0),signed(worst.day)]];
-  const months=new Map();
-  for(const d of days){const k=d.date.slice(0,7);months.set(k,(months.get(k)||0)+d.day)}
-  const years=[...new Set(days.map(d=>d.date.slice(0,4)))].reverse(),most=Math.max(1,...[...months.values()].map(Math.abs));
-  const cell=k=>{if(!months.has(k))return '<td></td>';const n=months.get(k);return `<td class="${signed(n)}" style="--a:${(8+Math.abs(n)/most*30).toFixed(0)}%" data-tip="${k} · ${gain(n)}">${gain(n,0).replace('$','')}</td>`};
-  const sum=y=>[...months].reduce((a,[k,n])=>a+(k.startsWith(y)?n:0),0);
   const parts=papers.filter(p=>p.amount!=null&&p.asof).map(p=>({label:esc(p.name),pnl:p.value-p.amount})).sort((a,b)=>b.pnl-a.pnl);
   return `<div class="topMetrics walletStats">${stats.map(([k,v,c])=>`<div><small>${k}</small><b class="${c}">${v}</b></div>`).join('')}</div>
-    <div class="panel"><h3>${tr('Monthly P/L','月度盈亏')} · USD</h3><div class="scroll"><table class="monthGrid"><thead><tr><th></th>${Array.from({length:12},(_,i)=>`<th>${i+1}${tr('','月')}</th>`).join('')}<th>${tr('Year','全年')}</th></tr></thead><tbody>${years.map(y=>`<tr><th>${y}</th>${Array.from({length:12},(_,i)=>cell(y+'-'+String(i+1).padStart(2,'0'))).join('')}<td class="sum ${signed(sum(y))}">${gain(sum(y),0).replace('$','')}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="panel" id="profitCalendar"></div>
     <div class="gainGrid"><div class="panel"><h3>${tr('P/L by strategy','各策略盈亏')}</h3>${gainBars(parts)}</div>
     <div class="panel"><h3>${tr('P/L by instrument','各标的盈亏')} ${tip('info',tr('Realized and unrealized, after fees. With more than ten, the five best and five worst are listed and the others are added up.','含已实现与浮动盈亏，已扣费用。超过十只时列出盈利和亏损各五只，其余合并为一行。'))}</h3>${w.symbols.length?gainBars(w.symbols.map(s=>({label:s.symbol?instrument(s.symbol,{[s.symbol]:s.name}):tr(`${s.count} others`,`其余 ${s.count} 只`),pnl:s.pnl}))):`<p class="none">${tr('No trades yet','暂无成交')}</p>`}</div></div>`;
 }
@@ -163,4 +159,78 @@ async function redeemPaper(id,day,value,back){
     toast(usd(got.proceeds)+tr(' returned to your cash',' 已回到可用现金'));
     go('My Pilot');
   }catch(e){toast(e.message)}
+}
+
+// Calendar and chart use the same account history. Do not sum floating-point dollars.
+async function loadCalendar(){
+  const box=$('profitCalendar');
+  if(!box||box.dataset.loaded)return;
+  box.dataset.loaded='1';
+  try{
+    const {items,sessions}=await api('/portfolio/history?kind=pnl');
+    if(!box.isConnected||!items.length)return;
+    const dayMap=new Map(items.map(i=>[i.date,i])),market=new Set(sessions);
+    const months=new Map();
+    for(const i of items){
+      const key=i.date.slice(0,7);
+      if(!months.has(key))months.set(key,{base:Math.round(i.total*100)-Math.round(i.pnl*100),cents:0});
+      months.get(key).cents+=Math.round(i.pnl*100);
+    }
+    const first=items[0].date.slice(0,7),last=items.at(-1).date.slice(0,7);
+    let month=last,monthly=false,chosen='';
+    const pad=n=>String(n).padStart(2,'0');
+    function draw(){
+      const [y,m]=month.split('-').map(Number),year=String(y);
+      const period=monthly?year:month,cut=period.length;
+      const cells=[],closed=tr('Market closed','休市'),none=tr('No data','无数据');
+      if(!monthly){
+        for(const label of tr('Mo Tu We Th Fr Sa Su','一 二 三 四 五 六 日').split(' '))cells.push(`<small>${label}</small>`);
+        for(let n=(new Date(y,m-1,1).getDay()+6)%7;n;n--)cells.push('<span></span>');
+      }
+      const count=monthly?12:new Date(y,m,0).getDate();
+      let sum=0;
+      for(let n=1;n<=count;n++){
+        const key=period+'-'+pad(n),label=monthly?tr(new Date(y,n-1,1).toLocaleString('en',{month:'short'}),n+'月'):n;
+        const row=monthly?months.get(key):dayMap.get(key);
+        if(!row){
+          const shut=!monthly&&!market.has(key)&&((key>=sessions[0]&&key<=sessions.at(-1))||[0,6].includes(new Date(y,m-1,n).getDay()));
+          cells.push(`<span class="calBlank"><small>${label}</small><span>${shut?closed:none}</span></span>`);continue;
+        }
+        const cents=monthly?row.cents:Math.round(row.pnl*100),value=cents/100;
+        const rate=monthly?(row.base?cents/row.base:null):row.rate;
+        sum+=cents;
+        cells.push(`<button data-period="${key}" aria-pressed="${chosen===key}" class="${signed(value)}"><small>${label}</small><b>${gain(value)}</b>${rate==null?'':`<span>${percentShort(rate)}</span>`}</button>`);
+      }
+      box.innerHTML=`<div class="bar"><h3>${tr('P/L calendar','盈亏日历')} · USD</h3><div class="row presets">${[tr('Daily','按日'),tr('Monthly','按月')].map((s,i)=>`<button data-monthly="${i}" class="${monthly===!!i?'on':''}" aria-pressed="${monthly===!!i}">${s}</button>`).join('')}</div></div>
+        <div class="row calRange"><button class="ib" data-step="-1" aria-label="${tr('Previous','上一期')}" ${period<=first.slice(0,cut)?'disabled':''}>${ic('left')}</button><b>${period}</b><button class="ib" data-step="1" aria-label="${tr('Next','下一期')}" ${period>=last.slice(0,cut)?'disabled':''}>${ic('right')}</button><strong class="${signed(sum)}">${gain(sum/100)}</strong></div>
+        <div class="pnlGrid ${monthly?'byMonth':''}">${cells.join('')}</div><div id="pnlSplit" aria-live="polite"></div>`;
+      box.onclick=async e=>{
+        const b=e.target.closest('button');if(!b)return;
+        const {step,period:key,monthly:mode}=b.dataset;
+        if(!monthly&&key){
+          chosen=key;
+          box.querySelectorAll('[data-period]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+          const out=$('pnlSplit');
+          out.textContent=tr('Loading…','加载中…');
+          try{
+            const d=await api('/portfolio/history?kind=pnl&day='+key);
+            if(!out.isConnected||key!==chosen)return;
+            out.innerHTML=`<div class="bar"><b>${key}</b><b>${gain(d.pnl)}</b></div>`+d.items.map(p=>`<div class="bar"><span class="strategyName">${esc(p.strategy)} <small>· ${esc(p.paper.slice(-6))}</small></span><b class="${signed(p.pnl)}">${gain(p.pnl)}</b></div>`).join('');
+          }catch(err){if(chosen===key)out.textContent=err.message}
+          return;
+        }
+        chosen='';
+        if(key){month=key;monthly=false}
+        if(mode!=null)monthly=!!Number(mode);
+        if(step){
+          const d=new Date(y,m-1+Number(step)*(monthly?12:1),1);
+          month=d.getFullYear()+'-'+pad(d.getMonth()+1);
+        }
+        if(month<first)month=first;if(month>last)month=last;
+        draw();
+        (box.querySelector(step?`[data-step="${step}"]:enabled`:`[data-monthly="${+monthly}"]`)||box.querySelector('[data-step]:enabled'))?.focus({preventScroll:true});
+      };
+    }
+    draw();
+  }catch(e){delete box.dataset.loaded;box.textContent=e.message}
 }

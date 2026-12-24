@@ -1598,12 +1598,23 @@ footer .brand svg.logo{height:17px!important}
 .walletTable td small{margin-left:6px}
 #walletLog .more{display:flex;margin:16px auto}
 .walletStats{margin:4px 0 18px}
-.monthGrid{width:100%;border-collapse:separate;border-spacing:3px;font-size:12.5px;min-width:760px}
-.monthGrid :is(th,td){padding:9px 4px;text-align:center;border:0;background:none;font-weight:400;border-radius:6px}
-.monthGrid th{color:var(--muted)}
-.monthGrid td.pos:not(.sum){background:color-mix(in srgb,var(--pos) var(--a),transparent)}
-.monthGrid td.neg:not(.sum){background:color-mix(in srgb,var(--neg) var(--a),transparent)}
-.monthGrid td:not(.sum){color:var(--ink)}.monthGrid .sum{font-weight:600}
+.calRange{justify-content:center;margin:6px 0 14px}
+.calRange strong{margin-left:10px}
+.pnlGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center;font-variant-numeric:tabular-nums}
+.pnlGrid.byMonth{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pnlGrid button[data-period],.calBlank{display:grid;gap:4px;align-content:start;justify-items:start;height:auto;min-width:0;padding:10px;border:1px solid transparent;border-radius:9px;background:var(--ghost);font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.pnlGrid button[data-period].pos{color:var(--pos);background:color-mix(in srgb,var(--pos) 8%,transparent)}
+.pnlGrid button[data-period].neg{color:var(--neg);background:color-mix(in srgb,var(--neg) 8%,transparent)}
+.pnlGrid button[data-period]:is(:hover,[aria-pressed=true]){border-color:currentColor}
+.calBlank{background:transparent;color:var(--muted);font-size:12px}
+#pnlSplit:not(:empty){border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+#pnlSplit .bar{margin:6px 0}
+@media(max-width:850px){
+ .pnlGrid:not(.byMonth){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pnlGrid.byMonth{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pnlGrid>small,.pnlGrid>span:empty{display:none}
+ .pnlGrid button[data-period],.calBlank{padding:6px 8px}
+}
 .gainGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
 .gainGrid .panel{margin:0}
 .gainBars{display:grid;gap:9px;margin-top:14px;font-size:13px}

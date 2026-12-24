@@ -569,11 +569,13 @@ paths:
     get:
       operationId: oip.api.wallet.history
       parameters:
-        - {name: kind, in: query, schema: {type: string, enum: [cash, trade]}}
+        - {name: kind, in: query, schema: {type: string, enum: [cash, trade, pnl]}}
+        - {name: day, in: query, description: Investment breakdown for kind=pnl, schema: {type: string, format: date}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
       responses:
-        '200': {description: Money moved between the account and strategies and their share trades newest first}
+        '200': {description: Cash and trades newest first or complete daily USD changes and benchmark sessions for pnl or selected day contributions}
+        '404': {description: No account history for this day}
         '503': {description: Portfolio files unavailable}
   /auth/register:
     post:
