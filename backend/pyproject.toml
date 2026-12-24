@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ui = ["pytest", "playwright>=1.50,<2"]
 test = ["pytest", "pytest-asyncio>=0.24", "ruff"]
 
 [tool.setuptools.packages.find]

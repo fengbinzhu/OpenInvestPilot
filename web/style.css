@@ -1598,12 +1598,29 @@ footer .brand svg.logo{height:17px!important}
 .walletTable td small{margin-left:6px}
 #walletLog .more{display:flex;margin:16px auto}
 .walletStats{margin:4px 0 18px}
-.monthGrid{width:100%;border-collapse:separate;border-spacing:3px;font-size:12.5px;min-width:760px}
-.monthGrid :is(th,td){padding:9px 4px;text-align:center;border:0;background:none;font-weight:400;border-radius:6px}
-.monthGrid th{color:var(--muted)}
-.monthGrid td.pos:not(.sum){background:color-mix(in srgb,var(--pos) var(--a),transparent)}
-.monthGrid td.neg:not(.sum){background:color-mix(in srgb,var(--neg) var(--a),transparent)}
-.monthGrid td:not(.sum){color:var(--ink)}.monthGrid .sum{font-weight:600}
+.calRange{justify-content:center;margin:6px 0 14px}
+.calRange strong{margin-left:10px}
+.pnlGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center;font-variant-numeric:tabular-nums}
+.pnlGrid.byMonth{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pnlGrid button[data-period],.calBlank{display:grid;gap:4px;align-content:start;justify-items:start;height:auto;min-width:0;padding:10px;border:1px solid transparent;border-radius:9px;background:var(--ghost);font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.pnlGrid button[data-period].pos{color:var(--pos);background:color-mix(in srgb,var(--pos) 8%,transparent)}
+.pnlGrid button[data-period].neg{color:var(--neg);background:color-mix(in srgb,var(--neg) 8%,transparent)}
+.pnlGrid button[data-period]:is(:hover,[aria-pressed=true]){border-color:currentColor}
+.calBlank{background:transparent;color:var(--muted);font-size:12px}
+.pnlGrid i{display:none;font-style:normal}
+#pnlSplit:not(:empty){border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+#pnlSplit .bar{margin:6px 0}
+@media(max-width:850px){
+ .pnlGrid.byMonth{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .pnlGrid button[data-period],.calBlank{padding:6px 8px}
+}
+@media(max-width:640px){
+ .pnlGrid{gap:3px}
+ .pnlGrid:not(.byMonth) :is(button[data-period],.calBlank){justify-items:center;gap:2px;padding:6px 0;min-height:48px;font-size:11px}
+ .pnlGrid:not(.byMonth) :is(button[data-period],.calBlank)>:not(small,i){display:none}
+ .pnlGrid:not(.byMonth) i{display:block;font-weight:600}
+ .calBlank i{font-size:10px;opacity:.75}
+}
 .gainGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
 .gainGrid .panel{margin:0}
 .gainBars{display:grid;gap:9px;margin-top:14px;font-size:13px}
@@ -1810,3 +1827,16 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 .above span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mineLink{display:none}
 @media(max-width:1240px){.mineLink{display:grid}}
+
+#modal .csvChoice{width:100%;justify-content:flex-start;margin-top:6px;gap:10px}
+
+#overlap select{padding:6px 12px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px}
+#overlap[aria-busy=true]{opacity:.65}
+.commonStocks{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;max-width:320px;margin-left:auto;line-height:1.8}
+.commonStocks span{white-space:nowrap}
+@media(max-width:640px){#overlap :is(th,td){padding-inline:5px}.commonStocks{max-width:76px;line-height:1.4}.commonStocks span{white-space:normal}}
+
+.runNotes{display:flex;align-items:center;gap:4px;cursor:default}
+.runNotes .ib{width:28px;height:28px;flex:none}
+.runNotes span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.runNotes .starred svg,#onlyStars[aria-pressed=true] svg{fill:currentColor}

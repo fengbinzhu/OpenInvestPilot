@@ -3,7 +3,8 @@
 import asyncio
 import json
 from bisect import bisect_right
-from itertools import pairwise
+from itertools import combinations, pairwise
+from math import fsum
 from statistics import StatisticsError, correlation
 
 from sqlalchemy import and_, or_, select
@@ -34,7 +35,19 @@ def older(query, last):
     )
 
 
-async def history(user, strategy=None, q="", before=None):
+async def annotate(id, user, body):
+    async with Session.begin() as db:
+        job = await owned(db, id, user)
+        if not job:
+            return missing
+        if "favorite" in body:
+            job.favorite = body["favorite"]
+        if "memo" in body:
+            job.memo = body["memo"].strip() or None
+    return None, 204
+
+
+async def history(user, strategy=None, q="", before=None, favorite=False):
     async with Session() as db:
         query = (
             select(Job, Version, Project, Result.metrics)
@@ -45,8 +58,15 @@ async def history(user, strategy=None, q="", before=None):
         )
         if strategy:
             query = query.where(Project.id == strategy)
+        if favorite:
+            query = query.where(Job.favorite)
         if q.strip():
-            query = query.where(Project.name.icontains(q.strip(), autoescape=True))
+            query = query.where(
+                or_(
+                    Project.name.icontains(q.strip(), autoescape=True),
+                    Job.memo.icontains(q.strip(), autoescape=True),
+                )
+            )
         if before:
             last = await owned(db, before, user)
             if not last:
@@ -58,6 +78,8 @@ async def history(user, strategy=None, q="", before=None):
         "items": [
             {
                 **summary(job),
+                "favorite": job.favorite,
+                "memo": job.memo,
                 "metrics": personal_metrics(metrics) if metrics else None,
                 "created": job.created.isoformat() + "Z",
                 "strategy_id": project.id if open_to(user, project) else None,
@@ -86,11 +108,14 @@ async def load(db, key, user):
         day = close.day.isoformat()
         metrics, snapshot, params = close.metrics, close.snapshot, version.params
 
-        def series():
-            return [
-                [x for x in read(close.series_ref, name) if x["date"] <= day]
-                for name in ("curve", "trades")
-            ]
+        def document(name):
+            values = read(close.series_ref, name)
+            if name == "snapshot":
+                return values
+            if name == "positions":
+                return {d: rows for d, rows in values.items() if d <= day}
+            return [x for x in values if x["date"] <= day]
+
     else:
         job = await owned(db, id, user) if user else None
         if not job:
@@ -103,11 +128,8 @@ async def load(db, key, user):
         metrics, snapshot = stored.metrics, job.snapshot
         params = job.inputs["params"]
 
-        def series():
-            return [
-                json.loads((strategy_dir() / stored.files[name]).read_text("utf-8"))
-                for name in ("curve", "trades")
-            ]
+        def document(name):
+            return json.loads((strategy_dir() / stored.files[name]).read_text("utf-8"))
 
     return {
         "about": {
@@ -122,7 +144,7 @@ async def load(db, key, user):
         },
         "metrics": metrics,
         "snapshot": snapshot,
-        "series": series,
+        "document": document,
     }
 
 
@@ -137,7 +159,7 @@ def align(found, start):
     """Every result over the days they all have, rebased to one at the first of them."""
     data = []
     for item in found:
-        curve, trades = item["series"]()
+        curve, trades = (item["document"](name) for name in ("curve", "trades"))
         data.append(({p["date"]: p for p in curve}, trades, curve))
     days = sorted(set.intersection(*(set(points) for points, _, _ in data)))
     if len(days) < 2:
@@ -220,7 +242,7 @@ def align(found, start):
     }
 
 
-async def compare(items, start=None, user=None):
+async def compare(items, start=None, user=None, day=None, *, _overlap=False):
     keys = list(dict.fromkeys(items.split(",")))
     if len(keys) < 2:
         return {"detail": "Choose at least two results"}, 400
@@ -232,7 +254,87 @@ async def compare(items, start=None, user=None):
                 return item
             found.append(item)
     try:
+        if _overlap:
+            return await asyncio.to_thread(overlap, found, start, day)
         aligned = await asyncio.to_thread(align, found, start)
     except (OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503
     return aligned or ({"detail": "No common trading days"}, 409)
+
+
+async def result_rows(item, kind, user=None):
+    """One read per download, with exactly the same ACL and published cutoff as compare."""
+    async with Session() as db:
+        found = await load(db, item, user)
+        if isinstance(found, tuple):
+            return found
+    try:
+        return {"rows": await asyncio.to_thread(found["document"], kind)}
+    except (KeyError, OSError, json.JSONDecodeError):
+        return {"detail": "Result files unavailable. Check storage or run again."}, 503
+
+
+def overlap(found, start, day):
+    # Only prepare the sparse weight maps after all result permissions have passed.
+    days = sorted(
+        set.intersection(*({p["date"] for p in f["document"]("curve")} for f in found))
+    )
+    if start:
+        days = days[max(0, bisect_right(days, start) - 1) :]
+    if not days or (day and day not in days):
+        return missing
+    day = day or days[-1]
+    books = []
+    for f in found:
+        try:
+            rows = f["document"]("positions")
+            book = {}
+            for d in days:
+                weights = {x["symbol"]: x["weight"] for x in rows[d] if x["weight"] > 0}
+                book[d] = (weights, sum(weights.values()))
+            books.append(book)
+        except (KeyError, TypeError, OSError, json.JSONDecodeError):
+            books.append(None)
+
+    pairs = []
+    for a, b in combinations(range(len(books)), 2):
+        item = {
+            "a": a,
+            "b": b,
+            "score": None,
+            "average": None,
+            "common": [],
+            "count": 0,
+        }
+        pairs.append(item)
+        if books[a] is None or books[b] is None:
+            continue
+        scores = []
+        for d in days:
+            left, x = books[a][d]
+            right, y = books[b][d]
+            if not min(x, y):
+                continue
+            common = left.keys() & right.keys()
+            score = min(1.0, fsum(min(left[k], right[k]) for k in common) / min(x, y))
+            scores.append(score)
+            if day == d:
+                item.update(score=score, common=sorted(common))
+        if scores:
+            item.update(count=len(scores), average=fsum(scores) / len(scores))
+    names, shared = {}, {symbol for pair in pairs for symbol in pair["common"]}
+    for f in found if shared else ():
+        try:
+            names |= f["document"]("snapshot").get("names") or {}
+        except (KeyError, OSError, json.JSONDecodeError):
+            pass  # The codes are enough
+    return {
+        "day": day,
+        "pairs": pairs,
+        "names": {symbol: names[symbol] for symbol in shared if symbol in names},
+        "unavailable": [i for i, book in enumerate(books) if book is None],
+    }
+
+
+async def compare_positions(items, start=None, day=None, user=None):
+    return await compare(items, start, user, day, _overlap=True)

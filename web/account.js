@@ -90,13 +90,13 @@ function auth(create=false){
 // Unsent work stays in memory when a session ends, but only the same user gets it back.
 let owner=null;
 function forget(){
-  pilot=activeRun=null;pilotCatalog=[];
+  pilot=activeRun=wallet=null;pilotCatalog=[];clearTimeout(runsView.timer);
   ws.reply?.abort();ws=newStudio();
   Object.keys(forum.media).forEach(dropPicks);
   Object.assign(forum,{drafts:{},prefill:undefined,catalog:[],strategy:null});forum.picked.clear();
   feedbackDraft.text='';commentDrafts.clear();
   for(const k in browse)delete browse[k];
-  basket=[];compareKeys=[];compareView.data=null;Object.assign(runsView,{q:'',items:[]});strategyRuns.items=[];paintBasket();
+  basket=[];compareKeys=[];compareView.data=null;Object.assign(runsView,{q:'',favorite:false,turn:null,items:[]});strategyRuns.items=[];paintBasket();
   clearAlerts();
 }
 // Returns whether another user was here before.

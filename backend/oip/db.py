@@ -129,6 +129,8 @@ class Job(Base):
     version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
     kind: Mapped[str] = mapped_column(default="backtest")
     status: Mapped[str] = mapped_column(default="queued", index=True)
+    favorite: Mapped[bool] = mapped_column(default=False, server_default="0")
+    memo: Mapped[str | None] = mapped_column(String(200))
     slot: Mapped[int | None]
     inputs: Mapped[dict]
     snapshot: Mapped[dict | None]
@@ -224,6 +226,25 @@ class Paper(Base):
     closed: Mapped[date | None]
     close_id: Mapped[str | None] = mapped_column(ForeignKey("portfolio_closes.id"))
     error: Mapped[str | None] = mapped_column(String(512))
+
+
+class SoldInvestment(Base):
+    """Wallet-only receipt, independent of a removed strategy and its files."""
+
+    __tablename__ = "sold_investments"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    start: Mapped[date]
+    closed: Mapped[date]
+    amount: Mapped[int] = mapped_column(BigInteger)
+    proceeds: Mapped[int] = mapped_column(BigInteger)
+    detail: Mapped[dict | None] = mapped_column(ExactDocument())
+
+
+class PendingRemoval(Base):
+    __tablename__ = "pending_removals"
+    path: Mapped[str] = mapped_column(String(300), primary_key=True)
 
 
 class Comment(Base):

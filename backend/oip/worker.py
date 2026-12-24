@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -176,6 +177,8 @@ async def generate(job):
 
 
 async def once(timeout=None):
+    from oip.api.purge import leftovers
+
     timeout = timeout or float(os.getenv("OIP_TIMEOUT", "900"))
     pair = await claim(timeout)
     if not pair:
@@ -190,6 +193,7 @@ async def once(timeout=None):
             return True
         done = await watched(job, execute(job, version, timeout))
         if not done:
+            await leftovers(job, version)
             return True
         result, snapshot = done
     except TimeoutError:
@@ -219,6 +223,8 @@ async def once(timeout=None):
         )
         if changed.rowcount and result:
             session.add(result)
+    if not changed.rowcount:
+        await leftovers(job, version)
     return True
 
 
@@ -243,10 +249,16 @@ async def initialize_accounts():
 
 
 async def poll():
+    from oip.api.purge import retry
+
     setup("queue")
+    cleaned = 0
     while True:
         beat("queue")
         try:
+            if time.monotonic() - cleaned > 60:
+                cleaned = time.monotonic()
+                await retry()
             if not await once():
                 try:
                     await initialize_accounts()

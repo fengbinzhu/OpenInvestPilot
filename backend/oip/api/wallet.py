@@ -15,7 +15,18 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from oip.api.handlers import missing
-from oip.db import Close, DailyState, Paper, Project, Session, Version, Wallet, now
+from oip.db import (
+    Close,
+    DailyState,
+    Paper,
+    Project,
+    Session,
+    SoldInvestment,
+    Version,
+    Wallet,
+    now,
+)
+from oip.market import current_market
 from oip.series import read
 
 START = 1_000_000_00
@@ -190,24 +201,84 @@ async def state(user):
     async with Session() as db:
         # Read the cash and the investments together, or an order between them shows.
         rows = await investments(db, user)
+        receipts = list(
+            await db.scalars(select(SoldInvestment).where(SoldInvestment.owner == user))
+        )
         wallet = await db.get(Wallet, user)
     data = await asyncio.to_thread(load, [r[3] for r in rows if r[3]])
+    # Receipts carry the original investment id, name and final settlement data.
+    for receipt in receipts:
+        rows.append((receipt, receipt, None, receipt if receipt.detail else None))
+        if receipt.detail:
+            data[receipt.id] = receipt.detail
+    if receipts:
+        rows.sort(key=lambda r: (r[0].start, r[0].id))
     return wallet, rows, data
 
 
-def total_curve(initial, rows, data):
+def account_days(initial, rows, data):
     """Total assets per day: the starting money plus the profit of each investment."""
     parts = [(p, data[c.id]) for p, _, _, c in rows if c]
-    points = []
     for day in sorted({d for _, s in parts for d in s["days"]}):
-        profit = []
+        profit = {}
         for p, s in parts:
             if p.closed and day >= p.closed.isoformat():
-                profit.append((p.proceeds - p.amount) / 100)
+                profit[p.id] = (p.proceeds - p.amount) / 100
             elif at := bisect_right(s["days"], day):
-                profit.append(p.amount / 100 * (s["nav"][at - 1] - 1))
-        points.append({"date": day, "total": round(initial + fsum(profit), 2)})
-    return points
+                profit[p.id] = p.amount / 100 * (s["nav"][at - 1] - 1)
+        yield day, round(initial + fsum(profit.values()), 2), profit
+
+
+def total_curve(initial, rows, data):
+    return [
+        {"date": d, "total": total} for d, total, _ in account_days(initial, rows, data)
+    ]
+
+
+def profit_history(initial, rows, data, day=None):
+    """Differences of displayed balances, in cents. Allocate display rounding only."""
+    prior, previous = initial, {}
+    items = []
+    for stamp, total, profits in account_days(initial, rows, data):
+        delta = round(total * 100) - round(prior * 100)
+        if day == stamp:
+            changes = []
+            for p, project, _, _ in rows:
+                if p.id not in profits or (p.closed and p.closed.isoformat() < day):
+                    continue
+                change = (profits[p.id] - previous.get(p.id, 0)) * 100
+                changes.append((p.id, project.name, change))
+            cents = [round(x[2]) for x in changes]
+            gap = delta - sum(cents)
+            # Give residual cents to the largest remainders, stable in investment order.
+            order = sorted(
+                range(len(changes)),
+                key=lambda i: changes[i][2] - cents[i],
+                reverse=gap > 0,
+            )
+            for i in order[: abs(gap)]:
+                cents[i] += 1 if gap > 0 else -1
+            return {
+                "date": day,
+                "pnl": delta / 100,
+                "items": [
+                    {"paper": k, "strategy": name, "pnl": n / 100}
+                    for (k, name, _), n in zip(changes, cents)
+                ],
+            }
+        if not day:
+            items.append(
+                {
+                    "date": stamp,
+                    "total": total,
+                    "pnl": delta / 100,
+                    "rate": delta / 100 / prior if prior else None,
+                }
+            )
+        prior, previous = total, profits
+    if day:
+        return missing
+    return {"items": items, "sessions": sorted(current_market().dates)}
 
 
 def final_sales(paper, series):
@@ -306,17 +377,27 @@ async def portfolio(user, **kwargs):
             "curve": curve,
             "positions": positions,
             "symbols": symbols,
+            "contributions": [
+                {"name": project.name, "pnl": round(worth(p, c), 2) - p.amount / 100}
+                for p, project, _, c in rows
+                if c
+            ],
         }
 
     return await asyncio.to_thread(build)
 
 
-async def history(user, kind=None, offset=0, limit=50, **kwargs):
+async def history(user, kind=None, offset=0, limit=50, day=None, **kwargs):
     """Money moved in and out of strategies, and the share trades they made."""
     try:
         wallet, rows, data = await state(user)
     except OSError:
         return {"detail": "Portfolio files unavailable"}, 503
+
+    if kind == "pnl":
+        return await asyncio.to_thread(
+            profit_history, wallet.initial / 100, rows, data, day
+        )
 
     def build():
         fx, items = float(wallet.rate), []

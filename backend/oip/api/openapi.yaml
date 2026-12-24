@@ -563,17 +563,19 @@ paths:
     get:
       operationId: oip.api.wallet.portfolio
       responses:
-        '200': {description: Simulated account of the current user with total assets per day and combined positions}
+        '200': {description: Simulated account of the current user with total assets per day plus combined positions and investment contributions (name and USD pnl)}
         '503': {description: Portfolio files unavailable}
   /portfolio/history:
     get:
       operationId: oip.api.wallet.history
       parameters:
-        - {name: kind, in: query, schema: {type: string, enum: [cash, trade]}}
+        - {name: kind, in: query, schema: {type: string, enum: [cash, trade, pnl]}}
+        - {name: day, in: query, description: Investment breakdown for kind=pnl, schema: {type: string, format: date}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
       responses:
-        '200': {description: Money moved between the account and strategies and their share trades newest first}
+        '200': {description: Cash and trades newest first or complete daily USD changes and benchmark sessions for pnl or selected day contributions}
+        '404': {description: No account history for this day}
         '503': {description: Portfolio files unavailable}
   /auth/register:
     post:
@@ -683,6 +685,31 @@ paths:
         '200': {description: Moved to the deleted ones and its running tasks cancelled}
         '404': {description: Not an own private strategy}
         '409': {description: A simulated investment still uses it}
+  /strategies/{id}/purge:
+    post:
+      operationId: oip.api.purge.one
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Permanently deleted and returned removed version and job IDs}
+        '404': {description: Unknown deleted strategy}
+        '409': {description: Unsold investment or active task or unavailable settlement}
+  /strategies/purge-deleted:
+    post:
+      operationId: oip.api.purge.all_deleted
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              nullable: true
+              required: [expected]
+              properties:
+                expected: {type: array, items: {type: string, maxLength: 36}, description: Refuse if the trash changed since confirmation}
+      responses:
+        '200': {description: Emptied own recently deleted strategies and returned removed version and job IDs}
+        '409': {description: Unsold investment or active task or unavailable settlement}
   /strategies/{id}/restore:
     post:
       operationId: oip.api.studio.restore
@@ -727,6 +754,35 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '404': {description: Unknown or inaccessible}
+  /result-rows:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.compare.result_rows
+      parameters:
+        - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9-]{1,36}$'}}
+        - {name: kind, in: query, required: true, schema: {type: string, enum: [positions, trades]}}
+      responses:
+        '200': {description: Rows for CSV. Trades are a list and positions are keyed by date through the published close.}
+        '404': {description: Inaccessible result}
+        '409': {description: Job has no result}
+        '503': {description: Result files unavailable}
+  /comparison/overlap:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.compare.compare_positions
+      parameters:
+        - name: items
+          in: query
+          required: true
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+        - {name: start, in: query, schema: {type: string, format: date}}
+        - {name: day, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Pairwise overlap and shared instruments on the selected common day plus means over invested days}
+        '400': {description: Invalid selection}
+        '404': {description: Inaccessible result or date}
+        '409': {description: No finished result}
+        '503': {description: Files unavailable}
   /comparison:
     get:
       security: [{session: []}, {}]
@@ -753,7 +809,8 @@ paths:
       operationId: oip.api.compare.history
       parameters:
         - {name: strategy, in: query, schema: {type: string, maxLength: 36}}
-        - {name: q, in: query, description: Part of the strategy name, schema: {type: string, maxLength: 100}}
+        - {name: q, in: query, description: Strategy name or private note, schema: {type: string, maxLength: 100}}
+        - {name: favorite, in: query, schema: {type: boolean, default: false}}
         - {name: before, in: query, description: Continue after this backtest, schema: {type: string, maxLength: 36}}
       responses:
         '200':
@@ -787,6 +844,23 @@ paths:
         '400': {description: Invalid parameters or dates}
         '404': {description: Unknown or inaccessible version}
   /backtests/{id}:
+    patch:
+      operationId: oip.api.compare.annotate
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                favorite: {type: boolean}
+                memo: {type: string, maxLength: 200}
+      responses:
+        '204': {description: Updated private annotations}
+        '404': {description: Unknown backtest}
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
       operationId: oip.api.handlers.status
@@ -957,6 +1031,8 @@ components:
         status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
         error: {type: string, nullable: true}
         inputs: {type: object}
+        favorite: {type: boolean}
+        memo: {type: string, nullable: true, maxLength: 200}
         snapshot: {$ref: '#/components/schemas/Snapshot'}
     Snapshot:
       type: object
