@@ -138,3 +138,27 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d --wait
 ```
 
 先在管理员资料中取消示例隐藏，将两条示例的标准区间均设为 2026-09-01 至 2027-03-31，运行 `python -m oip.daily run`。在详情页切换 1M、3M、6M、YTD、1Y、3Y 和全部，查看 2026-12-20 分界及两组指标。回到 Explore 点击夏普列切换排序。在工作室将私有副本结束日设为 2026-12-31，验证短样本单列。原 2025 年 3 月短样例全部早于定稿日，样本外显示为空是预期行为。
+
+## 可选的前端回归测试
+
+在仓库根目录用独立环境安装 Playwright。只运行后端测试时仍用 `python -m pytest backend/tests -q`，无需安装浏览器依赖。
+
+```powershell
+py -3.12 -m venv .venv-ui
+$python = ".\.venv-ui\Scripts\python.exe"
+$env:PYTHONPATH = (Resolve-Path .\backend).Path
+& $python -m pip install -e "./backend[ui]"
+& $python -m playwright install chromium
+& $python -m pytest ui_tests -q
+```
+
+Windows 已安装 Edge 时，可跳过安装 Chromium，在同一窗口先执行 `$env:OIP_UI_BROWSER = 'msedge'`。连续验证三次可执行
+
+```powershell
+1..3 | ForEach-Object {
+  & $python -m pytest ui_tests -q
+  if ($LASTEXITCODE) { throw "第 $_ 次浏览器回归失败" }
+}
+```
+
+每次运行在 pytest 临时目录内生成合成行情，迁移空 SQLite 库，导入两条示例并开放其源码。测试使用随机回环端口，自行启停 API、worker 和无头浏览器。跳过项目 .env，阻止非本机页面请求，不调用外部模型或第三方登录。页面未捕获的 JavaScript 异常会令测试失败。
