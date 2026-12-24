@@ -187,9 +187,10 @@ function paintCompare(){
     <div class="panel walletChart compareChart" id="compareChart"></div>
     <div class="panel compareTable"><div class="bar"><b>${tr('Aligned metrics','对齐指标')}</b>${downloadButton('compare')}</div><div class="scroll"><table><thead><tr><th>${tr('Metric','指标')} ${tip('info',tr(`Calculated for ${d.start} — ${d.end}, ${d.dates.length-1} trading days. The best figure in a row is highlighted.`,`按 ${d.start} — ${d.end} 共 ${d.dates.length-1} 个交易日计算，每行较好的数值会突出显示。`))}</th>${items.map(i=>`<th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>`).join('')}</tr></thead>
       <tbody>${rows.map(k=>{const top=best(k);return `<tr><td>${labels[k]}</td>${items.map(i=>`<td class="${top!=null&&i.metrics.trades&&i.metrics[k]===top?'best':''}">${show(k,i.metrics[k])}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></div>
+    <div id="overlap" class="panel compareTable" aria-live="polite">${tr('Loading holdings…','正在加载持仓…')}</div>
     <details class="fold"><summary>${ic('link')}<b>${tr('Correlation of daily returns','日收益相关性')}</b>${ic('down')}</summary><div class="scroll"><table class="correlation"><thead><tr><th></th>${items.map(i=>`<th>${slotMark(i.key)}</th>`).join('')}</tr></thead><tbody>${items.map((i,a)=>`<tr><th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>${d.correlation[a].map((n,b)=>`<td ${n==null||a===b?'':`style="--a:${(Math.abs(n)*45).toFixed(0)}%"`}>${a===b?'':n==null?'—':n.toFixed(2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <p class="muted">${tr('Close to 1: they rise and fall together. Close to 0: little connection, so holding both spreads risk more.','接近 1 表示同涨同跌，接近 0 表示关联较小，组合持有更能分散风险。')}</p></details>`;
-  paintCompareChart();
+  paintCompareChart();paintOverlap();
 }
 function paintCompareChart(){
   const box=$('compareChart'),v=compareView,d=v.data;
@@ -282,4 +283,32 @@ async function comparePicker(){
   input.oninput=()=>{clearTimeout(timer);timer=setTimeout(fill,200)};
   done.onclick=()=>{d.close();changeCompare([...chosen])};
   count();d.showModal();input.focus();fill();
+}
+
+async function paintOverlap(day){
+  const box=$('overlap'),d=compareView.data;
+  if(!box||!d)return;
+  const turn=compareView.overlap={};
+  box.setAttribute('aria-busy','true');
+  const params=new URLSearchParams({items:d.items.map(i=>i.key).join(','),start:d.start,day:day||d.end});
+  try{
+    const got=await api('/comparison/overlap?'+params);
+    if(!box.isConnected||turn!==compareView.overlap)return;
+    const mark=n=>slotMark(d.items[n].key),na=tr('No positions','无持仓');
+    const unavailable=tr('Position data unavailable','持仓数据不可用');
+    const formula=tr('Sum of the lower weight for each shared stock, divided by the lower total stock exposure.','逐只取两者持仓权重的较小值，相加后除以双方股票总仓位的较小值。');
+    const label=tr('Holdings overlap','持仓重合度');
+    box.innerHTML=`<div class="bar"><h3>${label} ${tip('info',formula)}</h3>
+      <select aria-label="${tr('Holdings date','持仓日期')}" onchange="paintOverlap(this.value)">${d.dates.map(k=>`<option ${k===got.day?'selected':''}>${k}</option>`).join('')}</select></div>
+      <p class="muted">${tr('Average includes only days when both held positions.','区间均值只统计双方都有持仓的交易日。')}</p>
+      ${got.unavailable.map(n=>`<p>${mark(n)} ${tr('Missing or incomplete position records','缺少完整持仓记录')}</p>`).join('')}
+      <div class="scroll"><table><thead><tr><th>${tr('Pair','组合')}</th><th>${tr('Overlap','当日重合度')}</th><th>${tr('Average','区间均值')}</th><th>${tr('Common holdings','共同持有')}</th></tr></thead>
+      <tbody>${got.pairs.map(p=>{
+        const hidden=[p.a,p.b].some(i=>got.unavailable.includes(i));
+        return `<tr><td>${mark(p.a)} ${mark(p.b)}</td>${hidden?`<td colspan="3">${unavailable}</td>`:`<td>${p.score==null?na:percentPlain(p.score)}</td><td>${p.average==null?na:percentPlain(p.average)+' · '+p.count+tr(' d',' 日')}</td><td>${p.common.length?`<details><summary>${p.common.length}${tr(' instruments',' 只')}</summary><div class="commonStocks">${p.common.map(s=>esc(s)).join(' · ')}</div></details>`:'—'}</td>`}</tr>`;
+      }).join('')}</tbody></table></div>`;
+    if(day)box.querySelector('select').focus({preventScroll:true});
+  }catch(e){
+    if(turn===compareView.overlap)box.textContent=e.status===404?tr('Result or holdings date unavailable.','结果或持仓日期不可访问。'):tr('Position data unavailable.','持仓数据暂不可用。');
+  }finally{if(turn===compareView.overlap)box.removeAttribute('aria-busy')}
 }

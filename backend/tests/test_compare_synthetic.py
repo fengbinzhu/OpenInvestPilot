@@ -133,6 +133,11 @@ async def test_comparison():
         assert (await compare(a, one, "x:1")).status_code == 400
         assert (await compare(a, *[f"b:{i}" for i in range(6)])).status_code == 400
         assert (await compare(b, one, two)).status_code == 404
+        overlap = f"/api/comparison/overlap?items={one},{two}"
+        assert (await b.get(overlap)).status_code == 404
+        assert (await guest.get(overlap)).status_code == 404
+        assert (await a.get(overlap + "&day=2025-03-03")).status_code == 404
+        assert (await a.get(overlap)).json()["day"] == got["end"]
         assert (await compare(guest, one, two)).status_code == 404
         early = await run(a, trend, "2025-03-03", "2025-03-07")
         assert (await compare(a, "b:" + early, two)).status_code == 409
@@ -183,3 +188,36 @@ async def test_shared_and_different_settings(monkeypatch):
         path.unlink()
         r = await compare(a, "b:" + plain, "b:" + dear)
         assert r.status_code == 503
+
+
+def test_weight_overlap():
+    from oip.api.compare import overlap
+
+    def book(weights):
+        rows = {
+            d: [{"symbol": s, "weight": w} for s, w in holdings.items()]
+            for d, holdings in zip(("a", "b", "c"), weights)
+        }
+        return {
+            "document": lambda name: (
+                [{"date": d} for d in rows] if name == "curve" else rows
+            )
+        }
+
+    a = book([{}, {"x": 0.4}, {"x": 0.3, "y": 0.3}])
+    b = book([{"y": 0.1}, {"z": 0.4}, {"x": 0.2, "z": 0.2}])
+    got = overlap([a, b], None, None)["pairs"][0]
+    assert got == {
+        "a": 0,
+        "b": 1,
+        "score": 0.5,
+        "common": ["x"],
+        "average": 0.25,
+        "count": 2,
+    }
+    assert overlap([a, b], None, "a")["pairs"][0]["score"] is None
+    assert overlap([a, b], "b", "b")["pairs"][0]["score"] == 0
+    assert len(overlap([a, b, a, b, b], None, None)["pairs"]) == 10
+    missing = {"document": lambda name: a["document"](name) if name == "curve" else {}}
+    hidden = overlap([a, missing], None, None)
+    assert hidden["unavailable"] == [1] and not hidden["pairs"][0]["common"]

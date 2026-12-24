@@ -741,6 +741,23 @@ paths:
         '404': {description: Inaccessible result}
         '409': {description: Job has no result}
         '503': {description: Result files unavailable}
+  /comparison/overlap:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.compare.compare_positions
+      parameters:
+        - name: items
+          in: query
+          required: true
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+        - {name: start, in: query, schema: {type: string, format: date}}
+        - {name: day, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Pairwise overlap and shared instruments on the selected common day plus means over invested days}
+        '400': {description: Invalid selection}
+        '404': {description: Inaccessible result or date}
+        '409': {description: No finished result}
+        '503': {description: Files unavailable}
   /comparison:
     get:
       security: [{session: []}, {}]

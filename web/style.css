@@ -1823,3 +1823,7 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 @media(max-width:1240px){.mineLink{display:grid}}
 
 #modal .csvChoice{width:100%;justify-content:flex-start;margin-top:6px;gap:10px}
+
+#overlap select{padding:6px 12px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px}
+#overlap[aria-busy=true]{opacity:.65}
+.commonStocks{max-width:320px;white-space:normal;overflow-wrap:anywhere;line-height:1.8}

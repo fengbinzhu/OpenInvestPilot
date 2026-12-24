@@ -3,7 +3,8 @@
 import asyncio
 import json
 from bisect import bisect_right
-from itertools import pairwise
+from itertools import combinations, pairwise
+from math import fsum
 from statistics import StatisticsError, correlation
 
 from sqlalchemy import and_, or_, select
@@ -218,7 +219,7 @@ def align(found, start):
     }
 
 
-async def compare(items, start=None, user=None):
+async def compare(items, start=None, user=None, day=None, *, _overlap=False):
     keys = list(dict.fromkeys(items.split(",")))
     if len(keys) < 2:
         return {"detail": "Choose at least two results"}, 400
@@ -230,6 +231,8 @@ async def compare(items, start=None, user=None):
                 return item
             found.append(item)
     try:
+        if _overlap:
+            return await asyncio.to_thread(overlap, found, start, day)
         aligned = await asyncio.to_thread(align, found, start)
     except (OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503
@@ -246,3 +249,62 @@ async def result_rows(item, kind, user=None):
         return {"rows": await asyncio.to_thread(found["document"], kind)}
     except (KeyError, OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503
+
+
+def overlap(found, start, day):
+    # Only prepare the sparse weight maps after all result permissions have passed.
+    days = sorted(
+        set.intersection(*({p["date"] for p in f["document"]("curve")} for f in found))
+    )
+    if start:
+        days = days[max(0, bisect_right(days, start) - 1) :]
+    if not days or (day and day not in days):
+        return missing
+    day = day or days[-1]
+    books = []
+    for f in found:
+        try:
+            rows = f["document"]("positions")
+            book = {}
+            for d in days:
+                weights = {x["symbol"]: x["weight"] for x in rows[d] if x["weight"] > 0}
+                book[d] = (weights, sum(weights.values()))
+            books.append(book)
+        except (KeyError, TypeError, OSError, json.JSONDecodeError):
+            books.append(None)
+
+    pairs = []
+    for a, b in combinations(range(len(books)), 2):
+        item = {
+            "a": a,
+            "b": b,
+            "score": None,
+            "average": None,
+            "common": [],
+            "count": 0,
+        }
+        pairs.append(item)
+        if books[a] is None or books[b] is None:
+            continue
+        scores = []
+        for d in days:
+            left, x = books[a][d]
+            right, y = books[b][d]
+            if not min(x, y):
+                continue
+            common = left.keys() & right.keys()
+            score = min(1.0, fsum(min(left[k], right[k]) for k in common) / min(x, y))
+            scores.append(score)
+            if day == d:
+                item.update(score=score, common=sorted(common))
+        if scores:
+            item.update(count=len(scores), average=fsum(scores) / len(scores))
+    return {
+        "day": day,
+        "pairs": pairs,
+        "unavailable": [i for i, book in enumerate(books) if book is None],
+    }
+
+
+async def compare_positions(items, start=None, day=None, user=None):
+    return await compare(items, start, user, day, _overlap=True)
