@@ -93,6 +93,22 @@ async def test_comparison():
         long, short = got["items"]
         assert long["start"] == "2025-03-03" and short["start"] == "2025-03-10"
         assert long["nav"][0] == short["nav"][0] == got["base"][0] == 1
+        for kind in ("positions", "trades"):
+            path = f"/api/result-rows?item={one}&kind={kind}"
+            assert (await b.get(path)).status_code == 404
+            assert (await guest.get(path)).status_code == 404
+            records = (await a.get(path)).json()["rows"]
+            assert records
+            d = got["end"]
+            day = (await a.get(f"/api/backtests/{whole}/result?day={d}")).json()
+            assert (
+                records[d]
+                if kind == "positions"
+                else [t for t in records if t["date"] == d]
+            ) == day[kind]
+        assert (
+            await a.get(f"/api/result-rows?item={one}&kind=inputs")
+        ).status_code == 400
         curve = (await a.get(f"/api/backtests/{whole}/result")).json()["curve"]
         part = [p for p in curve if "2025-03-10" <= p["date"] <= "2025-03-21"]
         want = period(part)
@@ -133,6 +149,10 @@ async def test_shared_and_different_settings(monkeypatch):
         got = (await compare(guest, "s:trend", "s:rotation")).json()
         assert [i["shared"] for i in got["items"]] == [True, True]
         assert got["end"] == "2025-03-14"
+        records = (
+            await guest.get("/api/result-rows?item=s:rotation&kind=positions")
+        ).json()["rows"]
+        assert max(records) == got["end"]
         public = (await guest.get("/api/strategies/trend/shared")).json()
         assert (
             got["items"][0]["metrics"]["sharpe"] == public["metrics"]["full"]["sharpe"]

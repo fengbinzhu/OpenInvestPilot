@@ -1821,3 +1821,5 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 .above span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mineLink{display:none}
 @media(max-width:1240px){.mineLink{display:grid}}
+
+#modal .csvChoice{width:100%;justify-content:flex-start;margin-top:6px;gap:10px}

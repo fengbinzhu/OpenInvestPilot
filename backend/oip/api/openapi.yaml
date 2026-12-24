@@ -729,6 +729,18 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '404': {description: Unknown or inaccessible}
+  /result-rows:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.compare.result_rows
+      parameters:
+        - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9-]{1,36}$'}}
+        - {name: kind, in: query, required: true, schema: {type: string, enum: [positions, trades]}}
+      responses:
+        '200': {description: Rows for CSV. Trades are a list and positions are keyed by date through the published close.}
+        '404': {description: Inaccessible result}
+        '409': {description: Job has no result}
+        '503': {description: Result files unavailable}
   /comparison:
     get:
       security: [{session: []}, {}]

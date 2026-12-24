@@ -262,7 +262,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const top=m.full?`<div class="topMetrics">${['cumulative','annualized','excess','max_drawdown','sharpe'].map(key=>`<div><small>${performanceFields()[key]}</small><b class="${['max_drawdown','sharpe'].includes(key)?'':signed(m.full[key])}">${metricShort(key,m.full[key])}</b></div>`).join('')}</div>`:'';
   $('runOutput').innerHTML=`
     <div class="report"><div class="panel chartPanel">
-    <div class="factLine"><span>${kind}</span><span>${s.start} — ${s.end}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}</div>
+    <div class="factLine"><span>${kind}</span><span>${s.start} — ${s.end}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}${id.startsWith('/papers/')?'':downloadButton('run')}</div>
     ${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}
     ${top}
     <div class="bar">

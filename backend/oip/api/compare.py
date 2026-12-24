@@ -86,11 +86,12 @@ async def load(db, key, user):
         day = close.day.isoformat()
         metrics, snapshot, params = close.metrics, close.snapshot, version.params
 
-        def series():
-            return [
-                [x for x in read(close.series_ref, name) if x["date"] <= day]
-                for name in ("curve", "trades")
-            ]
+        def document(name):
+            values = read(close.series_ref, name)
+            if name == "positions":
+                return {d: rows for d, rows in values.items() if d <= day}
+            return [x for x in values if x["date"] <= day]
+
     else:
         job = await owned(db, id, user) if user else None
         if not job:
@@ -103,11 +104,8 @@ async def load(db, key, user):
         metrics, snapshot = stored.metrics, job.snapshot
         params = job.inputs["params"]
 
-        def series():
-            return [
-                json.loads((strategy_dir() / stored.files[name]).read_text("utf-8"))
-                for name in ("curve", "trades")
-            ]
+        def document(name):
+            return json.loads((strategy_dir() / stored.files[name]).read_text("utf-8"))
 
     return {
         "about": {
@@ -122,7 +120,7 @@ async def load(db, key, user):
         },
         "metrics": metrics,
         "snapshot": snapshot,
-        "series": series,
+        "document": document,
     }
 
 
@@ -137,7 +135,7 @@ def align(found, start):
     """Every result over the days they all have, rebased to one at the first of them."""
     data = []
     for item in found:
-        curve, trades = item["series"]()
+        curve, trades = (item["document"](name) for name in ("curve", "trades"))
         data.append(({p["date"]: p for p in curve}, trades, curve))
     days = sorted(set.intersection(*(set(points) for points, _, _ in data)))
     if len(days) < 2:
@@ -236,3 +234,15 @@ async def compare(items, start=None, user=None):
     except (OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503
     return aligned or ({"detail": "No common trading days"}, 409)
+
+
+async def result_rows(item, kind, user=None):
+    """One read per download, with exactly the same ACL and published cutoff as compare."""
+    async with Session() as db:
+        found = await load(db, item, user)
+        if isinstance(found, tuple):
+            return found
+    try:
+        return {"rows": await asyncio.to_thread(found["document"], kind)}
+    except (KeyError, OSError, json.JSONDecodeError):
+        return {"detail": "Result files unavailable. Check storage or run again."}, 503

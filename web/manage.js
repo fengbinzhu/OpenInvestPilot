@@ -96,10 +96,10 @@ async function takeCode(v,file){
     saveFile(v.name+' v'+v.revision,code);
   }catch(e){toast(e.message)}
 }
-function saveFile(name,code){
+function saveFile(name,code,ext='.py',type='text/x-python'){
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([code],{type:'text/x-python'}));
-  a.download=name.replace(/[\\/:*?"<>|\x00-\x1f]+/g,'_')+'.py';
+  a.href=URL.createObjectURL(new Blob([code],{type}));
+  a.download=name.replace(/[\\/:*?"<>|\x00-\x1f]+/g,'_')+ext;
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
 const dialogHead=title=>`<div class="bar"><h2>${title}</h2><button class="ib" type="button" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>`;
