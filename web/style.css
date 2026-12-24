@@ -1827,3 +1827,8 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 #overlap select{padding:6px 12px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px}
 #overlap[aria-busy=true]{opacity:.65}
 .commonStocks{max-width:320px;white-space:normal;overflow-wrap:anywhere;line-height:1.8}
+
+.runNotes{display:flex;align-items:center;gap:4px;cursor:default}
+.runNotes .ib{width:28px;height:28px;flex:none}
+.runNotes span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.runNotes .starred svg,#onlyStars[aria-pressed=true] svg{fill:currentColor}

@@ -42,12 +42,12 @@ function openCompare(keys){
 }
 
 // History. One list per place: the whole one in My Pilot, one strategy in Studio.
-const runsView={q:'',items:[],more:false,turn:null};
+const runsView={favorite:false,q:'',items:[],more:false,turn:null};
 const runTime=r=>`<time datetime="${esc(r.created)}" title="${esc(new Date(r.created).toLocaleString(currentLang))}">${ago(r.created)}</time>`;
 const runPick=r=>r.status==='succeeded'?pickButton('b:'+r.id,r.name,`v${r.revision} · ${r.inputs.start} — ${r.inputs.end}${Object.keys(r.inputs.params).length?' · '+paramText(r.inputs.params):''}`,hash(r.color_id)%colors.length):'';
 function runsArea(){
-  return `<section class="live" id="area-runs" hidden><div class="bar dirTools"><label class="field">${ic('search')}<input id="runSearch" maxlength="100" value="${esc(runsView.q)}" placeholder="${tr('Strategy name','策略名称')}" oninput="clearTimeout(runsView.timer);runsView.timer=setTimeout(()=>loadRuns(this.value),250)"></label>
-    <div class="row">${tip('info',tr('Your own backtests, newest first. Open one to see its daily holdings, or add several to a comparison.','你运行过的回测，最近的在前。点击查看当时的结果，也可以选几条一起对比。'))}</div></div><div id="runRows"></div></section>`;
+  return `<section class="live" id="area-runs" hidden><div class="bar dirTools"><label class="field">${ic('search')}<input id="runSearch" maxlength="100" value="${esc(runsView.q)}" placeholder="${tr('Strategy or note','策略或备注')}" oninput="clearTimeout(runsView.timer);runsView.timer=setTimeout(()=>loadRuns(this.value),250)"></label>
+    <div class="row"><button class="ib" id="onlyStars" aria-pressed="${runsView.favorite}" aria-label="${tr('Favorites only','只看收藏')}" data-tip="${tr('Favorites only','只看收藏')}" onclick="runsView.favorite=!runsView.favorite;this.setAttribute('aria-pressed',runsView.favorite);loadRuns($('runSearch').value)">${ic('star')}</button>${tip('info',tr('Your own backtests, newest first. Open one to see its daily holdings, or add several to a comparison.','你运行过的回测，最近的在前。点击查看当时的结果，也可以选几条一起对比。'))}</div></div><div id="runRows"></div></section>`;
 }
 async function loadRuns(q){
   const v=runsView,fresh=q!==undefined,turn={};
@@ -55,7 +55,7 @@ async function loadRuns(q){
   v.turn=turn;
   if(fresh)v.q=q;
   try{
-    const got=await api('/backtests?q='+encodeURIComponent(v.q)+(fresh?'':'&before='+v.items.at(-1).id));
+    const got=await api('/backtests?q='+encodeURIComponent(v.q)+(v.favorite?'&favorite=true':'')+(fresh?'':'&before='+v.items.at(-1).id));
     if(turn!==v.turn||!$('runRows'))return;
     v.items=fresh?got.items:[...v.items,...got.items];v.more=got.more;
     paintRuns();
@@ -64,14 +64,47 @@ async function loadRuns(q){
 }
 function paintRuns(){
   const {items,more,q}=runsView,f=performanceFields(),text=r=>paramText(r.inputs.params);
-  $('runRows').innerHTML=!items.length?q?`<p class="none">${tr('No matches','没有匹配的回测')}</p>`:emptyPortfolio(tr('Backtests you run in Studio are kept here.','在工作台运行过的回测会保存在这里。'))
+  $('runRows').innerHTML=!items.length?q||runsView.favorite?`<p class="none">${tr('No matches','没有匹配的回测')}</p>`:emptyPortfolio(tr('Backtests you run in Studio are kept here.','在工作台运行过的回测会保存在这里。'))
     :`<div class="rows runs">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),tr('Range','回测区间'),f.cumulative,f.max_drawdown,f.sharpe,tr('Run','运行时间'),'')}${items.map((r,n)=>{
       const color=hash(r.color_id)%colors.length,m=r.metrics?.full||r.metrics,old=r.metrics&&!r.metrics.full;
-      const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${r.strategy_id?'':'disabled'}>${esc(r.name)}</button><small>v${r.revision}${text(r)?' · '+esc(text(r)):''}${r.strategy_id?'':tip('lock',tr('The strategy is no longer public. The result can still be compared.','策略已撤回，结果仍可用于对比。'),'warn')}${old?tip('alert',tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行'),'warn'):''}</small></div></div>`;
+      const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${r.strategy_id?'':'disabled'}>${esc(r.name)}</button><small>v${r.revision}${text(r)?' · '+esc(text(r)):''}${r.strategy_id?'':tip('lock',tr('The strategy is no longer public. The result can still be compared.','策略已撤回，结果仍可用于对比。'),'warn')}${old?tip('alert',tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行'),'warn'):''}</small>
+        ${runNotes(r,n)}</div></div>`;
       const range=rowCell(tr('Range','回测区间'),`<span class="span">${r.inputs.start}<i> — </i><br>${r.inputs.end}</span>`,'when'),go=`<div class="cell go">${runPick(r)}</div>`,time=rowCell(tr('Run','运行时间'),runTime(r),'ran');
       return `<article class="rowItem ${m?'':'waiting'}" ${r.strategy_id?`style="cursor:pointer" onclick="if(!event.target.closest('.tip'))openRun(runsView.items[${n}])"`:'style="cursor:default"'}>${id}${m?`<div class="cell spark"><span data-path="/backtests/${r.id}/result" data-color="${color}"></span></div>${range}${rowCell(f.cumulative,`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`,'key')}${rowCell(f.max_drawdown,percentShort(m.max_drawdown))}${rowCell(f.sharpe,metricShort('sharpe',m.sharpe))}`
         :`<div class="cell spark"></div>${range}<div class="cell state ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}${r.error?' '+tip('alert',r.error,'warn'):''}</div>`}${time}${go}</article>`}).join('')}</div>${more?`<button class="more" onclick="loadRuns()">${tr('Show more','显示更多')}</button>`:''}`;
   watchCurves();
+}
+function runNotes(r,n,list='runsView'){
+  const item=list+'.items['+n+']';
+  return `<div class="runNotes" onclick="event.stopPropagation()">${iconButton('star',r.favorite?tr('Unfavorite','取消收藏'):tr('Favorite','收藏'),`updateRun(${item},{favorite:${!r.favorite}})`,r.favorite?'starred':'')}${iconButton('edit',tr('Private note','私人备注'),`noteRun(${item})`)}<span title="${esc(r.memo||'')}">${esc(r.memo||'')}</span></div>`;
+}
+async function updateRun(run,body,form){
+  try{
+    await api('/backtests/'+run.id,body,'PATCH');
+    if(form?.isConnected)$('modal').close();
+    for(const v of [runsView,strategyRuns]){
+      const item=v.items.find(i=>i.id===run.id);
+      if(!item)continue;
+      Object.assign(item,body);
+      if(v===strategyRuns)paintStrategyRuns();
+      else if($('runRows')){
+        if((v.favorite&&!item.favorite)||v.q)await loadRuns(v.q);
+        else paintRuns();
+      }
+    }
+  }catch(e){toast(e.message)}
+}
+function noteRun(run){
+  const d=$('modal');
+  d.innerHTML=`${dialogHead(tr('Private note','私人备注'))}<form><label>${esc(run.name)}<textarea name="memo" rows="5" placeholder="${tr('Up to 200 characters','最多 200 字')}">${esc(run.memo||'')}</textarea></label><button class="dark">${tr('Save','保存')}</button></form>`;
+  d.querySelector('form').onsubmit=e=>{
+    e.preventDefault();
+    const field=e.target.elements.memo;
+    field.setCustomValidity([...field.value].length>200?tr('Up to 200 characters','最多 200 字'):'');
+    field.oninput=()=>field.setCustomValidity('');
+    if(field.reportValidity())updateRun(run,{memo:field.value.trim()},e.target);
+  };
+  d.showModal();d.querySelector('textarea').focus();
 }
 // Shows an earlier run in Studio with the settings it used.
 async function openRun(r){
@@ -109,12 +142,17 @@ async function loadStrategyRuns(more){
     const got=await api('/backtests?strategy='+ws.v.id+(more?'&before='+v.items.at(-1).id:''));
     if(serial!==viewSerial)return;
     v.items=more?[...v.items,...got.items]:got.items;v.more=got.more;
+    paintStrategyRuns();
+  }catch(e){if(serial===viewSerial)box.textContent=e.message}
+}
+function paintStrategyRuns(){
+    const box=$('runsFold')?.querySelector('.runList'),v=strategyRuns;
+    if(!box)return;
     box.innerHTML=v.items.map((r,n)=>{
       const m=r.metrics?.full||r.metrics;
-      return `<div class="runLine"><button type="button" class="sb" onclick="openRun(strategyRuns.items[${n}])"><b>v${r.revision}</b><span>${r.inputs.start} — ${r.inputs.end}<small>${esc(paramText(r.inputs.params))}</small></span>${m?`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b><span>${percentShort(m.max_drawdown)}</span>`:`<span class="wide ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}</span>`}${runTime(r)}</button>${runPick(r)}</div>`}).join('')
+      return `<div class="runLine"><button type="button" class="sb" onclick="openRun(strategyRuns.items[${n}])"><b>v${r.revision}</b><span>${r.inputs.start} — ${r.inputs.end}<small>${esc(paramText(r.inputs.params))}</small></span>${m?`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b><span>${percentShort(m.max_drawdown)}</span>`:`<span class="wide ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}</span>`}${runTime(r)}</button>${runPick(r)}</div>${runNotes(r,n,'strategyRuns')}`}).join('')
       ||`<p class="none">${tr('No backtest yet','还没有回测')}</p>`;
     if(v.more)box.insertAdjacentHTML('beforeend',`<button class="more" onclick="loadStrategyRuns(true)">${tr('Show more','显示更多')}</button>`);
-  }catch(e){if(serial===viewSerial)box.textContent=e.message}
 }
 
 // Comparison page

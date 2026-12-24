@@ -35,7 +35,19 @@ def older(query, last):
     )
 
 
-async def history(user, strategy=None, q="", before=None):
+async def annotate(id, user, body):
+    async with Session.begin() as db:
+        job = await owned(db, id, user)
+        if not job:
+            return missing
+        if "favorite" in body:
+            job.favorite = body["favorite"]
+        if "memo" in body:
+            job.memo = body["memo"].strip() or None
+    return None, 204
+
+
+async def history(user, strategy=None, q="", before=None, favorite=False):
     async with Session() as db:
         query = (
             select(Job, Version, Project, Result.metrics)
@@ -46,8 +58,15 @@ async def history(user, strategy=None, q="", before=None):
         )
         if strategy:
             query = query.where(Project.id == strategy)
+        if favorite:
+            query = query.where(Job.favorite)
         if q.strip():
-            query = query.where(Project.name.icontains(q.strip(), autoescape=True))
+            query = query.where(
+                or_(
+                    Project.name.icontains(q.strip(), autoescape=True),
+                    Job.memo.icontains(q.strip(), autoescape=True),
+                )
+            )
         if before:
             last = await owned(db, before, user)
             if not last:
@@ -59,6 +78,8 @@ async def history(user, strategy=None, q="", before=None):
         "items": [
             {
                 **summary(job),
+                "favorite": job.favorite,
+                "memo": job.memo,
                 "metrics": personal_metrics(metrics) if metrics else None,
                 "created": job.created.isoformat() + "Z",
                 "strategy_id": project.id if open_to(user, project) else None,

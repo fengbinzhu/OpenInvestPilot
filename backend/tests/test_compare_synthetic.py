@@ -67,6 +67,26 @@ async def test_history(monkeypatch):
         assert await ids(q=trend["name"][:4].upper()) == [failed, first]
         assert await ids(q="%") == []
 
+        for id in (first, failed):
+            path = "/api/backtests/" + id
+            assert (await b.patch(path, json={"memo": "!"})).status_code == 404
+            assert (await a.patch(path, json={"memo": "x" * 201})).status_code == 400
+            assert (
+                await a.patch(path, json={"memo": "only me %", "favorite": True})
+            ).status_code == 204
+            assert "memo" not in (await a.get(path)).json()
+        assert await ids(favorite=True, q="%") == [failed, first]
+        assert await ids(favorite=True, q="ONLY ME", before=failed) == [first]
+        assert "only me" not in (await compare(a, "b:" + first, "b:" + second)).text
+        assert "only me" not in (await b.get("/api/backtests")).text
+        assert (await a.patch(path, json={"favorite": False})).status_code == 204
+        assert await ids(favorite=True) == [first]
+        assert await ids(q="%") == [failed, first]
+
+        assert (await a.patch(path, json={"memo": "字" * 200})).status_code == 204
+        assert await ids(q="%") == [first]
+        assert (await a.patch(path, json={"memo": ""})).status_code == 204
+
         # A run that arrives between two pages neither repeats nor hides one.
         monkeypatch.setattr("oip.api.compare.PAGE", 2)
         page = (await a.get("/api/backtests")).json()
@@ -75,6 +95,35 @@ async def test_history(monkeypatch):
         assert await ids(before=page["items"][-1]["id"]) == [first]
         r = await b.get("/api/backtests", params={"before": first})
         assert r.status_code == 404
+
+
+async def test_note_during_an_active_run():
+    from oip.db import Job
+
+    async with client() as a:
+        await register(a)
+        v = await detail(a, "trend")
+        submitted = await a.post(
+            "/api/backtests",
+            json={
+                "version_id": v["version_id"],
+                "params": v["params"],
+                "start": "2025-03-03",
+                "end": "2025-03-28",
+            },
+        )
+        key = submitted.json()["id"]
+        path = "/api/backtests/" + key
+        assert (await a.patch(path, json={"favorite": True})).status_code == 204
+        async with Session.begin() as db:
+            (await db.get(Job, key)).status = "running"
+        assert (await a.patch(path, json={"memo": "active"})).status_code == 204
+        row = (await a.get("/api/backtests?favorite=true&q=active")).json()["items"][0]
+        assert (
+            row["id"] == key and row["memo"] == "active" and row["status"] == "running"
+        )
+        async with Session.begin() as db:
+            (await db.get(Job, key)).status = "cancelled"
 
 
 async def test_comparison():

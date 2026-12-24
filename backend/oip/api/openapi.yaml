@@ -784,7 +784,8 @@ paths:
       operationId: oip.api.compare.history
       parameters:
         - {name: strategy, in: query, schema: {type: string, maxLength: 36}}
-        - {name: q, in: query, description: Part of the strategy name, schema: {type: string, maxLength: 100}}
+        - {name: q, in: query, description: Strategy name or private note, schema: {type: string, maxLength: 100}}
+        - {name: favorite, in: query, schema: {type: boolean, default: false}}
         - {name: before, in: query, description: Continue after this backtest, schema: {type: string, maxLength: 36}}
       responses:
         '200':
@@ -818,6 +819,23 @@ paths:
         '400': {description: Invalid parameters or dates}
         '404': {description: Unknown or inaccessible version}
   /backtests/{id}:
+    patch:
+      operationId: oip.api.compare.annotate
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                favorite: {type: boolean}
+                memo: {type: string, maxLength: 200}
+      responses:
+        '204': {description: Updated private annotations}
+        '404': {description: Unknown backtest}
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
       operationId: oip.api.handlers.status
@@ -988,6 +1006,8 @@ components:
         status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
         error: {type: string, nullable: true}
         inputs: {type: object}
+        favorite: {type: boolean}
+        memo: {type: string, nullable: true, maxLength: 200}
         snapshot: {$ref: '#/components/schemas/Snapshot'}
     Snapshot:
       type: object
