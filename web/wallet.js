@@ -28,7 +28,7 @@ function walletArea(w,papers,labels,paperRow){
     <div class="marketTabs walletTabs">${Object.entries(tabs).map(([k,[icon,label]])=>`<button data-wallet="${k}" onclick="walletTab('${k}')">${ic(icon)}<span>${label}</span></button>`).join('')}</div>
     <div data-pane="plans">${running.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),...labels,'')}${running.map(paperRow).join('')}</div>`:emptyPortfolio(tr('Pick a strategy and decide how much to invest.','选一个策略，决定投入多少资金。'))}
       ${closed.length?`<details class="fold"><summary>${ic('check')}<b>${tr('Closed','已结束')}</b><span>${closed.length}</span>${ic('down')}</summary><div class="rows">${closed.map(paperRow).join('')}</div></details>`:''}</div>
-    <div data-pane="held">${heldTable(w)}</div><div data-pane="profit">${profitPane(w,papers)}</div><div data-pane="log" id="walletLog"></div>`;
+    <div data-pane="held">${heldTable(w)}</div><div data-pane="profit">${profitPane(w)}</div><div data-pane="log" id="walletLog"></div>`;
 }
 function bindWallet(){
   if(!$('walletChart'))return;
@@ -53,14 +53,14 @@ function gainBars(rows){
   const top=Math.max(1,...rows.map(r=>Math.abs(r.pnl)));
   return `<div class="gainBars">${rows.map(r=>`<div><span class="strategyName">${r.label}</span><i class="${r.pnl<0?'neg':'pos'}" style="--w:${(Math.abs(r.pnl)/top*50).toFixed(1)}%"></i><b class="${signed(r.pnl)}">${gain(r.pnl,0)}</b></div>`).join('')}</div>`;
 }
-function profitPane(w,papers){
+function profitPane(w){
   const days=moves(w);
   if(!days.length)return `<p class="none">${tr('Results appear after the first daily update.','第一次盘后更新后显示收益分析。')}</p>`;
   let high=w.initial,drop=0;
   for(const d of days){high=Math.max(high,d.total);drop=Math.min(drop,d.total/high-1)}
   const active=days.filter(d=>Math.abs(d.day)>=.005),best=days.reduce((a,b)=>b.day>a.day?b:a),worst=days.reduce((a,b)=>b.day<a.day?b:a);
   const stats=[[tr('Max drawdown','最大回撤'),percentShort(drop),''],[tr('Winning days','盈利天数占比'),active.length?percentPlain(active.filter(d=>d.day>0).length/active.length):'—',''],[tr('Best day','单日最大盈利')+' · '+best.date,gain(best.day,0),signed(best.day)],[tr('Worst day','单日最大亏损')+' · '+worst.date,gain(worst.day,0),signed(worst.day)]];
-  const parts=papers.filter(p=>p.amount!=null&&p.asof).map(p=>({label:esc(p.name),pnl:p.value-p.amount})).sort((a,b)=>b.pnl-a.pnl);
+  const parts=w.contributions.map(p=>({label:esc(p.name),pnl:p.pnl})).sort((a,b)=>b.pnl-a.pnl);
   return `<div class="topMetrics walletStats">${stats.map(([k,v,c])=>`<div><small>${k}</small><b class="${c}">${v}</b></div>`).join('')}</div>
     <div class="panel" id="profitCalendar"></div>
     <div class="gainGrid"><div class="panel"><h3>${tr('P/L by strategy','各策略盈亏')}</h3>${gainBars(parts)}</div>

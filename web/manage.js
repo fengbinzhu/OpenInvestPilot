@@ -141,7 +141,7 @@ studioActions.more=id=>{
 studioActions.run=()=>submitBacktest();
 studioActions.bin=()=>{
   const d=$('modal');
-  d.innerHTML=`${dialogHead(tr('Recently deleted','最近删除'))}<div class="verList">${ws.gone.map(s=>`<div><span><b class="strategyName">${esc(s.name)}</b><small>${ago(s.deleted)}</small></span><button type="button" data-back="${s.id}">${ic('reply')}${tr('Restore','恢复')}</button></div>`).join('')}</div>`;
+  d.innerHTML=`${dialogHead(tr('Recently deleted','最近删除'))}<div class="verList">${ws.gone.map(s=>`<div><span><b class="strategyName">${esc(s.name)}</b><small>${ago(s.deleted)}</small></span><button type="button" data-back="${s.id}">${ic('reply')}${tr('Restore','恢复')}</button>${iconButton('trash',tr('Delete forever','彻底删除'),`confirmPurge('${s.id}')`)}</div>`).join('')}</div><button class="bad" type="button" onclick="confirmPurge()">${tr('Empty trash','全部清空')}</button>`;
   d.querySelectorAll('[data-back]').forEach(b=>b.onclick=async()=>{
     b.disabled=true;
     try{await api('/strategies/'+b.dataset.back+'/restore',null);d.close();toast(tr('Restored','已恢复'));showPilot(b.dataset.back,true)}
@@ -149,6 +149,39 @@ studioActions.bin=()=>{
   });
   d.showModal();
 };
+function confirmPurge(id){
+  const d=$('modal'),targets=ws.gone.filter(s=>!id||s.id===id);
+  if(!targets.length)return;
+  const title=id?tr('Delete forever','彻底删除'):tr('Empty trash','全部清空');
+  d.innerHTML=`${dialogHead(title)}<p><b class="strategyName">${id?esc(targets[0].name):tr('All deleted strategies','最近删除的全部策略')+' · '+targets.length}</b></p>
+    <p>${tr('All versions, unshared code, backtests, files, evolution records and related notifications will be erased. Copies, publications and settled account history remain. This cannot be undone.','将删除所有版本、未共用的代码、回测及文件、自进化记录和相关通知。副本、已发布的快照和已结算的账户历史保留。此操作不可恢复。')}</p>
+    <p role="alert" class="bad"></p><div class="row"><button type="button" id="purgeCancel">${tr('Cancel','取消')}</button><button class="dark" id="purgeConfirm">${title}</button></div>`;
+  $('purgeCancel').onclick=studioActions.bin;
+  $('purgeCancel').focus();
+  $('purgeConfirm').onclick=async e=>{
+    const button=e.currentTarget;
+    button.disabled=true;
+    try{
+      const {versions,jobs}=await api('/strategies/'+(id?id+'/purge':'purge-deleted'),id?null:{expected:targets.map(s=>s.id)});
+      for(const t of targets)for(const m of [ws.chats,ws.texts,ws.forms,ws.talks,ws.lastReply])m.delete(t.id);
+      for(const v of versions){ws.drafts.delete(v);ws.saves.delete(v);commentDrafts.delete(v)}
+      const keys=new Set(jobs.map(j=>'b:'+j));
+      for(const j of jobs)ws.runs.delete(j);
+      if(keys.has('b:'+activeRun?.id))activeRun=null;
+      basket=basket.filter(b=>!keys.has(b.key));
+      compareKeys=compareKeys.filter(k=>!keys.has(k));
+      if(compareView.data?.items.some(i=>keys.has(i.key)))compareView.data=null;
+      strategyRuns.items=strategyRuns.items.filter(r=>!keys.has('b:'+r.id));
+      ws.gone=ws.gone.filter(s=>!targets.includes(s));
+      runsView.items=runsView.items.filter(r=>!targets.some(t=>t.id===r.color_id));
+      d.close();toast(tr('Permanently deleted','已彻底删除'));render();
+    }catch(err){
+      button.disabled=false;
+      const messages={'Trash changed':tr('Trash changed. Refresh and check the list again.','最近删除的内容已变动，请刷新后重新核对。'),'Active task':tr('Wait for running tasks to finish.','请等待任务结束后再删除。'),'Sell the simulated investment first':tr('Sell the simulated investment first.','请先卖出模拟投资。'),'Settlement unavailable':tr('Account history unavailable. Nothing was deleted.','无法读取账户历史，未删除。')};
+      if(button.isConnected)d.querySelector('.bad').textContent=messages[err.message]||err.message;
+    }
+  };
+}
 studioActions.versions=()=>{
   const d=$('modal'),{v}=ws;
   d.innerHTML=`${dialogHead(tr('Version history','版本历史'))}<div class="verList">${v.history.map(r=>{

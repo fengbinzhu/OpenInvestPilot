@@ -247,3 +247,43 @@ async def test_earlier_accounts_move_in(market):
         assert all(f["cash"] == 1_000_000 - spent for f in found)
         async with Session() as db:
             assert (await db.get(Wallet, owner)).cash == (1_000_000 - spent) * 100
+
+
+async def test_sold_receipt_survives_purge(market):
+    from oip.api.wallet import loaded
+    from oip.db import Project, now
+
+    async with client() as a:
+        await promote(await register(a))
+        v = (await a.post("/api/strategies/rotation/copy")).json()
+        url = "/api/strategies/" + v["id"]
+        await process(end=day(14))
+        investment = (await invest(a, v["version_id"], 100000, start=day(3))).json()
+        await process(only_accounts=True)
+        async with Session.begin() as db:
+            await db.execute(
+                update(Project).where(Project.id == v["id"]).values(deleted=now())
+            )
+        assert (await a.post(url + "/purge")).status_code == 409
+        assert (
+            await a.post("/api/papers/" + investment["id"] + "/redeem")
+        ).status_code == 200
+
+        async def history():
+            return [await account(a)] + [
+                (await a.get("/api/portfolio/history" + query)).json()
+                for query in (
+                    "",
+                    "?kind=trade",
+                    "?kind=pnl",
+                    "?kind=pnl&day=" + day(14),
+                )
+            ]
+
+        before = await history()
+        assert before[2]["items"] and before[4]["items"]
+        assert (await a.post(url + "/purge")).status_code == 200
+        loaded.clear()
+        assert await history() == before
+        assert (await a.get("/api/papers")).json() == []
+        assert (await a.get(url)).status_code == 404

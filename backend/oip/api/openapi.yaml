@@ -563,7 +563,7 @@ paths:
     get:
       operationId: oip.api.wallet.portfolio
       responses:
-        '200': {description: Simulated account of the current user with total assets per day and combined positions}
+        '200': {description: Simulated account of the current user with total assets per day plus combined positions and investment contributions (name and USD pnl)}
         '503': {description: Portfolio files unavailable}
   /portfolio/history:
     get:
@@ -685,6 +685,31 @@ paths:
         '200': {description: Moved to the deleted ones and its running tasks cancelled}
         '404': {description: Not an own private strategy}
         '409': {description: A simulated investment still uses it}
+  /strategies/{id}/purge:
+    post:
+      operationId: oip.api.purge.one
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '200': {description: Permanently deleted and returned removed version and job IDs}
+        '404': {description: Unknown deleted strategy}
+        '409': {description: Unsold investment or active task or unavailable settlement}
+  /strategies/purge-deleted:
+    post:
+      operationId: oip.api.purge.all_deleted
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              nullable: true
+              required: [expected]
+              properties:
+                expected: {type: array, items: {type: string, maxLength: 36}, description: Refuse if the trash changed since confirmation}
+      responses:
+        '200': {description: Emptied own recently deleted strategies and returned removed version and job IDs}
+        '409': {description: Unsold investment or active task or unavailable settlement}
   /strategies/{id}/restore:
     post:
       operationId: oip.api.studio.restore

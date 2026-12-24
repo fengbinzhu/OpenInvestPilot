@@ -108,3 +108,132 @@ async def test_own_posts():
         assert (await mine(a, replies="true"))["items"] == []
         async with client() as guest:
             assert (await guest.get("/api/posts/own")).status_code == 401
+
+
+async def test_purge_ownership_dependencies_and_retry(monkeypatch):
+    from oip.api import purge
+    from oip.config import strategy_dir
+    from oip.db import Alert, Comment, Follow, Job, Result, Version
+    from oip.worker import once
+
+    async with client() as a, client() as b:
+        await register(a)
+        await register(b)
+        from test_chat import NEW
+
+        v = (
+            await a.post(
+                "/api/strategies",
+                json={"code": NEW, "name": "Synthetic", "symbol": "sz.000001"},
+            )
+        ).json()
+        url = "/api/strategies/" + v["id"]
+        vid = v["version_id"]
+        assert (await a.post(url + "/purge")).status_code == 404
+        clone = (await a.post(url + "/copy")).json()
+        public = (
+            await a.post(
+                "/api/versions/" + vid + "/publish",
+                json={"name": "shared", "code_public": True},
+            )
+        ).json()
+        theirs = (await b.post("/api/strategies/" + public["id"] + "/copy")).json()
+        run = {
+            "start": "2025-03-03",
+            "end": "2025-03-28",
+            "params": {},
+            "version_id": vid,
+        }
+        job = (await a.post("/api/backtests", json=run)).json()["id"]
+        assert await once()
+        assert (await a.post(url + "/delete")).status_code == 200
+        assert (await b.post(url + "/purge")).status_code == 404
+        async with Session.begin() as db:
+            assert await db.get(Result, job)
+            ref = (await db.get(Version, vid)).code_ref
+            folder = strategy_dir() / ref
+            owner = (await db.get(Project, v["id"])).owner
+            evolution = Job(
+                version_id=vid, owner=owner, kind="evolve", status="running", inputs={}
+            )
+            db.add_all(
+                [
+                    evolution,
+                    Alert(
+                        owner=owner,
+                        key="test",
+                        kind="test",
+                        strategy_id=v["id"],
+                        data={},
+                    ),
+                    Follow(user_id=owner, strategy_id=v["id"]),
+                    Comment(owner=owner, version_id=vid, text="hello"),
+                ]
+            )
+            await db.flush()
+            path = strategy_dir() / "evolve" / evolution.id
+            path.mkdir(parents=True)
+        assert (await a.post("/api/strategies/purge-deleted")).status_code == 409
+        async with Session.begin() as db:
+            (await db.get(Job, evolution.id)).status = "failed"
+        with monkeypatch.context() as m:
+
+            def locked(ref):
+                raise PermissionError()
+
+            m.setattr(purge, "remove_files", locked)
+            assert (await a.post(url + "/purge")).status_code == 200
+        assert folder.is_dir() and path.is_dir()
+        assert (await a.post(url + "/restore")).status_code == 404
+        assert await purge.retry() == 0
+        assert not folder.exists() and not path.exists()
+        for c, item in [(a, clone), (b, public), (b, theirs)]:
+            assert (
+                await c.get("/api/versions/" + item["version_id"] + "/code")
+            ).status_code == 200
+        async with Session() as db:
+            assert (await db.get(Version, clone["version_id"])).source_id is None
+            for model, key in [
+                (Project, v["id"]),
+                (Version, vid),
+                (Job, job),
+                (Job, evolution.id),
+                (Result, job),
+            ]:
+                assert await db.get(model, key) is None
+            for model in (Alert, Follow):
+                assert not await db.scalar(
+                    select(model).where(model.strategy_id == v["id"])
+                )
+
+
+async def test_empty_trash_preserves_shared_code_and_checks_paths():
+    import pytest
+    from oip.api.purge import remove_files
+    from oip.config import strategy_dir
+    from oip.db import Version
+
+    async with client() as a, client() as b:
+        await register(a)
+        await register(b)
+        v, second, other = await own(a), await own(a), await own(b)
+        async with Session.begin() as db:
+            ref = (await db.get(Version, v["version_id"])).code_ref
+            (await db.get(Version, other["version_id"])).code_ref = ref
+        for c, item in ((a, v), (a, second), (b, other)):
+            assert (
+                await c.post("/api/strategies/" + item["id"] + "/delete")
+            ).status_code == 200
+        path = "/api/strategies/purge-deleted"
+        assert (await a.post(path, json={"expected": [v["id"]]})).status_code == 409
+        assert (await a.post(path, json={"expected": [v["id"], second["id"]]})).json()[
+            "removed"
+        ] == 2
+        assert (await a.get("/api/strategies/deleted")).json() == []
+        assert len((await b.get("/api/strategies/deleted")).json()) == 1
+        for bad in ("", "../" + ref, "evolve", "/", "trend/v1", ref + "/../v1"):
+            with pytest.raises(ValueError):
+                remove_files(bad)
+        assert (strategy_dir() / ref / "strategy.py").is_file()
+        assert (await b.post(path)).json()["removed"] == 1
+        assert not (strategy_dir() / ref).exists()

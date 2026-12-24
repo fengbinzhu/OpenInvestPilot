@@ -228,6 +228,25 @@ class Paper(Base):
     error: Mapped[str | None] = mapped_column(String(512))
 
 
+class SoldInvestment(Base):
+    """Wallet-only receipt, independent of a removed strategy and its files."""
+
+    __tablename__ = "sold_investments"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    start: Mapped[date]
+    closed: Mapped[date]
+    amount: Mapped[int] = mapped_column(BigInteger)
+    proceeds: Mapped[int] = mapped_column(BigInteger)
+    detail: Mapped[dict | None] = mapped_column(ExactDocument())
+
+
+class PendingRemoval(Base):
+    __tablename__ = "pending_removals"
+    path: Mapped[str] = mapped_column(String(300), primary_key=True)
+
+
 class Comment(Base):
     __tablename__ = "comments"
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)

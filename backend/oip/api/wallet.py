@@ -15,7 +15,17 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from oip.api.handlers import missing
-from oip.db import Close, DailyState, Paper, Project, Session, Version, Wallet, now
+from oip.db import (
+    Close,
+    DailyState,
+    Paper,
+    Project,
+    Session,
+    SoldInvestment,
+    Version,
+    Wallet,
+    now,
+)
 from oip.market import current_market
 from oip.series import read
 
@@ -191,8 +201,18 @@ async def state(user):
     async with Session() as db:
         # Read the cash and the investments together, or an order between them shows.
         rows = await investments(db, user)
+        receipts = list(
+            await db.scalars(select(SoldInvestment).where(SoldInvestment.owner == user))
+        )
         wallet = await db.get(Wallet, user)
     data = await asyncio.to_thread(load, [r[3] for r in rows if r[3]])
+    # Receipts carry the original investment id, name and final settlement data.
+    for receipt in receipts:
+        rows.append((receipt, receipt, None, receipt if receipt.detail else None))
+        if receipt.detail:
+            data[receipt.id] = receipt.detail
+    if receipts:
+        rows.sort(key=lambda r: (r[0].start, r[0].id))
     return wallet, rows, data
 
 
@@ -357,6 +377,11 @@ async def portfolio(user, **kwargs):
             "curve": curve,
             "positions": positions,
             "symbols": symbols,
+            "contributions": [
+                {"name": project.name, "pnl": round(worth(p, c), 2) - p.amount / 100}
+                for p, project, _, c in rows
+                if c
+            ],
         }
 
     return await asyncio.to_thread(build)
