@@ -174,7 +174,7 @@ async function studioLive(serial){
   bindStudio();
   if(v){
     bindTools(v);bindPublication(v);
-    $('paramsForm').onsubmit=e=>{ws.forms.set(v.id,Object.fromEntries(new FormData(e.target)));runForm(e,v,serial)};
+    $('paramsForm').onsubmit=event=>{event.preventDefault();runForm(event.target,v,serial)};
     $('paramsForm').oninput=()=>ws.forms.set(v.id,Object.fromEntries(new FormData($('paramsForm'))));
     if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
     mountCode();
@@ -189,14 +189,12 @@ async function studioLive(serial){
     return;
   }
   if(ws.next?.id===v.id){const {act}=ws.next;ws.next=null;act()}
-  if(ws.autorun===v.version_id){ws.autorun=null;submitBacktest()}
+  if(ws.autorun===v.version_id||ws.autorun?.compare===v.version_id){
+    const compare=!!ws.autorun.compare;ws.autorun=null;submitBacktest(compare);
+  }
   else if(v.latest)await watch(v.latest,serial);
-  else if(isPublic(v)&&v.shared){
-    const path='/strategies/'+v.id+'/shared',result=await api(path);
-    if(serial!==viewSerial)return;
-    $('jobState').textContent=tr('Shared backtest. You have not run your own yet.','共享历史回测，你还没有运行自己的回测。');
-    paintResult(path,result);studioResult(null,result);
-  }else $('jobState').textContent=tr('No backtest yet','还没有回测');
+  else if(isPublic(v)&&v.shared)await loadShared(v.id,serial);
+  else $('jobState').textContent=tr('No backtest yet','还没有回测');
   if(serial===viewSerial&&ws.want?.strategy_id===v.id)await openRun(ws.want);
 }
 function studioRows(rows){
@@ -338,7 +336,7 @@ const studioActions={
   paper(){studioActions.panel('info');$('paneInfo').scrollTop=0;openPaper()},
   publish(){studioActions.panel('info');if($('preview'))$('preview').open=true;($('preview')||$('withdraw')).scrollIntoView({block:'start'})},
   generate(){openGenerator()},
-  compare(){compareVersions()},
+  compare(){submitBacktest(true)},
   save(){saveVersion(false)},
   saveRun(){saveVersion(true)},
   discard(){
@@ -407,6 +405,7 @@ function paintStudio(){
     ${v.history?`<div class="s-label">${tr('Versions','版本')}</div>${v.history.map(r=>sb('version:'+r.version_id,`<span>v${r.revision}</span><span class="strategyName">${esc(r.note||'')}</span><span class="end">${r.metrics?.full?percentShort(r.metrics.full.cumulative):''}</span>`,'s-item',`title="${esc(r.note||'')}" ${r.readable&&r.version_id!==v.version_id?'':'disabled'}`)).join('')}`:''}`;
   changes.innerHTML=`<h2>${names.diff}</h2>${changed?sb('panel:diff',ic('file')+'<span>strategy.py</span><span class="end">'+count+'</span>','s-item')+`<div class="s-label">${tr('Not saved yet','还没有保存')}</div>`:src?.diff?sb('panel:diff',ic('file')+'<span>strategy.py</span>','s-item')+`<div class="s-label">${tr('Compared with source','与来源版本相比')}</div>`:`<div class="s-label">${tr('No changes','没有改动')}</div>`}`;
   paintLatest();paintProposal();
+  if($('paramsForm').querySelector('button.dark').disabled)runBusy(true);
   root.querySelector('.s-status').innerHTML=`<span class="strategyName">${esc(v.name)} v${v.revision}</span><span class="${fault?'bad':''}">${fault?esc(faultText(fault)):src?.editable?changed?tr('Local check passed','本地检查通过'):tr('Checks passed on save','已通过规范检查'):tr('Read only','只读')}</span><span>${changed?tr('Unsaved','未保存'):tr('Saved','已保存')}</span><span class="s-gap"></span><span>${feed.synthetic?tr('Synthetic data','合成数据'):tr('Daily bars','日线')}${tr(' to ','，至 ')}${feed.asof||feed.available||'—'}</span>${legalLinks()}`;
 }
 const percentShort=n=>n==null?'—':(n>0?'+':'')+(n*100).toFixed(2)+'%';
@@ -494,7 +493,8 @@ async function saveVersion(run){
     if(serial!==viewSerial)return;
     if(ws.last?.job)ws.before={revision:v.revision,...ws.last};
     if(run){
-      ws.autorun=next.version_id;
+      ws.autorun=run==='compare'?{compare:next.version_id}:next.version_id;
+      if(run==='compare')ws.panel='test';
       if(devMode()){ws.view='test';ws.side=true}else ws.panel='test';
     }
     await render();
@@ -506,35 +506,59 @@ async function saveVersion(run){
     if(at)jumpTo(+at[1]);
   }finally{ws.saving=false}
 }
-function submitBacktest(){
-  if(dirty())toast(tr('Running the saved version. Unsaved edits are not included.','正在回测已保存的版本，不含未保存的改动。'));
+function chooseRunVersion(version){
+  const draft=ws.drafts.get(version.version_id);
+  if(draft===undefined)return 'saved';
+  const dialog=$('modal'),fault=codeFault(draft);
+  if(dialog.open)return null;
+  dialog.returnValue='';
+  dialog.innerHTML=`${dialogHead(tr('Unsaved changes','有未保存的改动'))}
+    ${fault?`<p class="bad" role="alert">${esc(faultText(fault))}</p>`:''}
+    <form method="dialog" id="versionChoice" class="row">
+      <button class="dark" value="save" ${fault?'disabled':'autofocus'}>${tr('Save and backtest','保存并回测')}</button>
+      <button value="saved" ${fault?'autofocus':''}>${tr(`Run v${version.revision} only`,`只回测 v${version.revision}`)}</button></form>`;
+  dialog.showModal();
+  return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true}));
+}
+function submitBacktest(compare=false){
+  const form=$('paramsForm');
+  if(!form||form.querySelector('button.dark').disabled)return;
   if(devMode()){ws.view='test';ws.side=true}else ws.panel='test';
   studioLayout();
-  const button=$('paramsForm').querySelector('button.dark');
-  if(!button.disabled)$('paramsForm').requestSubmit(button);
+  if(form.reportValidity())runForm(form,ws.v,viewSerial,compare);
 }
-async function compareVersions(){
-  const {v,src}=ws,serial=viewSerial,form=$('paramsForm'),button=find('[data-do=compare]'),box=$('comparison');
-  if(!form.reportValidity())return;
-  const f=new FormData(form);
-  button.disabled=true;
+async function compareVersions(body,signal){
+  const {v,src}=ws,box=$('comparison'),serial=viewSerial;
+  const notice=text=>{box.textContent=text};
+  $('runProgress').hidden=true;
+  notice(tr('Submitting both versions…','正在提交两个版本…'));
   try{
-    const jobs=await Promise.all([src.base_id,v.version_id].map(version_id=>api('/backtests',{version_id,start:f.get('start'),end:f.get('end'),params:Object.fromEntries(Object.keys(v.params).map(k=>[k,Number(f.get(k))]))})));
-    while(serial===viewSerial){
-      const states=await Promise.all(jobs.map(j=>api('/backtests/'+j.id)));
-      if(serial!==viewSerial)return;
-      box.textContent=states.map(j=>stateLabel(j.status)).join(' / ');
-      for(const j of states)if(j.error||j.status==='cancelled')throw Error(j.error||stateLabel(j.status));
-      if(states.every(j=>j.status==='succeeded'))break;
-      await new Promise(r=>setTimeout(r,750));
+    const jobs=[];
+    for(const version_id of [src.base_id,v.version_id]){
+      jobs.push(await submitJob({...body,version_id},signal,notice));
     }
-    if(serial!==viewSerial)return;
-    const [a,b]=await Promise.all(jobs.map(j=>api('/backtests/'+j.id+'/result')));
-    if(serial!==viewSerial)return;
-    box.innerHTML=`<table class="directory"><thead><tr><th>${esc(f.get('start'))} — ${esc(f.get('end'))}</th><th>${tr('Source','来源')}</th><th>v${v.revision}</th></tr></thead><tbody>${Object.entries(performanceFields()).map(([k,n])=>`<tr><td>${n}</td><td>${metricText(k,a.metrics.full[k])}</td><td>${metricText(k,b.metrics.full[k])}</td></tr>`).join('')}</tbody></table><button class="more" onclick="openCompare(['b:${jobs[0].id}','b:${jobs[1].id}'])">${ic('compare')}${tr('Full comparison','完整对比')}</button>`;
-    paintResult(jobs[1].id,b);studioResult({...jobs[1],status:'succeeded'},b);
-    $('jobState').textContent=tr('Both backtests finished','两个版本均已完成回测');
-  }catch(e){if(serial===viewSerial)box.textContent=e.message}finally{button.disabled=false}
+    await pollJobs(jobs,signal,notice);
+    async function load(){
+      let results;
+      try{results=await Promise.all(jobs.map(job=>api('/backtests/'+job.id+'/result')))}
+      catch(error){
+        if(signal.aborted)return;
+        if(interrupted(error))resultUnavailable(box,load);else watchError(error,serial);
+        return;
+      }
+      if(signal.aborted)return;
+      const [source,current]=results;
+      box.innerHTML=`<table class="directory"><thead><tr><th>${esc(body.start)} — ${esc(body.end)}</th><th>${tr('Source','来源')}</th><th>v${v.revision}</th></tr></thead><tbody>${Object.entries(performanceFields()).map(([key,label])=>`<tr><td>${metricLabel(key,label,results.map(result=>result.metrics.full[key]))}</td><td>${metricText(key,source.metrics.full[key])}</td><td>${metricText(key,current.metrics.full[key])}</td></tr>`).join('')}</tbody></table><button class="more" onclick="openCompare(['b:${jobs[0].id}','b:${jobs[1].id}'])">${ic('compare')}${tr('Full comparison','完整对比')}</button>`;
+      paintResult(jobs[1].id,current);studioResult({...jobs[1],status:'succeeded'},current);
+      $('jobState').textContent=tr('Both backtests finished','两个版本均已完成回测');
+    }
+    await load();
+  }catch(error){
+    if(!signal.aborted){
+      notice(error.message);
+      if(error.status===401)watchError(error,serial);
+    }
+  }finally{if(!signal.aborted)runBusy(false)}
 }
 
 // Chat holds what the user typed and what really happened: saved versions and finished backtests.
@@ -546,7 +570,7 @@ function say(id,html){
 function miniCurve(result){
   const {curve}=result,all=curve.flatMap(p=>[p.nav,p.benchmark]),lo=Math.min(...all),hi=Math.max(...all);
   const line=(k,color,width,extra='')=>`<polyline points="${curve.map((p,i)=>(i/Math.max(1,curve.length-1)*700).toFixed(1)+','+(81-(p[k]-lo)/(hi-lo||1)*78).toFixed(1)).join(' ')}" fill="none" stroke="var(${color})" stroke-width="${width}" vector-effect="non-scaling-stroke" ${extra}/>`;
-  return `<svg class="s-mini" viewBox="0 0 700 84" preserveAspectRatio="none" aria-hidden="true">${line('benchmark','--benchmark',1,'stroke-dasharray="4 3"')}${line('nav','--blue',2)}</svg>`;
+  return `<svg class="s-mini" viewBox="0 0 700 84" preserveAspectRatio="none" aria-hidden="true">${line('benchmark','--benchmark',1,'stroke-dasharray="4 3"')}${line('nav',returnColor((result.metrics.full||result.metrics).cumulative),2)}</svg>`;
 }
 // Puts one finished run in the result panel, together with the version it belongs to.
 function showRun(run){
@@ -556,9 +580,9 @@ function showRun(run){
 }
 function paintShown(run){
   ws.shown=run;
-  const inputs=run.job?.inputs,{curve}=run.result;
+  const inputs=run.job?.inputs;
   if(run.job)$('jobState').textContent='';
-  $('runLabel').innerHTML=`<b>v${run.revision}</b><span>${inputs?inputs.start+' — '+inputs.end+Object.entries(inputs.params).map(([k,n])=>' · '+esc(k)+' '+n).join(''):curve[0].date+' — '+curve.at(-1).date}</span>${run===ws.last||!ws.last?'':`<span class="s-tag">${tr('Earlier result','较早的结果')}</span>${sb('result:'+ws.last.key,tr('Latest result','查看最近结果'))}`}`;
+  $('runLabel').innerHTML=`<b>v${run.revision}</b><span>${esc(paramText(inputs?.params))}</span>${run===ws.last||!ws.last?'':`<span class="s-tag">${tr('Earlier result','较早的结果')}</span>${sb('result:'+ws.last.key,tr('Latest result','查看最近结果'))}`}`;
 }
 function resultCard(run,label){
   const {result}=run,m=result.metrics.full||result.metrics;
@@ -585,6 +609,12 @@ function paintLatest(){
 }
 // Called for every finished backtest. `fresh` marks a run the user just started.
 function studioResult(job,result,fresh){
+  const paper=$('paperForm'),drawdown=result.metrics.full?.max_drawdown;
+  if(paper&&job&&(!$('studio')||!ws.v.shared)){
+    if(Number.isFinite(drawdown))paper.dataset.drawdown=drawdown;
+    else delete paper.dataset.drawdown;
+    paper.oninput?.();
+  }
   if(!$('studio'))return;
   const {v,before}=ws,run={key:job?job.id:'/strategies/'+v.id+'/shared',job,result,revision:v.revision,version:v.version_id};
   ws.runs.set(run.key,run);ws.last=run;paintShown(run);

@@ -149,8 +149,11 @@ function paintInvestment(form,w){
   if(fault){box.innerHTML=`<p class="bad">${ic('alert')}${fault}</p>`;return}
   const other=w.total-w.cash,part=(value,color,label)=>value>0?`<i style="flex:${value};background:${color}" data-tip="${esc(label)} · ${usd(value,0)} · ${percentPlain(value/w.total)}"></i>`:'';
   const fact=(label,body)=>`<div><small>${label}</small><b>${body}</b></div>`;
+  const drawdown=Math.abs(Number(form.dataset.drawdown)),rate=(drawdown*100).toFixed(1)+'%';
+  const value=usd(amount,0),loss='$'+(amount*drawdown).toLocaleString('en-US',{maximumSignificantDigits:3});
+  const risk=Number.isFinite(drawdown)?tr(`Historical max drawdown ${rate}, about ${loss} on a market value of ${value}.`,`历史最大回撤 ${rate}，市值 ${value} 时约合 ${loss}`):'';
   box.innerHTML=`<div class="walletSplit" role="img" aria-label="${tr('Where the money would be','投资后的资金分布')}">${part(other,'var(--faint)',tr('Other investments','其他投资'))}${part(amount,'var(--blue)',tr('This investment','本次投入'))}${part(left,'var(--edge)',tr('Available cash','可用现金'))}</div>
-    <div class="walletFacts">${fact(tr('Share of total assets','占总资产'),percentPlain(amount/w.total))}${fact(tr('Cash afterwards','投资后可用现金'),usd(Math.max(0,left)))}${fact(tr('In yuan','折合人民币'),'¥'+(amount*w.rate).toLocaleString('en-US',{maximumFractionDigits:0}))}${fact(tr('Starts','开始时间'),start||tr('Next session','下一交易日'))}</div>`;
+    <div class="walletFacts">${fact(tr('Share of total assets','占总资产'),percentPlain(amount/w.total))}${fact(tr('Cash afterwards','投资后可用现金'),usd(Math.max(0,left)))}${fact(tr('In yuan','折合人民币'),'¥'+(amount*w.rate).toLocaleString('en-US',{maximumFractionDigits:0}))}${fact(tr('Starts','开始时间'),start||tr('Next session','下一交易日'))}</div>${risk?`<small>${risk}</small>`:''}`;
 }
 async function redeemPaper(id,day,value,back){
   if(!confirm(day?tr(`Sell everything at the close of ${day}?`,`按 ${day} 收盘价全部卖出？`)+'\n\n'+[[tr('Market value','市值'),value],[tr('Commission, stamp tax and slippage','佣金、印花税和滑点'),back-value],[tr('Returned to your cash','回到可用现金'),back]].map(([k,n])=>k+tr(': ','：')+usd(n)).join('\n'):tr('Cancel this investment and return ','取消这笔投资，退回 ')+usd(value)+tr('?','？')))return;

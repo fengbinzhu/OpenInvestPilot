@@ -6,6 +6,13 @@ function asOf(){
   return `<div class="asof"><b>${stamp}</b> · ${feed.synthetic?tr('Synthetic','合成数据'):tr('Daily data','日线行情')}${feed.pending?' · '+feed.pending+' '+tr('Data pending','数据待更新'):''}</div>`;
 }
 const signalSides=()=>({buy:tr('Buy','买入'),sell:tr('Sell','卖出'),hold:tr('Hold','持有'),entry:tr('New buy','新买入'),exit:tr('Exit','清仓')});
+const signalTitle=()=>tr('Rebalance signal','调仓信号');
+const signalDate=day=>tr(`Next trading day after the ${day} close`,`${day} 收盘后的下一交易日`);
+function signalHint(day){
+  const today=new Date(),midnight=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
+  const stale=midnight-Date.parse(day+'T00:00:00Z')>10*86400000;
+  return signalDate(day)+(stale?'\n'+tr(`Market data ends on ${day}. This is not today’s signal.`,`行情只更新到 ${day}，不是今天的信号`):'');
+}
 function signalGroups(s){
   const of=(...levels)=>s.items.filter(i=>levels.includes(i.level));
   return {major:of('entry','exit','major').sort((a,b)=>Number(a.level==='major')-Number(b.level==='major')||Math.abs(b.weight_change)-Math.abs(a.weight_change)),minor:of('minor'),held:of('hold')};
@@ -15,7 +22,7 @@ function signalChips(s,hint=true){
   if(!s)return `<span class="muted">—</span>`;
   const {major,minor,held}=signalGroups(s),up=major.filter(i=>i.weight_change>0),down=major.filter(i=>i.weight_change<=0);
   const list=(label,items)=>items.length?label+tr(': ','：')+items.slice(0,6).map(i=>`${i.name||i.symbol.split('.').pop()} ${percentPlain(i.current_weight)} → ${percentPlain(i.target_weight)}`).join(tr(', ','，'))+(items.length>6?' …':''):'';
-  const text=[tr('Next session after ','次日信号 · ')+s.asof,list(tr('Buy','买入'),up),list(tr('Sell','卖出'),down),minor.length?tr('Minor adjustments: ','仓位微调：')+minor.length+tr('',' 只'):'',held.length?tr('Hold: ','持有：')+held.length+tr('',' 只'):''].filter(Boolean).join('\n');
+  const text=[signalHint(s.asof),list(tr('Buy','买入'),up),list(tr('Sell','卖出'),down),minor.length?tr('Minor adjustments: ','仓位微调：')+minor.length+tr('',' 只'):'',held.length?tr('Hold: ','持有：')+held.length+tr('',' 只'):''].filter(Boolean).join('\n');
   const body=major.length?(up.length?`<b class="pos">${ic('up')}${up.length}</b>`:'')+(down.length?`<b class="neg">${ic('desc')}${down.length}</b>`:''):minor.length?`<b>${ic('sliders')}${minor.length}</b>`:`<b class="muted">${ic('check')}${tr('No change','无调仓')}</b>`;
   return hint?`<span class="sigChips tip" tabindex="0" role="note" aria-label="${esc(text)}" data-tip="${esc(text)}">${body}</span>`:`<span class="sigChips">${body}</span>`;
 }
@@ -25,7 +32,7 @@ function signalPanel(s){
   const table=items=>`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
     <tbody>${items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.level]||sides[i.side]}</td><td>${percentPlain(i.current_weight)}</td><td>${percentPlain(i.target_weight)}</td><td class="${signed(i.weight_change)}">${percentShort(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`;
   const note=tr('For reference only. Not investment advice. No live trading.','仅供参考，不构成投资建议，平台不执行实盘交易。')+'\n'+tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。');
-  const head=`${ic('bell')}<b>${tr('Next session','次日信号')}</b><span>${tr('from the close of ','依据 ')}${s.asof}${tr('',' 收盘')}</span>${signalChips(s,false)}${tip('info',note)}`;
+  const head=`${ic('bell')}<b>${signalTitle()}</b><span>${esc(signalDate(s.asof))}</span>${signalChips(s,false)}${tip('info',signalHint(s.asof)+'\n'+note)}`;
   if(!s.items.length)return `<div class="fold signals"><div class="foldHead">${head}</div></div>`;
   return `<details class="fold signals"><summary>${head}${ic('down')}</summary>${major.length?table(major):''}
     ${minor.length?`<h4>${tr('Minor adjustments','仓位微调')} · ${minor.length}</h4>${table(minor)}`:''}${held.length?`<h4>${tr('Hold','持有')} · ${held.length}</h4>${table(held)}`:''}</details>`;
@@ -43,8 +50,10 @@ function toolsFor(v){
 }
 function paperForm(v){
   const end=feed.asof||feed.available||'';
+  const metrics=v.shared?.metrics||v.latest?.metrics||v.history?.find(item=>item.version_id===v.version_id)?.metrics;
+  const drawdown=metrics?.full?.max_drawdown;
   return `
-    <form class="panel runform" id="paperForm" hidden>
+    <form class="panel runform" id="paperForm" ${Number.isFinite(drawdown)?`data-drawdown="${drawdown}"`:''} hidden>
     <strong>${tr('Simulated investment','模拟投资')} · v${v.revision}<small id="paperCash"></small></strong>
     ${feed.can_replay?`<label>${tr('Replay start · leave empty to start next session','回放起始日 · 留空从下一交易日开始')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
     <label>${tr('Amount','投入金额')} · USD<input type="number" required name="amount" min="1000" step="0.01" value="100000"><span id="paperShares" class="paperShares"></span></label>
@@ -96,7 +105,7 @@ function pollPapers(serial,pending){
 const rowCell=(label,body,cls='')=>`<div class="cell ${cls}" data-label="${label}">${body}</div>`;
 function rowHead(...labels){return `<div class="rowHead" aria-hidden="true">${labels.map(l=>`<span>${l}</span>`).join('')}</div>`}
 function myAccounts(w,papers,list){
-  const followed=list.filter(v=>v.following),labels=[tr('Return','累计收益'),tr('Max drawdown','最大回撤'),'',tr('Next session','次日信号')],money=[tr('Value','市值'),tr('P/L','盈亏'),tr('Invested','投入'),labels[3]];
+  const followed=list.filter(v=>v.following),labels=[tr('Return','累计收益'),tr('Max drawdown','最大回撤'),'',signalTitle()],money=[tr('Value','市值'),tr('P/L','盈亏'),tr('Invested','投入'),labels[3]];
   const paperRow=p=>{
     const color=hash(p.strategy_id)%colors.length;
     const type=p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'));
@@ -105,18 +114,18 @@ function myAccounts(w,papers,list){
     if(!p.asof)return `<article class="rowItem waiting">${id}<div class="cell wide">${p.closed?tr('Cancelled before it started','开始前已取消'):esc(p.error||(computing(p)?tr('Computing…','回放计算中…'):tr('Waiting for settlement','等待盘后结算')))}${p.amount==null?'':' · '+usd(p.amount,0)}</div>${p.closed||p.amount==null?'':`<div class="cell go">${iconButton('close',tr('Cancel and return the money','取消并退回资金'),`redeemPaper('${p.id}','',${p.amount})`)}</div>`}</article>`;
     const cash=p.amount==null?n=>whole(n):n=>usd(n,0),put=p.amount??p.initial_cash,value=p.amount==null?p.metrics.final_value??p.initial_cash*p.metrics.nav:p.value;
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip')){pilot='${p.id}';render()}">${id}
-      <div class="cell spark"><span data-path="/papers/${p.id}" data-color="${color}"></span></div>
+      <div class="cell spark"><span data-path="/papers/${p.id}" data-change="${value-put}"></span></div>
       ${rowCell(money[0],cash(value))}${rowCell(money[1],`<b class="${signed(value-put)}">${value>put?'+':''}${cash(value-put)}</b> <small class="${signed(value-put)}">${percentShort(value/put-1)}</small>`,'key')}${rowCell(money[2],cash(put))}
       ${rowCell(money[3],p.frozen||p.closed?'—':signalChips(p.signal))}<div class="cell go">${ic('arrow')}</div></article>`;
   };
   const followRow=v=>{
     const m=v.shared?.metrics,full=m?.full||m;
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip'))showPilot('${v.id}')"><div class="sid">${tile(glyph(v))}<div class="identity"><button class="planname strategyName">${esc(v.name)}</button><small>${sourceName(v)} · ${universe(v)}</small></div></div>
-      ${m?`<div class="cell spark"><span data-path="/strategies/${v.id}/shared" data-color="${glyph(v)}"></span></div>${rowCell(labels[0],`<b class="${signed(full.cumulative)}">${percentShort(full.cumulative)}</b>`,'key')}${rowCell(labels[1],percentShort(full.max_drawdown))}${rowCell(tr('Sharpe','夏普比率'),metricShort('sharpe',full.sharpe))}${rowCell(labels[3],signalChips(v.shared.signal))}`:`<div class="cell wide">${tr('Awaiting close','等待盘后更新')}</div>`}
+      ${m?`<div class="cell spark">${miniature(v,v.shared)}</div>${rowCell(labels[0],`<b class="${signed(full.cumulative)}">${percentShort(full.cumulative)}</b>`,'key')}${rowCell(labels[1],percentShort(full.max_drawdown))}${rowCell(tr('Sharpe','夏普比率'),metricShort('sharpe',full.sharpe))}${rowCell(labels[3],signalChips(v.shared.signal))}`:`<div class="cell wide">${tr('Awaiting close','等待盘后更新')}</div>`}
       <div class="cell go">${followStar(v)}</div></article>`;
   };
   return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
-    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its next-session signals.','关注策略后，可在这里查看次日信号。'))}</section>${runsArea()}${mineArea()}`;
+    <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its rebalance signals.','关注策略后，可在这里查看调仓信号。'))}</section>${runsArea()}${mineArea()}`;
 }
 async function livePage(serial,quiet){
   if(!quiet&&!$('studio')&&!entering)$('app').textContent=tr('Loading…','加载中…');
@@ -132,7 +141,7 @@ async function livePage(serial,quiet){
       const p=accounts.find(a=>a.id===pilot);
       const m=result.metrics;
       $('app').innerHTML=asOf()+`<section class="live detail"><div class="detailTop">${iconButton('back',tr('My Pilot','返回我的领航员'),"go('My Pilot')")}<div class="sid">${tile(hash(p.strategy_id)%colors.length)}
-       <div><h2 class="strategyName">${esc(p.name)}</h2><small>${p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'))} v${p.revision} · ${p.start} → ${p.asof}</small></div></div>
+       <div><h2 class="strategyName">${esc(p.name)}</h2><small>${p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'))} v${p.revision}</small></div></div>
        <div class="row accountValue">${p.amount==null?`<span><small>${tr('Value','市值')}</small><b>${whole(m.final_value)}</b></span><span><small>${tr('Cash','可用现金')}</small><b>${whole(result.cash)}</b></span>`:`<span><small>${tr('Invested','投入')}</small><b>${usd(p.amount,0)}</b></span><span><small>${p.closed?tr('Returned','收回'):tr('Value','市值')}</small><b>${usd(p.value,0)}</b></span><span><small>${tr('P/L','盈亏')} ${tip('info',tr('Amounts below are in yuan, the currency the shares trade in.','下方明细以人民币计，即股票的成交货币。'))}</small><b class="${signed(p.value-p.amount)}">${gain(p.value-p.amount,0)}</b></span>`}</div>
        <div class="row actions">${iconButton('compass',tr('View strategy','查看策略'),`showPilot('${esc(p.strategy_id)}')`)}${p.closed||p.amount==null?'':`<button onclick="redeemPaper('${p.id}','${p.asof}',${p.value},${p.returns})">${ic('reply')}${tr('Sell all','全部卖出')}</button>`}</div></div>
        ${p.closed?`<p class="muted">${tr('Closed on ','已于 ')}${p.closed}${tr('',' 结束')}</p>`:p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div></section>`;
@@ -145,11 +154,8 @@ async function livePage(serial,quiet){
       if(isPublic(v)){
         discussion(v,serial).catch(e=>toast(e.message));
         if(account)hotPosts(v,serial).catch(e=>toast(e.message));
-        if(v.shared){
-          const path='/strategies/'+pilot+'/shared';
-          const result=await api(path);
-          if(serial===viewSerial)paintResult(path,result);
-        }else $('jobState').textContent=tr('Awaiting close','等待盘后更新');
+        if(v.shared)await loadShared(pilot,serial);
+        else $('jobState').textContent=tr('Awaiting close','等待盘后更新');
       }else if(v.latest)watch(v.latest,serial);
       else $('jobState').textContent=tr('No personal backtest yet. Run one in Studio.','尚无个人回测，请前往工作台运行。');
     }else{

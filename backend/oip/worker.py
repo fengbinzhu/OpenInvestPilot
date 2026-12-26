@@ -93,6 +93,7 @@ async def compute(args, timeout, job):
 async def execute(job, version, timeout):
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
+    args.pop("request_id", None)
     args.setdefault("slippage_bps", None)
     args.setdefault(
         "oos_start", version.oos_start.isoformat() if version.oos_start else None
