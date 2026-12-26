@@ -60,34 +60,64 @@ function tile(i){return '<span class="tile" style="--c:'+colors[i]+'"><svg viewB
 // Hover, focus or tap hints. Icons carry the wording, so pages stay short.
 const tip=(icon,text,cls='',label='')=>`<span class="tip ${cls}" tabindex="0" role="note" aria-label="${esc(text)}" data-tip="${esc(text)}">${ic(icon)}${label}</span>`;
 const iconButton=(icon,text,act,cls='')=>`<button type="button" class="ib ${cls}" data-tip="${esc(text)}" aria-label="${esc(text)}" onclick="${act}">${ic(icon)}</button>`;
-let tipFor=null;
-function hideTip(){$('hint')?.remove();tipFor=null}
-function showTip(el){
-  if(el===tipFor)return;
+let tipFor=null,tipPinned=false;
+function hideTip(){$('hint')?.remove();tipFor=null;tipPinned=false}
+function positionTip(box){
+  if(!box||!tipFor.isConnected)return hideTip();
+  const rect=tipFor.getBoundingClientRect();
+  if(rect.bottom<=0||rect.top>=innerHeight||rect.right<=0||rect.left>=innerWidth){
+    if(!tipPinned||box.style.top)return hideTip();
+    box.hidden=true;return;
+  }
+  box.hidden=false;
+  const left=Math.max(8,Math.min(innerWidth-box.offsetWidth-8,rect.left+rect.width/2-box.offsetWidth/2));
+  const above=rect.top-box.offsetHeight-8;
+  box.style.left=left+'px';
+  box.style.top=(above>8?above:rect.bottom+8)+'px';
+}
+function showTip(el,pin=false){
+  if(el===tipFor){tipPinned||=pin;return}
   hideTip();
   const text=el.dataset.tip;
   if(!text)return;
-  tipFor=el;
-  const box=document.createElement('div'),r=el.getBoundingClientRect();
+  tipFor=el;tipPinned=pin;
+  const box=document.createElement('div');
   box.id='hint';box.setAttribute('role','tooltip');box.textContent=text;
   (el.closest('dialog')||document.body).append(box);
-  const x=Math.max(8,Math.min(innerWidth-box.offsetWidth-8,r.left+r.width/2-box.offsetWidth/2));
-  box.style.left=x+'px';
-  box.style.top=(r.top-box.offsetHeight-8>8?r.top-box.offsetHeight-8:r.bottom+8)+'px';
+  positionTip(box);
 }
 function tipTarget(e){
   const el=e.target.closest?.('[data-tip],.ib[title],.round[title],.sceneBtn[title]');
   if(el?.title){el.dataset.tip=el.title;if(!el.getAttribute('aria-label'))el.setAttribute('aria-label',el.title);el.removeAttribute('title')}
   return el;
 }
-document.addEventListener('pointerover',e=>{if(e.pointerType==='touch')return;const el=tipTarget(e);if(el)showTip(el);else hideTip()});
-document.addEventListener('focusin',e=>{const el=tipTarget(e);if(el&&(el.matches('.tip')||el.matches(':focus-visible')))showTip(el)});
+function hoverTip(event){
+  if(event.pointerType==='touch')return;
+  const el=tipTarget(event);
+  if(el)showTip(el);else if(tipFor)hideTip();
+}
+document.addEventListener('pointerover',event=>{if(!tipPinned)hoverTip(event)});
+document.addEventListener('pointermove',event=>{
+  if(tipPinned&&(event.movementX||event.movementY)&&!tipFor.contains(event.target))hoverTip(event);
+});
+document.addEventListener('focusin',event=>{
+  const el=tipTarget(event);
+  if(el?.matches('.tip,:focus-visible'))showTip(el,el.matches('.tip'));
+});
 document.addEventListener('focusout',hideTip);
+document.addEventListener('click',event=>{
+  const target=event.target.closest?.('.tip[data-tip]');
+  if(target){event.preventDefault();showTip(target,true)}
+});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest?.('.tip'))hideTip()});
-document.addEventListener('scroll',hideTip,{passive:true,capture:true});
+document.addEventListener('scroll',()=>{
+  if(!tipFor)return;
+  if(tipPinned)positionTip($('hint'));else hideTip();
+},{passive:true,capture:true});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip()});
 
 function spark(arr,c,fill=true,mark=null){
+ if(arr.length===1)arr=[arr[0],arr[0]];
  let k='shade'+sparkId++,max=Math.max(...arr),min=Math.min(...arr),d=arr.map((v,i)=>(i?'L':'M')+(i/(arr.length-1)*160).toFixed(2)+' '+(47-42*(v-min)/(max-min||1)).toFixed(2)).join(' ');
  return '<svg class="spark" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="'+k+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".19"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(fill?'<path d="'+d+'V52H0Z" fill="url(#'+k+')"/>':'')+'<path d="'+d+'" stroke="'+c+'" fill="none" stroke-width="'+(fill?1.8:1.45)+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'+(mark>0&&mark<1?'<rect class="oosZone" x="'+(mark*160).toFixed(2)+'" y="0" width="'+((1-mark)*160).toFixed(2)+'" height="52"/><path class="oosMark" d="M'+(mark*160).toFixed(2)+' 0V52" vector-effect="non-scaling-stroke"/>':'')+'</svg>'
 }
@@ -103,7 +133,7 @@ async function api(path,body,method='POST'){
     body:body===null?undefined:JSON.stringify(body)
   });
   if(r.status===204)return;
-  const data=await r.json().catch(()=>({}));
+  const data=r.ok?await r.json():await r.json().catch(()=>({}));
   if(r.status===401)sessionLost();
   if(r.status===202)loadAlerts();  // A task was queued
   if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status,data});

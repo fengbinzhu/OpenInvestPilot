@@ -6,6 +6,7 @@ import pytest
 from oip.daily import process
 from oip.data.synthetic import generate
 from oip.db import Close, DailyLog, Paper, Session, User
+from oip.metrics import period
 from sqlalchemy import func, select, update
 from test_api import client, register
 
@@ -150,6 +151,10 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
             output = (await a.get("/api/papers/" + pid)).json()
             assert output["metrics"] == direct["metrics"]
             assert output["curve"] == direct["curve"]
+            path = f"/api/papers/{pid}?start={day(4)}"
+            assert (await a.get(path)).json() == {"range": period(direct["curve"][1:])}
+            assert (await b.get(path)).status_code == 404
+            assert (await guest.get(path)).status_code == 401
             for d in range(3, 8):
                 detail = (await a.get("/api/papers/" + pid + "?day=" + day(d))).json()
                 assert detail["cash"] == direct["ledger"][day(d)]["cash"]

@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from bisect import bisect_right
 from itertools import combinations, pairwise
 from math import fsum
 from statistics import StatisticsError, correlation
@@ -12,7 +11,7 @@ from sqlalchemy import and_, or_, select
 from oip.api.handlers import missing, owned, personal_metrics, summary, visible
 from oip.config import strategy_dir
 from oip.db import Close, Job, Project, Result, Session, Shared, Version
-from oip.metrics import summarize
+from oip.metrics import range_offset, summarize
 from oip.series import read
 
 PAGE = 30
@@ -171,7 +170,7 @@ def align(found, start):
         boundary = None
     if start:
         # As for the trailing returns, the last close on or before the date is the base.
-        days = days[max(0, bisect_right(days, start) - 1) :]
+        days = days[range_offset(days, start) :]
         if len(days) < 2:
             return None
 
@@ -280,7 +279,7 @@ def overlap(found, start, day):
         set.intersection(*({p["date"] for p in f["document"]("curve")} for f in found))
     )
     if start:
-        days = days[max(0, bisect_right(days, start) - 1) :]
+        days = days[range_offset(days, start) :]
     if not days or (day and day not in days):
         return missing
     day = day or days[-1]

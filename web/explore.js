@@ -45,10 +45,11 @@ function followStar(v){
    onclick="event.stopPropagation();backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`;
 }
 function signed(n){return n>0?'pos':n<0?'neg':''}
-function tinyCurve(values,k,mark=null){
+const returnColor=value=>'--'+(signed(value)||'muted');
+function tinyCurve(values,change,mark=null){
  if(!values?.length)return '—';
  const stride=Math.max(1,Math.ceil(values.length/110));
- return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),colors[k],true,mark);
+ return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),`var(${returnColor(change)})`,true,mark);
 }
 async function featured(serial){
  const box=$('homeStrategies');
@@ -67,7 +68,7 @@ async function featured(serial){
    try{
     const result=await api('/strategies/'+v.id+'/shared');
     if(serial!==viewSerial)return null;
-    $('mini'+i).innerHTML=tinyCurve(result.curve.map(p=>p.nav),glyph(v));
+    $('mini'+i).innerHTML=tinyCurve(result.curve.map(p=>p.nav),v.shared.metrics.full?.annualized??v.shared.metrics.cumulative);
     return {v,result,m:v.shared.metrics.full||v.shared.metrics,synthetic:v.shared.snapshot.synthetic,points:smoothCurve(result)};
    }catch{if(serial===viewSerial)$('mini'+i).textContent=tr('Chart unavailable','曲线暂不可用');return null}
   }));
@@ -106,6 +107,53 @@ const performanceFields=()=>({
   max_drawdown:tr('Max drawdown','最大回撤'),sharpe:tr('Sharpe','夏普比率'),volatility:tr('Volatility','波动率'),
   calmar:'Calmar',return_1m:'1M',return_3m:'3M',return_1y:'1Y',alpha:'Alpha',beta:'Beta',r_squared:'R²'
 });
+const metricHints={
+  cumulative:['Total gain or loss over the period.','整个区间的总涨跌幅。'],
+  annualized:['The return expressed as a yearly rate to compare different periods.','把总收益折算成平均每年的收益，方便比较长短不同的区间。'],
+  benchmark_return:['The return of {name} over the same period.','同一区间内{name} 的涨跌幅。'],
+  excess:['Strategy return minus benchmark return.','比基准多赚或少赚的部分。'],
+  max_drawdown:['The biggest fall from a peak to a later low.','从历史高点到之后低点的最大跌幅。'],
+  sharpe:['Return per unit of volatility. Higher is usually better.','每承担一份波动换来的回报，通常越高越好。'],
+  volatility:['How much returns fluctuate. Higher means less stable.','收益上下起伏的程度，越高越不平稳。'],
+  calmar:['Annualized return divided by maximum drawdown. Higher is usually better.','年化收益与最大回撤之比，通常越高越好。'],
+  alpha:['Estimated return after accounting for market moves.','扣除大盘涨跌影响后，策略自身的收益估计。'],
+  beta:['Sensitivity to the market. 1 moves in line with it; above 1 means larger swings.','对大盘的敏感度。1 表示大致同步，大于 1 表示波动更大。'],
+  r_squared:['How much of the variation in returns the market explains.','收益变化中有多少能用大盘解释。'],
+  annual_turnover:['How frequently holdings change each year. More trading usually costs more.','一年内买卖的频繁程度，越高交易成本通常越高。'],
+  cost_initial:['Fees and slippage as a share of starting capital.','手续费和滑点合计占初始资金的比例。'],
+  cost_average:['Fees and slippage as a share of average account value.','手续费和滑点合计占平均账户市值的比例。'],
+  total_cost:['Fees plus slippage.','手续费和滑点的合计金额。'],
+  total_fees:['Total commissions and taxes paid on trades.','交易支付的佣金和印花税等费用。'],
+  total_slippage:['Estimated cost of filling at a worse price. 1 bp is 0.01%.','成交价偏离预期价格产生的估算成本。1 bp 等于 0.01%。'],
+  nav:['Ending value divided by starting capital.','期末价值与初始资金的比值。'],
+  trades:['Number of executed trades.','实际成交的交易笔数。'],
+  annual_trades:['Average number of trades per year.','按每年平均折算的成交笔数。'],
+  oos:['Performance after the cutoff date, using more recent data.','分界日之后的表现，用来观察策略在较新数据上的结果。']
+};
+function metricHint(key,value,benchmark){
+  if(key==='full_cumulative')key='cumulative';
+  if(key.startsWith('return_')){
+    const months={return_1m:1,return_3m:3,return_1y:12}[key];
+    return tr(`Total return over the last ${months} month${months===1?'':'s'}.`,`最近 ${months} 个月的总涨跌幅。`);
+  }
+  if(!metricHints[key])return '';
+  let text=tr(...metricHints[key]);
+  if(key==='benchmark_return')text=text.replace('{name}',()=>benchmark);
+  if(key==='max_drawdown'){
+    const values=Array.isArray(value)?value:[value];
+    const falls=values.map(number=>{
+      if(!Number.isFinite(number))return '—';
+      const loss=Math.abs(number)*100000;
+      return tr(whole(loss),loss>=1000?+(loss/10000).toFixed(1)+' 万':whole(loss));
+    });
+    if(values.some(Number.isFinite))text+='\n'+tr(`For every 100,000 at the peak, the biggest drop was about ${falls.join(' / ')}.`,`高点时每 10 万，最多回落约 ${falls.join(' / ')}。`);
+  }
+  return text;
+}
+function metricLabel(key,label,value,benchmark){
+  const text=metricHint(key,value,benchmark);
+  return text?`<span class="tip metricHint" tabindex="0" role="note" aria-label="${esc(label+' · '+text)}" data-tip="${esc(text)}">${esc(label)}</span>`:esc(label);
+}
 function metricText(key,value){
   if(value==null)return '—';
   return ['beta','sharpe','calmar','r_squared'].includes(key)?value.toFixed(3):percent(value);
@@ -128,14 +176,14 @@ function watchCurves(){
   while(serial===viewSerial && pending<2 && queue.length){
    const cell=queue.shift();
    if(!cell.isConnected)continue;
-   const {path,color}=cell.dataset;
-   if(listCurves.has(path)){cell.innerHTML=listCurves.get(path);continue}
+   const {path,change}=cell.dataset,key=path+':'+signed(Number(change));
+   if(listCurves.has(key)){cell.innerHTML=listCurves.get(key);continue}
    pending++;
    api(path).then(result=>{
     if(serial!==viewSerial)return;
     const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>=oos):-1;
-    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(color),at>0?at/Math.max(1,result.curve.length-1):null);
-    listCurves.set(path,svg);
+    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(change),at>0?at/Math.max(1,result.curve.length-1):null);
+    listCurves.set(key,svg);
     cell.innerHTML=svg;
    }).catch(()=>cell.textContent='—').finally(()=>{pending--;flush()});
   }
@@ -152,7 +200,7 @@ function watchCurves(){
 function miniature(v,j){
  if(j?.status!=='succeeded')return '—';
  const path=isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
- return `<span data-path="${esc(path)}" data-color="${glyph(v)}">…</span>`;
+ return `<span data-path="${esc(path)}" data-change="${j.metrics?.full?.cumulative??j.metrics?.cumulative??0}">…</span>`;
 }
 // Search and source filter of each list. They survive opening a strategy and coming back.
 const browse={};
@@ -182,7 +230,7 @@ function filterPilots(){
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
   const sorted=key=>key===pilotSort?'sorted':'';
-  const headingCell=key=>`<th class="${sorted(key)}" aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
+  const headingCell=key=>`<th data-metric="${key}" class="${sorted(key)}" aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button ${metricHint(key)?`data-tip="${esc(metricHint(key))}"`:''} onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
   const metricCell=key=>['annual_turnover','cost_initial'].includes(key)?headingCell(key).replace('</button>','<small class="basis">'+tr('Full','全区间')+'</small></button>'):headingCell(key);
   const groups=new Map(),unranked=[];
   for(const v of pilotCatalog){
@@ -208,14 +256,14 @@ function filterPilots(){
     if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
     else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
     else if(m&&!enough)note=tr('Short sample','样本外过短')+' '+m.oos.observations+'/'+m.min_oos_observations;
-    return `<tr onclick="showPilot('${v.id}')">
+    return `<tr onclick="if(!event.target.closest('.tip'))showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Made from a built-in template, not edited yet','由内置模板生成，尚未修改'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
       </div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
      <td class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
-     ${columns.map(k=>'<td class="'+sorted(k)+' '+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
+     ${columns.map(k=>'<td data-metric="'+k+'" class="'+sorted(k)+' '+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
   const heading=label=>`<tr class="cohort"><td colspan="${columns.length+3}">${label}</td></tr>`;
   let html='';

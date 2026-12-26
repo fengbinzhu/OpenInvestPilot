@@ -28,7 +28,7 @@ from oip.db import (
     Version,
     now,
 )
-from oip.metrics import present
+from oip.metrics import present, range_metrics
 from oip.projects import create
 from oip.strategy import check_params
 
@@ -417,6 +417,8 @@ async def submit(body, user, **kwargs):
         except ValueError as exc:
             return {"detail": str(exc)}, 400
         inputs = {k: body[k] for k in ("start", "end", "params")}
+        if "request_id" in body:
+            inputs["request_id"] = body["request_id"]
         inputs["slippage_bps"] = slippage()
         inputs["oos_start"] = (
             version.oos_start.isoformat() if version.oos_start else None
@@ -452,10 +454,12 @@ async def status(id, user):
         return summary(job) if job else missing
 
 
-def read_result(result, day, snapshot):
+def read_result(result, day, snapshot, start=None):
     def read(key):
         return json.loads((strategy_dir() / result.files[key]).read_text("utf-8"))
 
+    if start:
+        return range_metrics(read("curve"), start)
     if day:
         positions = read("positions")
         if day not in positions:
@@ -474,7 +478,7 @@ def read_result(result, day, snapshot):
     }
 
 
-async def result(id, user, day=None):
+async def result(id, user, day=None, start=None):
     async with Session() as session:
         job = await owned(session, id, user)
         if not job:
@@ -483,6 +487,6 @@ async def result(id, user, day=None):
             return {"detail": job.error or job.status}, 409
         stored = await session.get(Result, id)
     try:
-        return await asyncio.to_thread(read_result, stored, day, job.snapshot)
+        return await asyncio.to_thread(read_result, stored, day, job.snapshot, start)
     except (OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503

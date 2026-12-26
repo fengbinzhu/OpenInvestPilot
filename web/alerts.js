@@ -45,10 +45,11 @@ function alertText(a){
     return [name,text];
   }
   const orders=x=>[x.buys&&tr('buy ','买入 ')+x.buys,x.sells&&tr('sell ','卖出 ')+x.sells].filter(Boolean).join(tr(', ','，'));
-  if(a.count>1)return [`${name}<span class="s-tag">${tr('Paper account','模拟账户')}</span>`,tr(`${a.count} investments rebalance next session`,`下一交易日有 ${a.count} 笔投资换仓`),
+  const signal=signalTitle()+' · '+esc(signalDate(a.day));
+  if(a.count>1)return [`${name}<span class="s-tag">${tr('Paper account','模拟账户')}</span>`,signal+tr(` · ${a.count} investments`,` · ${a.count} 笔投资`),
     a.papers.map(p=>`v${p.revision} · ${p.start}${tr(': ','：')}${orders(p)}`).join('<br>')+(a.count>a.papers.length?'<br>…':'')];
   const more=a.buys+a.sells-a.items.length;
-  return [`${name}${a.account?`<span class="s-tag">${tr('Paper account','模拟账户')}</span>`:''}`,tr('Rebalances next session: ','下一交易日换仓：')+orders(a),
+  return [`${name}${a.account?`<span class="s-tag">${tr('Paper account','模拟账户')}</span>`:''}`,signal+tr(': ','：')+orders(a),
     a.items.map(i=>`${esc(i.name||i.symbol)} ${percentPlain(i.current_weight)} → ${percentPlain(i.target_weight)}`).join(' · ')+(more>0?tr(` and ${more} more`,` 等 ${more+a.items.length} 只`):'')];
 }
 
@@ -102,7 +103,11 @@ function paintNotices(){
   $('pickAll').onchange=e=>{v.picked=new Set(e.target.checked?shown.map(a=>a.id):[]);paintNotices();$('pickAll').focus()};
   box.querySelectorAll('[data-pick]').forEach(c=>c.onchange=()=>{v.picked[c.checked?'add':'delete'](+c.dataset.pick);paintNotices();box.querySelector(`[data-pick="${c.dataset.pick}"]`)?.focus()});
   box.querySelectorAll('[data-mark]').forEach(b=>b.onclick=()=>{const a=shown.find(a=>a.id===+b.dataset.mark);hideTip();markNotices([a.id],!a.seen)});
-  box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openNotice(shown.find(a=>a.id===+b.dataset.open)));
+  box.querySelectorAll('[data-open]').forEach(button=>{
+    const alert=shown.find(item=>item.id===+button.dataset.open);
+    if(alert.kind!=='evolve')button.dataset.tip=signalHint(alert.day);
+    button.onclick=()=>openNotice(alert);
+  });
 }
 async function markNotices(ids,seen){
   ids=[...ids];

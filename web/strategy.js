@@ -120,7 +120,7 @@ function plainProfile(v){
     <div class="chips">${more('how_it_works','layers')}${more('highlights','shield')}
      ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.join(' · '))):''}
      ${frequency?tip('loop',tr('Rebalance frequency','调仓频率')+(v.rebalance_threshold==null?'':' · '+tr('threshold ','再平衡阈值 ')+percent(v.rebalance_threshold)),'chip',esc(frequency)):''}
-     ${v.oos_start?tip('clock',tr('Out of sample starts after this date. Later returns were not used to design the strategy.','样本外分界日。分界日之后的收益用于检验策略。'),'chip',esc(v.oos_start)):''}</div>
+     ${v.oos_start?tip('clock',metricHint('oos'),'chip',esc(v.oos_start)):''}</div>
     <p class="aboutText" hidden></p></div>
   ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
     ${Object.entries(fields).map(([k,label],i)=>`<label>${label}<textarea rows="2" maxlength="${[500,3000,1500][i]}" name="${k}">${esc(v[k])}</textarea></label>`).join('')}
@@ -143,11 +143,12 @@ function periodTable(m){
   if(!m.full)return legacy+'<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
   const fields=performanceFields();
   return legacy+`<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
-    <th>${tr('Out of sample','样本外')} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
-    <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${label}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
+    <th>${metricLabel('oos',tr('Out of sample','样本外'))} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
+    <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${metricLabel(key,label,m.oos?[m.full[key],m.oos[key]]:m.full[key])}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
     <p class="muted">${tr('Returns after the boundary only. A dash means insufficient data or an undefined statistic.','样本外只计算分界日之后的收益。数据不足或指标无定义时显示短横线。')}</p></div>`;
 }
 const presets=['1M','3M','6M','YTD','1Y','3Y','All'];
+const rangeFits=(first,last,range)=>range==='All'||windowStart(last,range)>first;
 function windowStart(end,period){
   if(period==='All')return '';
   if(period==='YTD')return end.slice(0,4)+'-01-01';
@@ -175,64 +176,215 @@ function liveDetail(v){
     ${isPublic(v)?(account?'<div id="hotPosts" class="panel"></div>':'')+'<div id="discussion" class="panel"></div>':''}
   </section>`;
 }
-async function runForm(e,v,serial){
-  e.preventDefault();
-  const fields=new FormData(e.target);
-  const params=Object.fromEntries(Object.keys(v.params).map(k=>[k,Number(fields.get(k))]));
-  const body={params,start:fields.get('start'),end:fields.get('end'),version_id:v.version_id};
-  e.submitter.disabled=true;
-  runStarted=Date.now();followRun='pending';runProgress({id:'pending',status:'queued'});
-  try{
-    const job=await api('/backtests',body);
-    if(serial===viewSerial){$('runOutput').innerHTML='';$('runLabel')?.replaceChildren();ws.shown=null;followRun=job.id;watch(job,serial)}
-  }catch(error){if(serial===viewSerial){$('jobState').textContent=error.message;runProgress({status:'failed',error:error.message});e.submitter.disabled=false}}
+let tracking=new AbortController(),runStarted=null,runClock;
+function stopTracking(){
+  clearInterval(runClock);runStarted=null;
+  tracking.abort();tracking=new AbortController();
+  return tracking.signal;
 }
-// Visible progress next to the Run button. The API reports status only, so the bar is indeterminate.
-let followRun=null,runStarted=0;
+const reconnectText=()=>tr('Connection lost. Reconnecting…','连接中断，正在重连…');
+const interrupted=error=>error.status>=500||error instanceof TypeError||error instanceof SyntaxError;
+function waitForPoll(signal,delay,online=false){
+  return new Promise(resolve=>{
+    function resume(){
+      clearTimeout(timer);
+      window.removeEventListener('online',resume);
+      signal.removeEventListener('abort',resume);
+      resolve();
+    }
+    const timer=setTimeout(resume,delay);
+    signal.addEventListener('abort',resume,{once:true});
+    if(online)window.addEventListener('online',resume,{once:true});
+    if(signal.aborted)resume();
+  });
+}
+async function retryRead(read,signal,notice){
+  let delay=1000;
+  for(;;){
+    signal.throwIfAborted();
+    try{
+      const value=await read();
+      signal.throwIfAborted();
+      return value;
+    }catch(error){
+      if(signal.aborted||!interrupted(error))throw error;
+      notice(reconnectText());
+      await waitForPoll(signal,delay,true);
+      delay=Math.min(10000,delay*2);
+    }
+  }
+}
+async function submitJob(body,signal,notice){
+  signal.throwIfAborted();
+  const request_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  try{
+    const job=await api('/backtests',{...body,request_id});
+    if(job.id)return job;
+  }catch(error){if(!interrupted(error))throw error}
+  signal.throwIfAborted();
+  notice(tr('Checking whether your backtest was submitted…','正在确认回测是否已提交…'));
+  const recent=await retryRead(()=>api('/backtests'),signal,notice);
+  const found=recent.items.find(job=>job.inputs.request_id===request_id);
+  if(!found)throw Error(tr('Backtest not submitted. Please try again.','回测未提交成功，请重试。'));
+  return found;
+}
+async function pollJobs(jobs,signal,notice,progress){
+  for(;;){
+    const states=await retryRead(()=>Promise.all(jobs.map(job=>api('/backtests/'+job.id))),signal,notice);
+    const stopped=states.find(job=>['failed','cancelled'].includes(job.status));
+    if(stopped)throw Error(stateLabel(stopped.status)+(stopped.error?' · '+stopped.error:''));
+    const done=states.filter(job=>job.status==='succeeded').length;
+    if(done===jobs.length)return;
+    notice(progress?progress(done):states.map(job=>stateLabel(job.status)).join(' / '));
+    await waitForPoll(signal,750);
+  }
+}
+function runBusy(busy){
+  for(const button of document.querySelectorAll('#paramsForm button.dark,#studio [data-do=compare],#studio [data-do=saveRun]'))button.disabled=busy;
+}
+function runFeedback(){
+  clearInterval(runClock);
+  const state=$('jobState'),progress=$('runProgress');
+  if(!progress)return state;
+  progress.hidden=devMode()&&(!ws.side||ws.view!=='test');
+  progress.className='runProgress';
+  if(progress.hidden)return state;
+  state.textContent='';
+  return progress;
+}
+function watchError(error,serial){
+  if(serial!==viewSerial)return;
+  runBusy(false);
+  if(!$('studio'))return showError(error,serial);
+  const box=runFeedback();
+  box.textContent=error.message;
+  if(error.status===401)box.insertAdjacentHTML('beforeend',`<button type="button" class="link" onclick="loginAgain()">${tr('Log in','重新登录')}</button>`);
+}
+function resultUnavailable(box,reload){
+  const text=tr('Backtest completed. Results are temporarily unavailable.','回测已完成，结果暂时无法读取');
+  box.innerHTML=`${text} <button type="button" class="link">${tr('Reload','重新加载')}</button>`;
+  box.querySelector('button').onclick=event=>{event.currentTarget.disabled=true;reload()};
+}
+async function loadShared(id,serial,signal=tracking.signal){
+  const path='/strategies/'+id+'/shared';
+  let result;
+  try{result=await api(path)}
+  catch(error){
+    if(signal.aborted)return;
+    if(interrupted(error))resultUnavailable($('jobState'),()=>loadShared(id,serial,signal));
+    else watchError(error,serial);
+    return;
+  }
+  if(signal.aborted)return;
+  $('jobState').textContent=$('studio')?tr('Shared backtest. You have not run your own yet.','共享历史回测，你还没有运行自己的回测。'):'';
+  paintResult(path,result);
+  if($('studio'))studioResult(null,result);
+}
+function showElapsed(box,prefix=''){
+  const tick=()=>{box.textContent=prefix+tr('Elapsed','已用时')+' '+Math.round((Date.now()-runStarted)/1000)+'s'};
+  tick();runClock=setInterval(tick,1000);
+}
 function runProgress(job){
+  clearInterval(runClock);
   const box=$('runProgress');if(!box)return;
-  const secs=Math.round((Date.now()-runStarted)/1000);
-  const busy=['queued','running'].includes(job.status);
+  const busy=['queued','running','reconnecting'].includes(job.status);
+  const label=job.status==='reconnecting'?reconnectText():stateLabel(job.status);
+  const time=runStarted===null?'':`<small>${busy?'':tr('Took','用时')+' '+Math.round((Date.now()-runStarted)/1000)+'s'}</small>`;
   box.hidden=false;box.className='runProgress '+job.status;
-  box.innerHTML=busy?`<div class="bar"><strong>${stateLabel(job.status)}</strong><small>${tr('Elapsed','已用时')} ${secs}s</small></div><progress></progress><small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running AKQuant backtest…','AKQuant 回测计算中…')}</small>`
-   :job.status==='succeeded'?`<div class="bar"><strong>${ic('check')}${tr('Done','已完成')}</strong><small>${tr('Took','用时')} ${secs}s</small></div><button type="button" class="link" onclick="studioActions.panel('test')">${tr('View result','查看结果')} ${ic('arrow')}</button>`
-   :`<div class="bar"><strong>${stateLabel(job.status)}</strong></div><small>${esc(job.error||'')}</small>`;
+  box.innerHTML=busy?`<div class="bar"><strong>${label}</strong>${time}</div><progress></progress>${job.status==='reconnecting'?'':`<small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running AKQuant backtest…','AKQuant 回测计算中…')}</small>`}`
+   :job.status==='succeeded'?`<div class="bar"><strong>${ic('check')}${tr('Done','已完成')}</strong>${time}</div><button type="button" class="link" onclick="studioActions.panel('test')">${tr('View result','查看结果')} ${ic('arrow')}</button>`
+   :`<div class="bar"><strong>${label}</strong></div><small>${esc(job.error||'')}</small>`;
+  if(busy&&runStarted!==null)showElapsed(box.querySelector('.bar small'));
 }
-async function watch(job,serial){
-  if(serial!==viewSerial)return;
-  const busy=['queued','running'].includes(job.status);
-  const button=document.querySelector('#paramsForm button');
-  if(button)button.disabled=busy;
-  $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+Object.entries(job.inputs.params).map(([k,n])=>' · '+k+' '+n).join('')+(job.error?' · '+job.error:'');
-  if(job.id===followRun)runProgress(job);
+function runNotice(text){
+  const box=runFeedback();
+  if(text!==reconnectText())box.textContent=text;
+  else if(box===$('runProgress'))runProgress({status:'reconnecting'});
+  else if(runStarted!==null)showElapsed(box,text+' · ');
+  else box.textContent=text;
+}
+async function runForm(form,version,serial,compare=false){
+  if(ws.saving||form.querySelector('button.dark').disabled||serial!==viewSerial)return;
+  const fields=new FormData(form);
+  ws.forms.set(version.id,Object.fromEntries(fields));
+  const choice=await chooseRunVersion(version);
+  if(!choice||serial!==viewSerial||form.querySelector('button.dark').disabled)return;
+  if(choice==='save')return saveVersion(compare?'compare':true);
+  const params=Object.fromEntries(Object.keys(version.limits).map(key=>[key,Number(fields.get(key))]));
+  const body={params,start:fields.get('start'),end:fields.get('end'),version_id:version.version_id};
+  const signal=stopTracking();
+  runBusy(true);$('comparison').replaceChildren();$('jobState').textContent='';
+  if(compare)return compareVersions(body,signal);
+  runStarted=Date.now();runProgress({status:'queued'});
   try{
-    if(busy){
-      pollTimer=setTimeout(async()=>{
-        try{watch(await api('/backtests/'+job.id),serial)}catch(e){watchError(e,serial)}
-      },600);
-    }else if(job.status==='succeeded'){
-      const result=await api('/backtests/'+job.id+'/result');
-      if(serial===viewSerial){
-        const fresh=job.id===followRun;
-        if(fresh)followRun=null;
-        paintResult(job.id,result);studioResult(job,result,fresh);
-      }
-    }else if(job.id===followRun){followRun=null;if(job.status==='failed')studioFailed(job)}
-  }catch(e){watchError(e,serial)}
+    const job=await submitJob(body,signal,runNotice);
+    if(signal.aborted)return;
+    $('runOutput').replaceChildren();$('runLabel')?.replaceChildren();ws.shown=null;activeRun=null;
+    watch(job,serial,true,signal);
+  }catch(error){if(!signal.aborted)watchError(error,serial)}
 }
-// A failed poll must not replace the Studio, which may hold unsaved code.
-function watchError(e,serial){
-  if(!$('studio')||e.status===401)return showError(e,serial);
-  if(serial!==viewSerial)return;
-  $('jobState').textContent=e.message;
-  runProgress({status:'failed',error:e.message});
-  const button=find('#paramsForm button.dark');
-  if(button)button.disabled=false;
+async function watch(job,serial,fresh=false,signal=tracking.signal){
+  if(serial!==viewSerial||signal.aborted)return;
+  const busy=['queued','running'].includes(job.status);
+  runBusy(busy);
+  $('jobState').textContent=stateLabel(job.status)+' · '+job.inputs.start+' — '+job.inputs.end+Object.entries(job.inputs.params).map(([key,value])=>' · '+key+' '+value).join('')+(job.error?' · '+job.error:'');
+  if(fresh||busy)runProgress(job);
+  else if($('runProgress'))$('runProgress').hidden=true;
+  if(busy){
+    waitForPoll(signal,600).then(()=>retryRead(()=>api('/backtests/'+job.id),signal,runNotice))
+      .then(next=>watch(next,serial,true,signal),error=>{if(!signal.aborted)watchError(error,serial)});
+  }else if(job.status==='succeeded'){
+    let result;
+    try{result=await api('/backtests/'+job.id+'/result')}
+    catch(error){
+      if(signal.aborted)return;
+      if(!interrupted(error))return watchError(error,serial);
+      resultUnavailable(runFeedback(),()=>watch(job,serial,fresh,signal));return;
+    }
+    if(signal.aborted)return;
+    $('jobState').textContent=$('studio')?'':paramText(job.inputs.params);
+    paintResult(job.id,result);studioResult(job,result,fresh);
+  }else if(fresh&&job.status==='failed')studioFailed(job);
 }
 // The chosen range stays with its chart when the page is drawn again.
 let chartRange={};
+async function selectRange(range){
+  const run=activeRun,{id,result,ranges}=run,turn=run.turn={},serial=viewSerial;
+  const metrics=find('#runOutput .topMetrics'),buttons=find('#runOutput .presets');
+  const focused=buttons.contains(document.activeElement);
+  function highlight(selected){
+    for(const button of buttons.children){
+      const on=button.dataset.range===selected;
+      button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));
+    }
+  }
+  highlight(range);
+  if(!ranges.has(range)){
+    metrics?.setAttribute('aria-busy','true');
+    const path=id.startsWith('/')?id:'/backtests/'+id+'/result';
+    const last=result.curve.at(-1).date,start=windowStart(last,range);
+    try{
+      const data=await api(path+'?start='+start);
+      if(serial!==viewSerial||activeRun!==run||turn!==run.turn)return;
+      if(data.range?.end!==last||!result.curve.some(point=>point.date===data.range.start))throw Error();
+      ranges.set(range,data.range);
+    }catch{
+      if(serial!==viewSerial||activeRun!==run||turn!==run.turn||!buttons.isConnected)return;
+      metrics?.removeAttribute('aria-busy');highlight(chartRange.range);
+      toast(tr('Range metrics unavailable. Showing the previous range.','区间指标暂时无法读取，仍显示原区间。'));return;
+    }
+  }
+  if(serial!==viewSerial||activeRun!==run||turn!==run.turn||!buttons.isConnected)return;
+  paintResult(id,result,range);
+  if(focused&&document.activeElement===document.body)find('#runOutput .presets .on').focus({preventScroll:true});
+}
 function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const {metrics:m,snapshot:s}=result;
+  const available=presets.filter(key=>rangeFits(result.curve[0].date,result.curve.at(-1).date,key));
+  const ranges=activeRun?.result===result?activeRun.ranges:new Map([['All',m.full]]);
+  const restore=available.includes(range)&&!ranges.has(range)?range:null;
+  if(restore||!available.includes(range))range='All';
+  const selected=ranges.get(range);
   chartRange={id,range};
   const run=$('studio')&&ws.runs.get(id);
   // An older version on screen must not stand in for the version being published.
@@ -240,10 +392,9 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
     const preview=$('preview');
     if(preview)preview.dispatchEvent(new CustomEvent('completed',{detail:m}));
   }
-  const cutoff=windowStart(result.curve.at(-1).date,range);
-  const curve=result.curve.filter(p=>p.date>=cutoff);
+  const curve=range==='All'?result.curve:result.curve.filter(point=>point.date>=selected.start);
   const keep=activeRun?.id===id?activeRun.curve[activeRun.day]?.date:null;
-  activeRun={id,curve,result,offset:result.curve.length-curve.length,day:0,days:activeRun?.result===result?activeRun.days:new Map(),traded:new Set(result.trade_days)};
+  activeRun={id,curve,result,ranges,offset:result.curve.length-curve.length,day:0,days:activeRun?.result===result?activeRun.days:new Map(),traded:new Set(result.trade_days)};
   // Dots and jumps only help when trading days are the exception.
   if(activeRun.traded.size>result.curve.length*.6)activeRun.traded.clear();
   const H=activeRun.h=$('runOutput').clientWidth>1000?150:200;
@@ -253,23 +404,25 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   let lo=Infinity,hi=-Infinity;
   for(const p of curve){lo=Math.min(lo,p.nav,p.benchmark);hi=Math.max(hi,p.nav,p.benchmark)}
   const x=i=>72+i*708/Math.max(1,curve.length-1), y=n=>24+H-(n-lo)*H/(hi-lo||1);
-  const inRange=k=>{const n=curve.at(-1)[k]/curve[0][k]-1;return `<b class="${signed(n)}">${percentShort(n)}</b>`};
   const line=k=>curve.map((p,i)=>x(i)+','+y(p[k])).join(' ');
-  const costs=[[tr('Trades','成交笔数'),m.trades],[tr('Fees','累计费用'),whole(m.total_fees)],[tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',whole(m.total_slippage)],[tr('Initial cash','初始资金'),whole(m.initial_cash)],[tr('Final value','期末价值'),whole(m.final_value)],[tr('Final NAV','期末净值'),m.nav.toFixed(4)]];
-  if(m.accounting_version==='fills-v1')costs.unshift([tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],[tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],[tr('Total cost','成本合计'),whole(m.total_cost)],[tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],[tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
+  const costs=[['trades',tr('Trades','成交笔数'),m.trades],['total_fees',tr('Fees','累计费用'),whole(m.total_fees)],['total_slippage',tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',whole(m.total_slippage)],['initial_cash',tr('Initial cash','初始资金'),whole(m.initial_cash)],['final_value',tr('Final value','期末价值'),whole(m.final_value)],['nav',tr('Final NAV','期末净值'),m.nav.toFixed(4)]];
+  if(m.accounting_version==='fills-v1')costs.unshift(['annual_turnover',tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],['annual_trades',tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],['total_cost',tr('Total cost','成本合计'),whole(m.total_cost)],['cost_initial',tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],['cost_average',tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
   const kind=id.startsWith('/papers')?tr('Paper trading','模拟交易'):id.startsWith('/')?tr('Shared backtest','共享历史回测'):tr('Personal backtest','个人历史回测');
-  const facts=[kind+' · '+tr('full-period metrics','指标为全区间'),(s.synthetic?tr('Synthetic data','合成数据'):tr('Historical daily bars','历史日线行情'))+' · '+tr('Benchmark ','基准 ')+instrument(s.benchmark),m.oos_start?tr('OOS boundary ','样本外分界 ')+m.oos_start:''].filter(Boolean).join('\n');
-  const top=m.full?`<div class="topMetrics">${['cumulative','annualized','excess','max_drawdown','sharpe'].map(key=>`<div><small>${performanceFields()[key]}</small><b class="${['max_drawdown','sharpe'].includes(key)?'':signed(m.full[key])}">${metricShort(key,m.full[key])}</b></div>`).join('')}</div>`:'';
+  const facts=[kind,(s.synthetic?tr('Synthetic data','合成数据'):tr('Historical daily bars','历史日线行情'))+' · '+tr('Benchmark ','基准 ')+instrument(s.benchmark),m.oos_start?tr('OOS boundary ','样本外分界 ')+m.oos_start:''].filter(Boolean).join('\n');
+  const labels=performanceFields();
+  if(range!=='All')Object.assign(labels,{cumulative:tr('Period return','区间收益'),benchmark_return:tr('Benchmark return','基准收益')});
+  const keys=['cumulative',range==='All'?'annualized':'benchmark_return','excess','max_drawdown','sharpe'];
+  const benchmark=s.benchmark==='sh.000300'?tr('CSI 300','沪深 300'):s.names?.[s.benchmark]||s.benchmark;
+  const top=selected?`<div class="topMetrics">${keys.map(key=>`<div><small>${metricLabel(key,labels[key],selected[key],benchmark)}</small><b class="${['max_drawdown','sharpe'].includes(key)?'':signed(selected[key])}">${metricShort(key,selected[key])}</b></div>`).join('')}</div>`:'';
   $('runOutput').innerHTML=`
     <div class="report"><div class="panel chartPanel">
-    <div class="factLine"><span>${kind}</span><span>${s.start} — ${s.end}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}${id.startsWith('/papers/')?'':downloadButton('run')}</div>
+    <div class="factLine"><span>${kind}</span><span>${first} — ${last}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}${id.startsWith('/papers/')?'':downloadButton('run')}</div>
     ${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}
     ${top}
     <div class="bar">
       <div class="row legend"><span><i></i>${tr('Strategy','策略')}</span><span class="base"><i></i>${instrument(s.benchmark)}</span><small id="hoverRead"></small></div>
-      <div class="row presets">${presets.map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="paintResult(activeRun.id,activeRun.result,'${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
+      <div class="row presets">${available.map(r=>`<button data-range="${r}" aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="selectRange('${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
     </div>
-    ${range==='All'?'':`<p class="rangeRead">${tr('From ','自 ')}${first}${tr(': strategy ',' 起：策略 ')}${inRange('nav')}${tr(', benchmark ','，基准 ')}${inRange('benchmark')}<small>${tr('The figures above cover the full period','上方指标为全区间')}</small></p>`}
     <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 0 800 ${65+H}" style="width:100%;cursor:crosshair;display:block">
     ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${24+H-H*r}H780"/><text fill="currentColor" x="0" y="${29+H-H*r}">${(lo+(hi-lo)*r).toFixed(2)}</text>`).join('')}
     ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${Math.min(x(boundary-.5),605)}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
@@ -283,7 +436,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
       <circle id="hoverDot" r="6" stroke="var(--paper)" stroke-width="2" fill="var(--blue)"/>
     </g>
     <path id="cursorDay" stroke="currentColor" stroke-dasharray="3 5"/>
-    <text x="72" y="${55+H}" fill="currentColor">${first}</text><text text-anchor="end" x="780" y="${55+H}" fill="currentColor">${s.end}</text></svg>
+    <text x="72" y="${55+H}" fill="currentColor">${first}</text><text text-anchor="end" x="780" y="${55+H}" fill="currentColor">${last}</text></svg>
     <div class="dayNav" onkeydown="dayKeys(event)">
       <div class="row daySteps">${activeRun.traded.size?iconButton('first',tr('Previous day with trades','上一个有成交的交易日'),'jumpTrade(-1)'):''}${iconButton('left',tr('Previous day · ←','前一交易日 · ←'),'stepDay(-1)')}
         <input type="date" id="dayPicker" aria-label="${tr('Trading day','交易日')}" min="${first}" max="${last}" onchange="pickDate(this.value)">
@@ -293,7 +446,8 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
     <div id="dayInfo"></div></div></div>
     <details class="fold"><summary>${ic('chart')}<b>${tr('All metrics','全部指标')}</b>${m.oos?`<span>${tr('OOS','样本外')} <em class="${signed(m.oos.cumulative)}">${percentShort(m.oos.cumulative)}</em></span><span>${tr('Sharpe','夏普比率')} ${metricShort('sharpe',m.oos.sharpe)}</span>`:''}${ic('down')}</summary>${periodTable(m)}</details>
     <details class="fold"><summary>${ic('sliders')}<b>${tr('Costs & activity','交易与成本')}</b><span>${tr('Trades','成交')} ${m.trades}</span>${m.total_cost==null?'':`<span>${tr('Cost','成本')} ${whole(m.total_cost)}</span>`}${ic('down')}</summary>
-    <div class="tiles">${costs.map(([k,n])=>`<div><small>${k}</small><strong>${n}</strong></div>`).join('')}</div>${symbolList(s.names)}</details>`;
+    <div class="tiles">${costs.map(([key,label,value])=>`<div><small>${metricLabel(key,label)}</small><strong>${value}</strong></div>`).join('')}</div>${symbolList(s.names)}</details>`;
+  if(restore)selectRange(restore);
   function pointAt(e){
     const box=e.currentTarget.getBoundingClientRect();
     const ratio=((e.clientX-box.left)*800/box.width-72)/708;

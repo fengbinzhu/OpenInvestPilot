@@ -13,7 +13,7 @@ from filelock import FileLock
 from oip.config import defaults, strategy_dir, tolerance
 from oip.errors import clean
 from oip.isolation import environment
-from oip.metrics import present, summarize
+from oip.metrics import present, range_metrics, summarize
 
 
 def key(*values):
@@ -121,9 +121,12 @@ class Series:
         )
 
 
-def payload(close, day=None):
+def payload(close, day=None, start=None):
     ref = close.series_ref
     last = close.day.isoformat()
+    if start:
+        curve = [point for point in read(ref, "curve") if point["date"] <= last]
+        return range_metrics(curve, start)
     if day:
         if day > last:
             return None

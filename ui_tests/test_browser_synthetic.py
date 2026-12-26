@@ -118,7 +118,7 @@ def site(workspace):
 
 
 @pytest.fixture
-def browser_page(site):
+def browser_page(site, request):
     url, _ = site
     errors = []
     with sync_playwright() as driver:
@@ -130,6 +130,7 @@ def browser_page(site):
                 viewport={"width": 1440, "height": 950},
                 color_scheme="light",
                 service_workers="block",
+                **getattr(request, "param", {}),
             )
             page.route(
                 "**/*",
@@ -164,6 +165,83 @@ def mobile(page):
     page.set_viewport_size({"width": 1440, "height": 950})
 
 
+def check_colors(element, positive, negative):
+    assert element.evaluate(
+        """(el, [positive, negative]) => {
+          const style = getComputedStyle(el);
+          const color = key => style.getPropertyValue('--' + key).trim();
+          return color('pos') === color(positive) && color('neg') === color(negative)
+            && color('pos') !== color('neg');
+        }""",
+        [positive, negative],
+    )
+
+
+def check_directory(page):
+    find = page.locator
+    row = find("#pilotRows tr[onclick]").first
+    expect(row.locator(".spark")).to_be_visible()
+    for theme in ("light", "dark"):
+        expect(find("html")).to_have_attribute("data-theme", theme)
+        check_colors(find("html"), "green", "red")
+        page.wait_for_function(
+            """() => [...document.querySelectorAll('#pilotRows tr[onclick]')].every(row => {
+              const line = row.querySelector('.spark path[stroke]');
+              const number = row.querySelector('.fullReturn');
+              return line && getComputedStyle(line).stroke === getComputedStyle(number).color;
+            })"""
+        )
+        find("#themeToggle").click()
+    assert page.evaluate(
+        """() => [-.04,0,.04].map(change => {
+          const box = document.createElement('div');
+          box.innerHTML = tinyCurve([1,1+change],change);
+          return box.querySelector('path[stroke]').getAttribute('stroke');
+        })"""
+    ) == ["var(--neg)", "var(--muted)", "var(--pos)"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    for lang, positive, negative in (("zh-CN", "red", "green"), ("en", "green", "red")):
+        find("#language").select_option(lang)
+        expect(find('#pilotHead [data-metric="max_drawdown"]')).to_contain_text(
+            "最大回撤" if lang == "zh-CN" else "Max drawdown"
+        )
+        check_colors(find("html"), positive, negative)
+        expect(row.locator(".planname")).to_be_visible()
+        expect(row.locator(".star")).to_be_visible()
+        expect(row.locator(".pick")).to_be_visible()
+        expect(find("#pilotHead button:visible")).to_have_count(3)
+        for key in ("annualized", "max_drawdown", "sharpe"):
+            selector = f'[data-metric="{key}"]'
+            cell = row.locator(selector)
+            expect(cell).to_be_visible()
+            expect(cell).not_to_have_text("—")
+            header = find("#pilotHead " + selector)
+            assert abs(cell.bounding_box()["x"] - header.bounding_box()["x"]) < 2
+        header = find('#pilotHead [data-metric="max_drawdown"]')
+        header.locator("button").click()
+        expect(header).to_have_attribute("aria-sort", "descending")
+        header.locator("button").click()
+        expect(header).to_have_attribute("aria-sort", "ascending")
+        warning = (
+            find("#pilotRows tr")
+            .filter(has_text="Moving average")
+            .locator(".universe .tip.warn")
+            .first
+        )
+        expect(warning).to_be_visible()
+        warning.click()
+        expect(find("#hint")).to_contain_text(
+            "高成本" if lang == "zh-CN" else "High cost"
+        )
+        expect(find("#pilotRows")).to_be_visible()
+        page.keyboard.press("Escape")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert find("#area-library .scroll").evaluate(
+            "el => el.scrollWidth <= el.clientWidth"
+        )
+    page.set_viewport_size({"width": 1440, "height": 950})
+
+
 def test_workflow(site, browser_page):
     url, daily = site
     p = browser_page
@@ -172,9 +250,18 @@ def test_workflow(site, browser_page):
     def visit(route):
         p.goto(url + "/#" + route)
 
+    def high_cost(route):
+        strategies = route.fetch().json()
+        trend = next(item for item in strategies if item["id"] == "trend")
+        trend["shared"]["metrics"]["cost_initial"] = 0.12
+        route.fulfill(json=strategies)
+
+    p.route("**/api/strategies", high_cost)
     visit("Explore")
     trend = find("tr[onclick]").filter(has_text="Moving average")
     expect(trend).to_be_visible(timeout=15000)
+    check_directory(p)
+    p.unroute("**/api/strategies", high_cost)
     password = secrets.token_hex(10)
     for create in (True, False):
         find("#account").click()
@@ -190,10 +277,36 @@ def test_workflow(site, browser_page):
             expect(find("#modal")).not_to_be_visible()
     trend.click()
     expect(find(".factLine")).to_be_visible()
+    expect(find('#runOutput [data-range="3Y"]')).to_have_count(0)
+    expect(find("#runOutput .presets button")).to_have_count(1)
+    expect(find(".signals")).to_contain_text("2025-03-14")
+    find(".signals .tip").focus()
+    expect(find("#hint")).to_contain_text("not today’s signal")
+    find(".topMetrics .metricHint").nth(3).click()
+    expect(find("#hint")).to_contain_text("100,000 at the peak")
     shared = download(p, "curve")
     assert shared[0][:2] == ["Date", "NAV"] and shared[-1][0] == "2025-03-14"
     assert "sz.000001" in download(p, "held")[1]
     find('[onclick="backendAction(openPaper)"]').click()
+    expect(find("#paperPreview")).to_contain_text("Historical max drawdown")
+    assert p.evaluate(
+        "Number($('paperForm').dataset.drawdown) === activeRun.result.metrics.full.max_drawdown"
+    )
+    find("#paperForm").evaluate("form => form.dataset.drawdown = '-0.18'")
+    find('#paperForm [name="amount"]').fill("50000")
+    expect(find("#paperPreview")).to_contain_text(
+        "18.0%, about $9,000 on a market value of $50,000"
+    )
+    find('#paperForm [name="amount"]').fill("100000")
+    expect(find("#paperPreview")).to_contain_text("about $18,000")
+    find("#paperForm").evaluate(
+        "form => {form.dataset.drawdown = '-0.33053'; form.oninput()}"
+    )
+    expect(find("#paperPreview")).to_contain_text("about $33,100")
+    find("#paperForm").evaluate(
+        "form => {delete form.dataset.drawdown; form.oninput()}"
+    )
+    expect(find("#paperPreview")).not_to_contain_text("Historical max drawdown")
     find("#paperForm .dark").click()
     expect(find("[data-wallet=profit]")).to_be_visible()
     daily("2025-03-17")
@@ -260,9 +373,11 @@ def test_workflow(site, browser_page):
     editor.fill(editor.input_value() + "\n# synthetic edit\n")
     find(".s-memo").fill("synthetic revision")
     find('[data-do="saveRun"]:visible').first.click()
+    expect(find("#modal")).not_to_be_visible()
     expect(find("#runOutput .factLine")).to_contain_text(
         "Personal backtest", timeout=45000
     )
+    expect(find("#runLabel b")).to_have_text("v2")
     find('[data-do="panel:test"]:visible').first.click()
     expect(find("#runOutput .factLine")).to_be_visible()
     assert "sz.000001" in download(p, "held")[1]
@@ -337,3 +452,267 @@ def test_workflow(site, browser_page):
     find(".feedMe button").filter(has_text="My posts").click()
     expect(find("#area-posts")).to_contain_text("Hello synthetic forum")
     mobile(p)
+
+
+def check_saved_comparison(page):
+    find = page.locator
+    strategy, job = page.evaluate("[ws.v.id, ws.last.key]")
+    page.evaluate("id => openCompare(['b:' + id, 's:rotation'])", job)
+    expect(find("#evenRun")).to_be_visible()
+    versions = page.evaluate("compareView.data.items.map(item => item.version_id)")
+    submitted = []
+
+    def repeat(route):
+        submitted.append(route.request.post_data_json["version_id"])
+        route.fulfill(status=202, json={"id": f"repeat-{len(submitted)}"})
+
+    page.route("**/api/backtests", repeat)
+    page.route(
+        "**/api/backtests/repeat-1",
+        lambda route: route.fulfill(json={"status": "succeeded"}),
+    )
+    page.route(
+        "**/api/backtests/repeat-2",
+        lambda route: route.fulfill(json={"status": "running"}),
+    )
+    page.route("**/api/backtests/repeat-2", lambda route: route.abort(), times=1)
+    find("#evenRun").click()
+    expect(find("#modal")).not_to_be_visible()
+    expect(find("#evenState")).to_contain_text("Reconnecting")
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(find("#evenState")).to_have_text(
+        "1 / 2 · you can leave, the runs are kept in the history"
+    )
+    assert submitted == versions
+    page.unroute("**/api/backtests", repeat)
+
+    def running(route):
+        detail = route.fetch().json()
+        detail["latest"]["status"] = "running"
+        route.fulfill(json=detail)
+
+    page.route(f"**/api/strategies/{strategy}", running, times=1)
+    page.route(f"**/api/backtests/{job}", lambda route: route.abort(), times=1)
+    find(".comparedItem .planname").first.click()
+    progress = find("#runProgress")
+    expect(progress).to_contain_text("Reconnecting")
+    expect(progress).not_to_contain_text("Elapsed")
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(progress).to_contain_text("Done")
+    expect(progress).not_to_contain_text("Took")
+    expect(find("#runLabel b")).to_have_text("v2")
+
+
+def test_backtest_recovery_and_drafts(site, browser_page):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    page.goto(url + "/#Explore")
+    expect(find("#pilotRows .planname").first).to_be_visible(timeout=15000)
+    find("#account").click()
+    page.get_by_role("button", name="Register", exact=True).click()
+    find("#username").fill("draft_tester")
+    find("#pass").fill(secrets.token_hex(10))
+    find("#loginForm .dark").click()
+    expect(find("#modal")).not_to_be_visible()
+    page.goto(url + "/#A-Shares/rotation")
+    find('[aria-label="Make private copy"]').first.click()
+    find('[data-do="mode:dev"]').click()
+    editor = find("textarea.s-code")
+    draft = editor.input_value() + "\n# keep this draft\n"
+    editor.fill(draft + "(")
+    find(".s-row [aria-current=true]:visible").click(button="right")
+    page.get_by_role("menuitem", name="Run backtest").click()
+    expect(find("#versionChoice .dark")).to_be_disabled()
+    expect(find('#versionChoice [value="saved"]')).to_be_focused()
+    expect(find("#modal .bad")).to_contain_text("Bracket")
+    find("#modal .ib").click()
+    editor.fill(draft)
+    page.evaluate("studioActions.run()")
+    expect(find("#versionChoice .dark")).to_be_enabled()
+    expect(find("#versionChoice .dark")).to_be_focused()
+    page.keyboard.press("Escape")
+    find('[data-do="panel:test"]:visible').first.click()
+    find('[data-do="compare"]').click()
+    expect(find("#versionChoice")).to_be_visible()
+    find("#modal .ib").click()
+    assert page.evaluate("(async () => (await api('/backtests')).items.length)()") == 0
+    find('#paramsForm [name="start"]').fill("2025-03-05")
+    find('#paramsForm [name="count"]').fill("2")
+    button = find("#paramsForm button.dark")
+    posts, polls, lookups, reads = [], [], [], []
+
+    def disconnect(route):
+        request = route.request
+        path = request.url.removeprefix(url + "/api/")
+        if request.method == "POST":
+            posts.append(request.post_data_json)
+            if len(posts) == 2:
+                return route.abort()
+            if len(posts) == 3:
+                assert route.fetch().status == 202
+                return route.abort()
+        elif path == "backtests":
+            lookups.append(path)
+        elif path.endswith("/result"):
+            reads.append(path)
+            if len(reads) == 1:
+                return route.fulfill(status=503, json={"detail": "Unavailable"})
+        elif "?" not in path:
+            polls.append(path)
+            if len(polls) == 1:
+                return route.abort()
+            if len(polls) == 2:
+                return route.fulfill(status=502, body="Bad gateway")
+        route.continue_()
+
+    page.route("**/api/backtests**", disconnect)
+    button.click()
+    find('#versionChoice [value="saved"]').click()
+    expect(find("#runProgress")).to_contain_text("Reconnecting")
+    expect(find("#runProgress")).to_contain_text("Elapsed")
+    expect(button).to_be_disabled()
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(find("#runProgress")).to_contain_text(
+        "temporarily unavailable", timeout=45000
+    )
+    assert len(polls) >= 3 and len(set(polls)) == 1
+    find("#runProgress button").click()
+    expect(find("#runOutput .factLine")).to_be_visible()
+    assert len(posts) == 1 and reads == [polls[0] + "/result"] * 2
+    assert posts[0]["start"] == "2025-03-05" and posts[0]["params"] == {"count": 2}
+    expect(editor).to_have_value(draft)
+    assert page.evaluate("dirty()")
+
+    button.click()
+    find('#versionChoice [value="saved"]').click()
+    expect(find("#runProgress")).to_contain_text("not submitted")
+    expect(button).to_be_enabled()
+    assert len(lookups) == 1 and len(posts) == 2
+    assert (
+        page.evaluate("(async () => (await api('/backtests?q=')).items.length)()") == 1
+    )
+
+    button.click()
+    find("#versionChoice .dark").click()
+    expect(find("#runLabel b")).to_have_text("v2", timeout=45000)
+    assert len(lookups) == 2 and len(posts) == 3
+    assert posts[2]["version_id"] != posts[0]["version_id"]
+    for key in ("start", "end", "params"):
+        assert posts[2][key] == posts[0][key]
+    assert not page.evaluate("dirty()")
+    assert (
+        page.evaluate("(async () => (await api('/backtests?q=')).items.length)()") == 2
+    )
+
+    find('[data-do="panel:code"]:visible').first.click()
+    new_draft = editor.input_value() + "\n# still editing\n"
+    editor.fill(new_draft)
+    page.unroute("**/api/backtests**", disconnect)
+    check_saved_comparison(page)
+    expect(editor).to_have_value(new_draft)
+    page.route(
+        "**/api/backtests",
+        lambda route: route.fulfill(status=401, json={"detail": "Sign in again"}),
+    )
+    button.click()
+    find('#versionChoice [value="saved"]').click()
+    expect(find("#runProgress")).to_contain_text("Sign in again")
+    expect(find("#runProgress button")).to_have_text("Log in")
+    expect(editor).to_have_value(new_draft)
+    assert page.evaluate("dirty()")
+
+
+@pytest.mark.parametrize("browser_page", [{"has_touch": True}], indirect=True)
+def test_range_race_and_home_disclosure(site, browser_page):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    page.route("**/api/daily", lambda route: route.fulfill(json={"ai": True}))
+    page.goto(url)
+    check_colors(find("#demoBacktest"), "green", "red")
+    expect(find("#askForm button")).to_have_attribute("aria-label", "Generate strategy")
+    expect(find("#askInput")).to_have_attribute(
+        "placeholder", "Describe an idea for an AI draft"
+    )
+    find("#askForm button").hover()
+    expect(find("#hint")).to_contain_text("AI service")
+    mobile(page)
+    page.unroute("**/api/daily")
+    page.goto(url + "/#A-Shares/trend")
+    expect(find(".topMetrics")).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    drawdown = find(".topMetrics .metricHint").nth(3)
+    drawdown.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+    drawdown.tap()
+    hint = find("#hint")
+    expect(hint).to_contain_text("100,000 at the peak")
+    moved = page.evaluate(
+        """() => new Promise(resolve => {
+          const before = scrollY;
+          window.scrollBy({top:24,behavior:'instant'});
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(scrollY - before)));
+        })"""
+    )
+    assert moved == 24
+    expect(hint).to_be_visible()
+    assert drawdown.evaluate(
+        """el => {
+          const box = document.getElementById('hint');
+          return Math.abs(el.getBoundingClientRect().top - parseFloat(box.style.top)
+            - box.offsetHeight - 8) < 2;
+        }"""
+    )
+    page.keyboard.press("Escape")
+    expect(hint).to_have_count(0)
+    page.set_viewport_size({"width": 1440, "height": 950})
+    page.evaluate(
+        """() => {
+          const {id,result} = activeRun;
+          const earlier = ['2024-10-01','2024-12-13','2025-02-14'].map(date =>
+            ({...result.curve[0],date}));
+          paintResult(id,{...result,curve:[...earlier,...result.curve]});
+        }"""
+    )
+    pending = []
+    page.route("**/shared?start=*", lambda route: pending.append(route))
+    top = find(".topMetrics")
+    original = top.inner_text()
+    with page.expect_request("**/shared?start=2025-02-14"):
+        find('[data-range="1M"]').click()
+    expect(top).to_have_attribute("aria-busy", "true")
+    assert top.inner_text() == original
+    find('[data-range="All"]').click()
+    with page.expect_response("**/shared?start=2025-02-14"):
+        pending.pop().fulfill(
+            json={"range": {"start": "2025-02-14", "end": "2025-03-14"}}
+        )
+    expect(find(".presets .on")).to_have_text("All")
+    with page.expect_request("**/shared?start=2024-12-14"):
+        find('[data-range="3M"]').click()
+    expect(top).to_have_attribute("aria-busy", "true")
+    pending.pop().fulfill(status=503, json={})
+    expect(find(".presets .on")).to_have_text("All")
+    assert top.inner_text() == original
+    with page.expect_request("**/shared?start=2024-12-14"):
+        find('[data-range="3M"]').click()
+    expect(top).to_have_attribute("aria-busy", "true")
+    pending.pop().fulfill(
+        json={
+            "range": {
+                "start": "2024-12-13",
+                "end": "2025-03-14",
+                "cumulative": 0.05,
+                "benchmark_return": 0.02,
+                "excess": 0.03,
+                "max_drawdown": -0.18,
+                "sharpe": 1.25,
+            }
+        }
+    )
+    expect(find(".factLine")).to_contain_text("2024-12-13 — 2025-03-14")
+    expect(top).not_to_contain_text("Annualized")
+    expect(top.locator("b")).to_have_text(
+        ["+5.00%", "+2.00%", "+3.00%", "-18.00%", "1.25"]
+    )
+    expect(find(".periodTable")).to_contain_text("Annualized")

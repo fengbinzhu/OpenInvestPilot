@@ -54,11 +54,11 @@ async def daily_status(user=None):
     }
 
 
-async def result(close, day):
+async def result(close, day, start=None):
     if not close:
         return missing
     try:
-        return (await asyncio.to_thread(payload, close, day)) or missing
+        return (await asyncio.to_thread(payload, close, day, start)) or missing
     except OSError:
         return {"detail": "Portfolio files unavailable"}, 503
 
@@ -90,7 +90,7 @@ async def published(db, id):
     return Response(body, media_type="application/json", headers=headers)
 
 
-async def shared(id, day=None, **kwargs):
+async def shared(id, day=None, start=None, **kwargs):
     async with Session() as db:
         pair = (await db.execute(visible(None).where(Project.id == id))).first()
         if not pair:
@@ -98,10 +98,10 @@ async def shared(id, day=None, **kwargs):
         pointer = await db.get(Shared, pair[1].id)
         if not pointer:
             return missing
-        if not day:
+        if not day and not start:
             return await published(db, pointer.close_id)
         close = await db.get(Close, pointer.close_id)
-    return await result(close, day)
+    return await result(close, day, start)
 
 
 async def follow(id, user, body, **kwargs):
@@ -276,7 +276,7 @@ async def create_account(user, body, **kwargs):
         return summary(account, *pair, None, wallet.rate), 201
 
 
-async def account(id, user, day=None):
+async def account(id, user, day=None, start=None):
     async with Session() as db:
         p = await db.scalar(select(Paper).where(Paper.id == id, Paper.owner == user))
         if not p:
@@ -284,4 +284,4 @@ async def account(id, user, day=None):
         if not p.close_id:
             return {"detail": p.error or "queued"}, 409
         close = await db.get(Close, p.close_id)
-    return await result(close, day)
+    return await result(close, day, start)
