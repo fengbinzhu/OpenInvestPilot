@@ -136,7 +136,20 @@ function initScene(){
  function start(){cancelAnimationFrame(frame);if(paused){intro=shift=1}draw();if(!paused)frame=requestAnimationFrame(loop);const b=find('.sceneBtn');b.innerHTML=ic(paused?'play':'pause');b.setAttribute('aria-pressed',String(!paused))}
  scene={start,draw,show};start();
  homeMotion();
- api('/daily').then(s=>{if(s.ai)$('aiSoon')?.remove()}).catch(()=>{});
+ const ask=$('askInput'),submit=find('#askForm button');
+ api('/daily').then(status=>{
+  if(!status.ai||!ask.isConnected)return;
+  $('aiSoon')?.remove();
+  ask.placeholder=tr('Describe an idea for an AI draft','描述策略想法，AI 帮你写出初稿');
+  fields.set(ask,ask.placeholder);
+  const label=tr('Generate strategy','生成策略');
+  submit.className='generate';submit.removeAttribute('title');
+  submit.setAttribute('aria-label',label);
+  submit.dataset.tip=tr('Your idea will be sent to the AI service.','内容会发送给 AI 服务');
+  ask.dataset.tip=submit.dataset.tip;
+  ask.setAttribute('aria-description',submit.dataset.tip);
+  submit.innerHTML=`<span>${label}</span>${ic('up')}`;
+ }).catch(()=>{});
  $('askForm').onsubmit=e=>{
   e.preventDefault();
   const text=$('askInput').value.trim();
@@ -184,7 +197,7 @@ function paintDemo(item){
  const {v,m,result}=item,curve=result.curve,step=Math.max(1,Math.floor(curve.length/320)),p=curve.filter((_,i)=>i%step===0||i===curve.length-1);
  const all=p.flatMap(d=>[d.nav,d.benchmark]),lo=Math.min(...all),hi=Math.max(...all);
  const line=k=>p.map((d,i)=>(i/(p.length-1)*800).toFixed(1)+','+(186-(d[k]-lo)/(hi-lo||1)*180).toFixed(1)).join(' ');
- box.innerHTML=`<svg viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line('benchmark')}" fill="none" stroke="var(--benchmark)" stroke-width="1.2" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polyline class="nav" pathLength="1" points="${line('nav')}" fill="none" stroke="var(--blue)" stroke-width="2.4"/></svg>
+ box.innerHTML=`<svg viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line('benchmark')}" fill="none" stroke="var(--benchmark)" stroke-width="1.2" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polyline class="nav" pathLength="1" points="${line('nav')}" fill="none" stroke="var(${returnColor(m.cumulative)})" stroke-width="2.4"/></svg>
   <span class="demoNums">${[['cumulative',tr('Return','累计收益')],['max_drawdown',tr('Max drawdown','最大回撤')],['sharpe',tr('Sharpe','夏普比率'),'ratio']].map(([k,n,kind])=>`<span><small>${n}</small><b class="${k==='cumulative'?signed(m[k]):''}" data-count="${m[k]??0}" data-kind="${kind||''}">${kind?'0.00':'0.00%'}</b></span>`).join('')}<small><span class="strategyName">${esc(v.name)}</span><br>${curve[0].date} — ${curve.at(-1).date}${item.synthetic?' · '+tr('Synthetic','合成数据'):''}</small></span>`;
  if($('demoBacktest').classList.contains('in'))countUp($('demoBacktest'));
 }

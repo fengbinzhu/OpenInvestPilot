@@ -73,7 +73,8 @@ function render(){
   document.querySelectorAll('.flyer,.navTip').forEach(n=>n.remove());
   $('app').inert=false;entering=null;
   $('searchDialog').close();stopScene();stopTune();miniObserver?.disconnect();listCurves.clear();++requestDay;
-  clearTimeout(pollTimer);
+  clearTimeout(pollTimer);stopTracking();
+  if($('versionChoice'))$('modal').close();
   const serial=++viewSerial;
   // Stay in the open section of My Pilot when the page is drawn again.
   if(page==='My Pilot'&&!pilot)openTab??=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||null;

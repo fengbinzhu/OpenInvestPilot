@@ -70,7 +70,7 @@ function mentioned(text){
   for(const [name,id] of forum.picked)byName.set(name,id);
   return [...new Set(splitMentions(text,byName.keys()).filter(x=>x.name!==undefined).map(x=>x.name))].map(name=>({name,id:byName.get(name)}));
 }
-const curveOf=v=>v?.shared?`<span class="curve" data-path="/strategies/${esc(v.id)}/shared" data-color="${glyph(v)}"></span>`:'';
+const curveOf=v=>v?.shared?`<span class="curve" data-path="/strategies/${esc(v.id)}/shared" data-change="${v.shared.metrics.full?.annualized??v.shared.metrics.cumulative??0}"></span>`:'';
 function strategyQuote(id){
   const v=forum.catalog.find(x=>x.id===id);
   if(!v)return '';

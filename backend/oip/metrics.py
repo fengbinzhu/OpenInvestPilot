@@ -46,6 +46,15 @@ def trailing(points, months):
     return None
 
 
+def range_offset(days, start):
+    return max(0, bisect_right(days, start) - 1)
+
+
+def range_metrics(curve, start):
+    offset = range_offset([point["date"] for point in curve], start)
+    return {"range": period(curve[offset:])}
+
+
 def period(points):
     """First point is the opening valuation. Do not carry a pre-period peak."""
     if len(points) < 2:
@@ -75,6 +84,7 @@ def period(points):
         "end": last["date"],
         "observations": n,
         "cumulative": ratio - 1,
+        "benchmark_return": last["benchmark"] / first["benchmark"] - 1,
         "annualized": annual,
         "excess": ratio - last["benchmark"] / first["benchmark"],
         "max_drawdown": drawdown,

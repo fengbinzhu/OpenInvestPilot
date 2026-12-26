@@ -106,6 +106,7 @@ async def test_note_during_an_active_run():
         submitted = await a.post(
             "/api/backtests",
             json={
+                "request_id": "a" * 32,
                 "version_id": v["version_id"],
                 "params": v["params"],
                 "start": "2025-03-03",
@@ -119,6 +120,7 @@ async def test_note_during_an_active_run():
             (await db.get(Job, key)).status = "running"
         assert (await a.patch(path, json={"memo": "active"})).status_code == 204
         row = (await a.get("/api/backtests?favorite=true&q=active")).json()["items"][0]
+        assert row["inputs"]["request_id"] == "a" * 32
         assert (
             row["id"] == key and row["memo"] == "active" and row["status"] == "running"
         )
@@ -172,6 +174,15 @@ async def test_comparison():
 
         # A weekend counts from the Friday before it.
         later = (await compare(a, one, two, start="2025-03-16")).json()
+        path = f"/api/backtests/{late}/result?start=2025-03-16"
+        assert (await guest.get(path)).status_code == 401
+        assert (await b.get(path)).status_code == 404
+        selected = (await a.get(path)).json()["range"]
+        assert selected["start"] == "2025-03-14" and selected["end"] == "2025-03-21"
+        assert selected.items() <= later["items"][1]["metrics"].items()
+        assert selected["benchmark_return"] == pytest.approx(
+            selected["cumulative"] - selected["excess"]
+        )
         assert later["start"] == "2025-03-14" and later["bounds"] == {
             "start": "2025-03-10",
             "end": "2025-03-21",
@@ -199,6 +210,8 @@ async def test_shared_and_different_settings(monkeypatch):
         await register(a)
         trend = await detail(a, "trend")
         assert (await compare(guest, "s:trend", "s:rotation")).status_code == 404
+        path = "/api/strategies/trend/shared?start=2025-03-09"
+        assert (await guest.get(path)).status_code == 404
         await process(end="2025-03-14")
         got = (await compare(guest, "s:trend", "s:rotation")).json()
         assert [i["shared"] for i in got["items"]] == [True, True]
@@ -213,6 +226,12 @@ async def test_shared_and_different_settings(monkeypatch):
         common = held["pairs"][0]["common"]
         assert set(held["names"]) == set(common)
         public = (await guest.get("/api/strategies/trend/shared")).json()
+        selected = (await guest.get(path)).json()["range"]
+        aligned = (
+            await compare(guest, "s:trend", "s:rotation", start="2025-03-09")
+        ).json()
+        assert selected["start"] == "2025-03-07" and selected["end"] == got["end"]
+        assert selected.items() <= aligned["items"][0]["metrics"].items()
         assert (
             got["items"][0]["metrics"]["sharpe"] == public["metrics"]["full"]["sharpe"]
         )

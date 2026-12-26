@@ -628,34 +628,29 @@ nav button{font-size:14px}
 
 }
 
-@media(max-width:600px){
- .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(7){display:none}
-
- #pilotRows .sid{width:clamp(112px,36vw,252px);min-width:0;gap:2px}
- #pilotHead th button{gap:3px;white-space:normal;text-align:right}
- #pilotHead th:first-child button{text-align:left}
- #pilotHead .icon{flex:none}
-
- #pilotRows tr:not(.cohort) td:first-child,#pilotHead th:first-child{min-width:0}
-
- #pilotRows .sid .tile{display:none}
-
- #pilotRows .identity small{font-size:11px}
-#pilotHead th,#pilotRows td{padding:10px 9px}
-
- #pilotRows .identity .planname{font-size:14px}
-
- .dirTools small{width:100%}
-
-}
-
 .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){display:table-cell}
 
 /* The column that sets the order is always visible. */
 .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>.sorted:not(:first-child){display:table-cell}
 
-.rangeRead{margin:4px 0 0;font-size:13px}
-.rangeRead small{margin-left:10px;color:var(--muted)}
+@media(max-width:600px){
+ #area-library .dirTools button[onclick^=toggleColumns]{display:none}
+ #area-library .directory,#pilotHead,#pilotRows{display:block;width:100%;min-width:0}
+ #area-library .directory tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;border-bottom:1px solid var(--line)}
+ #area-library .directory :is(#pilotHead,#pilotRows) tr>*{display:none;min-width:0;max-width:none;width:auto;padding:0 3px 12px;border:0;text-align:center;font-size:13px}
+ #area-library .directory :is(#pilotHead,#pilotRows) tr>:is([data-metric=annualized],[data-metric=max_drawdown],[data-metric=sharpe]){display:block}
+ #area-library .directory #pilotRows tr>td:first-child{display:block;position:static;grid-column:1/-1;padding:11px 12px 7px;text-align:left}
+ #area-library .directory #pilotRows .cohort td:first-child{font-size:12px;padding:8px 12px}
+ #area-library .directory #pilotHead tr>th{padding:0}
+ #pilotHead th button{gap:3px;white-space:normal;line-height:1.2;width:100%;min-height:44px;font-size:12px}
+ #pilotRows .sid{width:100%;min-width:0;gap:10px}
+ #pilotRows .sid .tile{display:grid;width:32px;height:32px;flex:none}
+ #pilotRows .identity .universe{font-size:11px}
+ #pilotRows .universe .tip{width:26px;height:26px;justify-content:center;outline-offset:-3px}
+ #pilotRows .identity .planname{display:block;font-size:15px;max-width:100%;overflow-wrap:normal;word-break:normal;overflow:hidden;text-overflow:ellipsis}
+ #pilotRows .rowTools{display:flex;flex:none;gap:3px}
+ #pilotRows .rowTools button{width:36px;height:36px}
+}
 
 .emptyPortfolio{text-align:center;padding-block:44px}
 .emptyPortfolio>.icon{width:36px;height:36px;color:var(--blue)}
@@ -802,6 +797,17 @@ div:has(>#navPlot){container-type:inline-size}
 .askBox input:not([type=checkbox],[type=range]),.askBox input:not([type=range]):focus{flex:1;border:0;outline:0;background:none;padding:0;font-size:16.5px;min-height:46px}
 .askBox button{width:46px;height:46px;border-radius:50%;background:var(--primary);color:var(--onprimary);flex:none}
 .askBox button:hover{color:var(--onprimary);opacity:.86}
+.askBox input#askInput{min-width:0}
+@media(min-width:601px){
+ #askForm{display:grid;grid-template-columns:minmax(0,1fr) 160px}
+ #askForm button{justify-self:end}
+ #askForm .generate{width:auto;padding-inline:18px;border-radius:99px}
+ #askForm .generate .icon{display:none}
+}
+@media(max-width:600px){
+ #askForm .generate span{display:none}
+ #askForm #askInput{font-size:15px}
+}
 .quick{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:16px;animation:rise .8s .32s cubic-bezier(.2,.75,.2,1) backwards}
 .quick button{height:40px;padding:0 16px;border:1px solid var(--line);border-radius:99px;font-size:14px;color:var(--fg);background:color-mix(in srgb,var(--bg) 80%,transparent)}
 .quick button:hover{border-color:var(--ink);color:var(--ink)}
@@ -945,6 +951,11 @@ div:has(>#navPlot){container-type:inline-size}
 @keyframes hint{from{transform:translateY(4px)}}
 .tip{display:inline-flex;align-items:center;gap:6px;cursor:help;color:var(--muted);vertical-align:middle;border-radius:6px}
 .tip:hover{color:var(--ink)}
+.tip.metricHint{display:inline;vertical-align:baseline;color:inherit;text-decoration:underline dotted color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:4px}
+.topMetrics[aria-busy=true]{opacity:.62}
+#modal:has(#versionChoice){width:min(400px,92%)}
+#modal:has(#versionChoice)>.bar{margin:0}
+#versionChoice{margin-top:20px;flex-wrap:wrap}
 .tip>.icon{width:15px;height:15px}
 .tip.warn{color:#c0711a}
 .ib.on{color:var(--blue)}
