@@ -1,6 +1,8 @@
 """HTTP acceptance with synthetic fixtures in a disposable environment only."""
 
 import argparse
+import base64
+import json
 import os
 import secrets
 import subprocess
@@ -15,8 +17,10 @@ from dotenv import dotenv_values
 
 PY = sys.executable
 START = "2025-03-03"
-FIRST = "2025-03-11"
-NEXT = "2025-03-12"
+# The extended fixture supplies at least 120 training and 60 test sessions.
+FIRST = "2025-12-09"
+NEXT = "2025-12-10"
+LAST = "2025-12-11"
 
 
 def wait(fn, seconds=150):
@@ -52,17 +56,57 @@ def register(client):
     return body["username"]
 
 
-def completed(client, path):
+def completed(client, path, seconds=150):
     def poll():
         job = api(client, path)
         if job["status"] == "failed":
             raise RuntimeError(f"{path} failed: {job['error']}")
         return job if job["status"] == "succeeded" else None
 
-    return wait(poll)
+    return wait(poll, seconds)
 
 
-def exercise(base, admin, advance):
+def evolution(client, version):
+    config = api(client, "evolutions")
+    body = {k: config[k] for k in ("train", "test")}
+    job = api(client, "versions/" + version + "/evolve", body, 202)
+    return "evolutions/" + job["id"]
+
+
+def finish_evolution(client, path):
+    result = completed(client, path, 600)
+    assert [r["n"] for r in result["items"]] == list(range(result["rounds"] + 1))
+    assert any(r["score"] is not None for r in result["items"][1:])
+    assert result["test_result"]["base"]["curve"]
+    notices = api(client, "alerts?kind=evolve&unread=true")
+    (notice,) = [r for r in notices["items"] if r["job"] == result["id"]]
+    assert notice["status"] == "succeeded"
+    assert api(client, "alerts/read", {"ids": [notice["id"]]})["changed"] == 1
+    assert any(
+        r["id"] == notice["id"] and r["seen"] for r in api(client, "alerts")["items"]
+    )
+    return result
+
+
+def discussion(a, b):
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUB"
+        "AScY42YAAAAASUVORK5CYII="
+    )
+    response = a.post("/api/media", content=png, headers={"Content-Type": "image/png"})
+    assert response.status_code == 201
+    image = response.json()["id"]
+    url = "/api/media/" + image
+    assert b.get(url).status_code == 404
+    post = api(a, "posts", {"text": "Synthetic attachment", "media": [image]}, 201)
+    shown = api(b, "posts/" + post["id"])
+    assert shown["post"]["media"][0]["id"] == image and b.get(url).content == png
+    api(b, "posts", {"parent_id": post["id"], "text": "Received"}, 201)
+    assert api(a, "posts/" + post["id"])["post"]["replies"] == 1
+    print("Forum post, reply, upload and attachment access passed", flush=True)
+
+
+def exercise(base, admin, advance, test_ai=False):
     opts = {
         "base_url": base,
         "headers": {"X-OIP": "browser"},
@@ -77,6 +121,7 @@ def exercise(base, admin, advance):
         wait(lambda: guest.get("/api/health").status_code == 200)
         assert "OpenInvestPilot" in guest.get("/").text
         assert api(guest, "daily")["synthetic"]
+        assert api(guest, "daily")["ai"] == test_ai
         assert api(guest, "version")["version"] == "1.0.0-rc1"
         wait(lambda: api(guest, "daily")["asof"] == FIRST)
         name = register(a)
@@ -129,6 +174,17 @@ def exercise(base, admin, advance):
             reports[2]["metrics"]["trades"]
             and reports[2]["curve"] != reports[0]["curve"]
         )
+        comparison = api(a, f"comparison?items=b:{ids[0]},b:{ids[2]}")
+        assert len(comparison["items"]) == 2 and comparison["dates"][-1] == FIRST
+        assert comparison["items"][0]["nav"] != comparison["items"][1]["nav"]
+        api(
+            a,
+            "backtests/" + ids[2],
+            {"favorite": True, "memo": "Synthetic"},
+            204,
+            "PATCH",
+        )
+        assert api(a, "backtests?favorite=true")["items"][0]["id"] == ids[2]
         gen = api(
             a,
             "generations",
@@ -150,9 +206,13 @@ def exercise(base, admin, advance):
             201,
         )
         assert paper["start"] == NEXT
+        own = api(
+            a, "papers", {"version_id": saved["version_id"], "amount": 10000}, 201
+        )
         advance()
         wait(lambda: api(guest, "daily")["asof"] == NEXT)
         assert api(b, "papers/" + paper["id"])["signal"]["asof"] == NEXT
+        assert api(a, "papers/" + own["id"])["signal"]["asof"] == NEXT
         public = api(
             a,
             version + "/publish",
@@ -172,11 +232,73 @@ def exercise(base, admin, advance):
             flush=True,
         )
 
+        discussion(a, b)
+        if test_ai:
+            reply = a.post(
+                "/api/chat",
+                json={
+                    "messages": [{"role": "user", "text": "Adjust sizing"}],
+                    "version_id": saved["version_id"],
+                    "code": api(a, version + "/code")["code"],
+                },
+            )
+            assert reply.status_code == 200
+            events = [json.loads(line) for line in reply.iter_lines() if line]
+            assert events[-1]["type"] == "done"
+            assert any(
+                e["type"] == "code" and e["code"] and not e["fault"] for e in events
+            )
+            assert (
+                api(a, "strategies/" + draft["id"])["version_id"] == saved["version_id"]
+            )
+            evolved = finish_evolution(a, evolution(a, saved["version_id"]))
+            print(
+                "Chat, evolution and notifications passed, rounds:",
+                evolved["rounds"],
+                flush=True,
+            )
+        mine = "strategies/" + draft["id"]
+        api(a, mine + "/delete", {}, 409)
+        assert api(a, "papers/" + own["id"] + "/redeem", {})["closed"] == NEXT
+        history = api(a, "portfolio/history?kind=cash")
+        assert any(
+            i["kind"] == "redeem" and i["paper"] == own["id"] for i in history["items"]
+        )
+        api(a, mine + "/delete", {})
+        assert any(x["id"] == draft["id"] for x in api(a, "strategies/deleted"))
+        api(a, mine + "/restore", {})
+        assert api(a, mine)["version_id"] == saved["version_id"]
+        api(a, mine + "/delete", {})
+        assert api(a, mine + "/purge", {})["removed"] == 1
+        api(a, mine, status=404)
+        api(a, "backtests/" + ids[2], status=404)
+        assert api(a, "portfolio/history?kind=cash") == history
+        # Login-account deletion is a manual request in this release.
+        request = api(
+            b,
+            "feedback",
+            {"kind": "other", "text": "Delete this synthetic account"},
+            201,
+        )
+        assert any(i["id"] == request["id"] for i in api(a, "feedback")["items"])
+        token = b.cookies["oip"]
+        api(b, "auth/logout", {}, 204)
+        assert b.get("/api/me", headers={"Cookie": "oip=" + token}).status_code == 401
+        print(
+            "Redemption, trash, purge, receipt, deletion request and logout passed",
+            flush=True,
+        )
+
 
 def compose(file):
-    project = dotenv_values(file).get("OIP_TEST_PROJECT", "oiprc")
-    if project != "oiprc" and not project.startswith("oiprc-"):
+    env = dotenv_values(file)
+    project = env.get("OIP_TEST_PROJECT", "")
+    if not project.startswith("oiprc-") or project.endswith(("-mig", "-restore")):
         raise ValueError("Use only a disposable oiprc test project")
+    if env.get("OIP_AI_URL") and (
+        not env.get("OIP_TEST_OVERRIDE") or env.get("OIP_TEST_AI") != "1"
+    ):
+        raise ValueError("Use a local model stub in a disposable test override only")
     return [
         "docker",
         "compose",
@@ -188,6 +310,7 @@ def compose(file):
         "deploy/docker-compose.yml",
         "-f",
         "deploy/acceptance.yml",
+        *(["-f", env["OIP_TEST_OVERRIDE"]] if env.get("OIP_TEST_OVERRIDE") else []),
     ]
 
 
@@ -196,7 +319,7 @@ def local(root, port):
 
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    generate(root / "synthetic")
+    generate(root / "synthetic", extended=True)
     env = dict(
         os.environ,
         DATABASE_URL="sqlite+aiosqlite:///" + (root / "app.db").as_posix(),
@@ -213,6 +336,9 @@ def local(root, port):
         OIP_COOKIE_SECURE="0",
         OIP_GENERATOR_CMD="",
         OIP_DISPATCH="local",
+        OIP_AI_MODEL="",
+        OIP_AI_URL="",
+        OIP_AI_KEY="",
         OIP_COLUMNS="{}",
         OIP_BENCHMARK="sh.000300",
         OIP_SHA=subprocess.check_output(
@@ -269,7 +395,7 @@ def main():
     def advance():
         # Move the feed cap together for all readers and let watch pick up the session.
         subprocess.run(
-            [*dc, "up", "-d", "--wait", "--no-deps", "api", "daily", "queue"],
+            [*dc, "up", "-d", "--wait", "--no-deps", "api", "daily", "queue", "evolve"],
             env={**os.environ, "OIP_ASOF": NEXT},
             check=True,
         )
@@ -280,6 +406,7 @@ def main():
         "http://127.0.0.1:" + env["OIP_PORT"],
         lambda name: run("exec", "-T", "api", "python", "-m", "oip.admin", name),
         advance,
+        test_ai=env.get("OIP_TEST_AI") == "1",
     )
 
 
