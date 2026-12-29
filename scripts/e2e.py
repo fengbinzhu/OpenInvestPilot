@@ -322,6 +322,7 @@ def local(root, port):
     generate(root / "synthetic", extended=True)
     env = dict(
         os.environ,
+        OIP_DB_HOST="",
         DATABASE_URL="sqlite+aiosqlite:///" + (root / "app.db").as_posix(),
         OIP_DATA_DIR=str(root / "synthetic"),
         OIP_STRATEGY_DIR=str(root / "strategies"),

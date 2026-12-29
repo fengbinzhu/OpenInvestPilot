@@ -8,6 +8,16 @@ from oip.config import database_settings
 from oip.isolation import environment
 
 
+def test_disposable_database_selection():
+    import os
+
+    from oip.db import engine
+    from sqlalchemy.engine import make_url
+
+    assert not os.getenv("OIP_DB_HOST")
+    assert engine.url == make_url(os.environ["DATABASE_URL"])
+
+
 def test_structured_connection(monkeypatch):
     password = secrets.token_hex(16) + "@:#/?$%&+ '\\"
     settings = {
