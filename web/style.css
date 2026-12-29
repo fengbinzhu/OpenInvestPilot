@@ -582,6 +582,15 @@ to{stroke-dashoffset:0}
 
 #pilotHead th,#pilotRows td{padding-inline:12px}
 
+@media(min-width:1251px){
+ .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){padding-left:4px}
+ .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:last-child){padding-right:4px}
+ .directory.expanded #pilotHead button{display:inline-grid;grid-template-columns:auto auto;gap:0 3px}
+ .directory.expanded #pilotHead .basis{grid-column:1/-1;text-align:right}
+ .directory.expanded #pilotRows .sid{width:clamp(285px,20vw,390px)}
+ .directory.expanded #pilotRows td:nth-child(3){white-space:normal}
+}
+
 .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(9),:nth-child(n+12)){display:none}
 
 @media(max-width:1250px){

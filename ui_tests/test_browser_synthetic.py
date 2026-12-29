@@ -211,8 +211,8 @@ def check_directory(page):
           return box.querySelector('path[stroke]').getAttribute('stroke');
         })"""
     ) == ["var(--neg)", "var(--muted)", "var(--pos)"]
-    page.set_viewport_size({"width": 390, "height": 844})
     for lang, positive, negative in (("zh-CN", "red", "green"), ("en", "green", "red")):
+        page.set_viewport_size({"width": 390, "height": 844})
         find("#language").select_option(lang)
         expect(find('#pilotHead [data-metric="max_drawdown"]')).to_contain_text(
             "最大回撤" if lang == "zh-CN" else "Max drawdown"
@@ -251,7 +251,17 @@ def check_directory(page):
         assert find("#area-library .scroll").evaluate(
             "el => el.scrollWidth <= el.clientWidth"
         )
-    page.set_viewport_size({"width": 1440, "height": 950})
+        page.set_viewport_size({"width": 1440, "height": 950})
+        toggle = find('button[onclick^="toggleColumns"]')
+        toggle.click()
+        page.evaluate("document.fonts.ready")
+        expect(find("#pilotHead th:visible")).to_have_count(
+            find("#pilotHead th").count()
+        )
+        assert find("#area-library .scroll").evaluate(
+            "el => el.scrollWidth <= el.clientWidth"
+        )
+        toggle.click()
 
 
 def test_workflow(site, browser_page):
