@@ -41,7 +41,7 @@ def test_structured_connection(monkeypatch):
     assert password not in str(error.value)
 
 
-@pytest.mark.parametrize("mode", ["", "disabled", "required", "verify_ca"])
+@pytest.mark.parametrize("mode", ["", "disabled", "required", "verify_ca", "bundled"])
 def test_external_production_requires_verification(monkeypatch, mode):
     monkeypatch.setenv("OIP_ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "mysql+asyncmy://db.example.invalid/app")

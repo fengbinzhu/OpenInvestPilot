@@ -8,9 +8,18 @@ x-market: &market
   OIP_EQUITY_TOLERANCE: ${OIP_EQUITY_TOLERANCE:-0.01}
   OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
   OIP_COLUMNS: ${OIP_COLUMNS:-}
+# Expose only this database's generated public CA, never the rest of its volume.
+x-db-ca: &db-ca
+  type: volume
+  source: database
+  target: /run/oip-ca
+  read_only: true
+  volume: {subpath: ca.pem, nocopy: true}
 x-env: &env
   <<: *market
   OIP_DB_HOST: mysql
+  OIP_DB_TLS: bundled
+  OIP_DB_CA: /run/oip-ca
   OIP_DB_NAME: oip
   OIP_DB_USER: oip
   OIP_DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
@@ -43,6 +52,7 @@ x-app: &app
   cap_drop: [ALL]
   environment: *env
   volumes:
+    - *db-ca
     - strategies:/strategies
     - logs:/logs
     - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
@@ -54,6 +64,7 @@ x-scheduler: &scheduler
     migrate: {condition: service_completed_successfully}
     worker: {condition: service_healthy}
   volumes:
+    - *db-ca
     - strategies:/strategies
     - logs:/logs
     - inbox:/inbox
