@@ -128,7 +128,7 @@ paths:
               required: [text]
               properties:
                 text: {type: string, maxLength: 1000, description: May be empty when media is attached}
-                media: {type: array, maxItems: 4, uniqueItems: true, items: {type: string, maxLength: 36}}
+                media: {type: array, description: Uploaded image IDs, maxItems: 4, uniqueItems: true, items: {type: string, maxLength: 36}}
                 parent_id: {type: string, maxLength: 36}
                 strategies: {type: array, maxItems: 5, uniqueItems: true, items: {type: string, maxLength: 36}}
       responses:

@@ -3,8 +3,7 @@
 // Forum. Drafts live here so that switching pages does not lose them.
 const forum={sort:'hot',strategy:null,drafts:{},media:{},picked:new Map(),catalog:[]};
 const postLimit=1000;
-// Checked here for a quick answer. The server enforces size and total quota again.
-const mediaRules={image:{size:5,count:4},video:{size:20,count:1,seconds:120},audio:{size:10,count:1,seconds:600}};
+const imageLimit=5*1048576;
 const emojis=[...'😀😂🥹😍🤔😎😭😱👍👎👏🙏💪🔥🚀📈📉💰🎯⚡🎉💡👀❤'];
 const hues=[['#0f9d84','#0b5f8a'],['#7a5cd6','#c0508f'],['#e07a3f','#c23b5e'],['#3d7ea6','#5a55c9'],['#5e8f3f','#0f8a78'],['#c44f86','#e2894a'],['#2f6fd0','#17a3a3'],['#a8568f','#5b4bb8']];
 const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
@@ -117,9 +116,9 @@ function composer(key){
     <div class="atList" role="listbox" hidden></div><div class="picks"></div><div class="linked"></div>
     <div class="emojis" hidden>${emojis.map(e=>`<button type="button" class="sb" data-emoji="${e}">${e}</button>`).join('')}</div>
     <small class="fault" role="alert"></small>
-    <div class="acts">${tool('image','image',tr('Images: up to 4, compressed before upload','图片：最多 4 张，上传前自动压缩'))}${tool('video','video',tr('Video: up to 20 MB and 2 minutes','视频：不超过 20 MB、2 分钟'))}${tool('audio','mic',tr('Audio: up to 10 MB and 10 minutes','音频：不超过 10 MB、10 分钟'))}${tool('at','at',tr('Mention a strategy','提到策略'))}${tool('emoji','smile',tr('Emoji','表情'))}
+    <div class="acts">${tool('image','image',tr('Images: up to 4, compressed before upload','图片：最多 4 张，上传前自动压缩'))}${tool('at','at',tr('Mention a strategy','提到策略'))}${tool('emoji','smile',tr('Emoji','表情'))}
      <span class="ring" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9" pathLength="100"/></svg><small></small></span><button class="dark">${reply?tr('Reply','回复'):tr('Post','发布')}</button></div>
-    <input type="file" hidden></div></form>`;
+    <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></div></form>`;
 }
 const composerOf=key=>find(`.compose[data-key="${key}"]`);
 function composerReady(key){
@@ -131,7 +130,7 @@ function paintPicks(key){
   const box=composerOf(key)?.querySelector('.picks'),list=forum.media[key]||[];
   if(!box)return;
   box.className='picks n'+list.length;
-  box.innerHTML=list.map((m,i)=>`<div class="pick ${m.kind} ${m.id?'':'busy'}">${m.kind==='image'?`<img src="${m.url}" alt="">`:m.kind==='video'?`<video src="${m.url}" muted playsinline preload="metadata"></video>`:`<div class="bars">${bars(m.meta?.peaks)}</div><b class="strategyName">${esc(m.name)}</b>`}
+  box.innerHTML=list.map((m,i)=>`<div class="pick ${m.id?'':'busy'}"><img src="${m.url}" alt="">
     ${m.id?'':`<span class="load"><i style="width:${m.progress||0}%"></i></span>`}<button type="button" class="sb" data-unpick="${i}" aria-label="${tr('Remove','移除')}">${ic('close')}</button></div>`).join('');
   composerReady(key);
 }
@@ -154,41 +153,6 @@ async function shrink(file){
   }
   return {blob,meta:{width:canvas.width,height:canvas.height}};
 }
-function probe(tag,url,ready){
-  return new Promise((done,fail)=>{
-    const n=document.createElement(tag),timer=setTimeout(()=>fail(Error('timeout')),15000);
-    n.muted=true;n.preload='auto';n.playsInline=true;
-    n.onerror=()=>{clearTimeout(timer);fail(Error('decode'))};
-    n[ready]=()=>{clearTimeout(timer);done(n)};
-    n.src=url;
-  });
-}
-async function inspectVideo(file,url){
-  const v=await probe('video',url,'onloadeddata');
-  if(!v.videoWidth)throw Error('decode');
-  const meta={width:v.videoWidth,height:v.videoHeight,seconds:v.duration};
-  // A tiny still travels with the post, so the feed downloads no video until someone plays it.
-  await new Promise(r=>{v.onseeked=r;setTimeout(r,2500);v.currentTime=Math.min(1,(v.duration||0)/4)});
-  const canvas=document.createElement('canvas'),scale=200/Math.max(v.videoWidth,v.videoHeight);
-  canvas.width=Math.round(v.videoWidth*scale)||1;canvas.height=Math.round(v.videoHeight*scale)||1;
-  canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);
-  const thumb=canvas.toDataURL('image/jpeg',.55).split(',')[1];
-  if(thumb.length<=8000)meta.thumb=thumb;
-  v.removeAttribute('src');v.load();
-  return {blob:file,meta};
-}
-async function inspectAudio(file,url){
-  const a=await probe('audio',url,'onloadedmetadata'),meta={seconds:a.duration,name:file.name.replace(/\.[^.]+$/,'').slice(0,80)};
-  a.removeAttribute('src');
-  try{
-    const context=new OfflineAudioContext(1,1,8000),data=(await context.decodeAudioData(await file.arrayBuffer())).getChannelData(0);
-    const size=Math.floor(data.length/48),step=Math.max(1,Math.floor(size/400));
-    const levels=Array.from({length:48},(_,i)=>{let sum=0,n=0;for(let j=i*size;j<(i+1)*size;j+=step){sum+=data[j]**2;n++}return Math.sqrt(sum/(n||1))});
-    const top=Math.max(...levels)||1;
-    if(size)meta.peaks=levels.map(x=>Math.min(9,Math.round(x/top*9))).join('');
-  }catch{}
-  return {blob:file,meta};
-}
 function uploadMedia(item,blob,meta,key){
   return new Promise((done,fail)=>{
     const x=item.xhr=new XMLHttpRequest();
@@ -206,29 +170,26 @@ function uploadMedia(item,blob,meta,key){
   });
 }
 async function addMedia(key,files){
+  const onlyImages=tr('Only images can be attached','只支持图片'),tooLarge=tr('This image is larger than 5 MB.','图片超过 5 MB');
   composerFault(key,'');
   for(const file of files){
-    const kind=file.type.split('/')[0],rule=mediaRules[kind],list=forum.media[key]||=[];
-    if(!rule||file.type==='image/svg+xml'){composerFault(key,tr('Only images, video and audio can be attached.','只支持图片、视频和音频'));continue}
-    if(list.length&&(list[0].kind!==kind||list.length>=rule.count)){composerFault(key,tr('Attach up to four images, or one video or audio file.','每条最多 4 张图片，或 1 个视频，或 1 个音频'));break}
-    const big=()=>Error(tr(`This ${kind} is larger than ${rule.size} MB.`,`${{image:'图片',video:'视频',audio:'音频'}[kind]}超过 ${rule.size} MB`));
-    const item={kind,name:file.name,url:URL.createObjectURL(file),progress:0};
+    const list=forum.media[key]||=[];
+    if(!file.type.startsWith('image/')||file.type==='image/svg+xml'){composerFault(key,onlyImages);continue}
+    if(list.length>=4){composerFault(key,tr('Attach up to four images.','每条最多 4 张图片'));break}
+    const item={url:URL.createObjectURL(file),progress:0};
     list.push(item);paintPicks(key);
     try{
-      if(file.size>(kind==='image'&&file.type!=='image/gif'?40:rule.size)*1048576)throw big();
+      if(file.size>(file.type==='image/gif'?imageLimit:40*1048576))throw Error(tooLarge);
       let ready;
-      try{ready=await (kind==='image'?shrink(file):kind==='video'?inspectVideo(file,item.url):inspectAudio(file,item.url))}
-      catch{throw Error(tr('The browser cannot open this file. Try JPG, PNG, MP4 or MP3.','浏览器无法打开这个文件，建议使用 JPG、PNG、MP4 或 MP3'))}
-      if(rule.seconds&&Number.isFinite(ready.meta.seconds)&&ready.meta.seconds>rule.seconds+1)throw Error(tr(`Keep it under ${rule.seconds/60} minutes.`,`时长不能超过 ${rule.seconds/60} 分钟`));
-      if(ready.blob.size>rule.size*1048576)throw big();
-      if(!Number.isFinite(ready.meta.seconds))delete ready.meta.seconds;
-      item.meta=ready.meta;
+      try{ready=await shrink(file)}
+      catch{throw Error(tr('The browser cannot open this image. Try JPG or PNG.','浏览器无法打开这张图片，建议使用 JPG 或 PNG'))}
+      if(ready.blob.size>imageLimit)throw Error(tooLarge);
       if(item.gone)continue;
       item.id=(await uploadMedia(item,ready.blob,ready.meta,key)).id;
     }catch(e){
       if(item.gone)continue;
       list.splice(list.indexOf(item),1);URL.revokeObjectURL(item.url);
-      composerFault(key,{413:tr('This file is too large.','文件太大'),415:tr('This file type is not supported.','不支持这种文件格式'),429:tr('You have reached today’s upload limit of 100 MB.','今天的上传量已达到 100 MB 上限'),507:tr('Media storage is full. Please tell an administrator.','媒体空间已满，请联系管理员'),401:tr('Please log in again.','请重新登录')}[e.status]||(['upload','network'].includes(e.message)?tr('Upload failed. Try again.','上传失败，请重试'):e.message));
+      composerFault(key,{413:tooLarge,415:onlyImages,429:tr('You have reached today’s upload limit of 100 MB.','今天的上传量已达到 100 MB 上限'),507:tr('Media storage is full. Please tell an administrator.','媒体空间已满，请联系管理员'),401:tr('Please log in again.','请重新登录')}[e.status]||(['upload','network'].includes(e.message)?tr('Upload failed. Try again.','上传失败，请重试'):e.message));
     }
     if(!item.gone)paintPicks(key);
   }
@@ -291,10 +252,7 @@ function bindComposer(form){
       m.gone=true;m.xhr?.abort();URL.revokeObjectURL(m.url);composerFault(key,'');paintPicks(key);
     }else if(tool==='emoji')faces.hidden=!faces.hidden;
     else if(tool==='at'){if(!query())insert('@');area.focus();suggest()}
-    else if(tool){
-      input.accept={image:'image/jpeg,image/png,image/webp,image/gif',video:'video/mp4,video/webm,video/quicktime',audio:'audio/*'}[tool];
-      input.multiple=tool==='image';input.click();
-    }
+    else if(tool==='image')input.click();
   };
   form.onsubmit=e=>{e.preventDefault();sendPost(key)};
   paint();paintPicks(key);

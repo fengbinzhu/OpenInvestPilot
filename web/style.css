@@ -1215,10 +1215,9 @@ a.at:hover{text-decoration:underline}
 .picks.n0{display:none}
 .picks:is(.n2,.n3,.n4){grid-template-columns:1fr 1fr}
 .pick{position:relative;overflow:hidden;border-radius:16px;background:var(--ghost)}
-.pick :is(img,video){display:block;width:100%;max-height:300px;object-fit:cover}
+.pick img{display:block;width:100%;max-height:300px;object-fit:cover}
 .picks:not(.n1) .pick img{height:140px}
-.pick.busy :is(img,video,.bars){opacity:.55}
-.pick.audio{padding:12px 56px 12px 16px}
+.pick.busy img{opacity:.55}
 .pick>.sb{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;color:#fff;background:#000000a6}
 .pick>.sb .icon{width:15px;height:15px}
 .pick .load{position:absolute;left:12px;right:12px;bottom:10px;height:4px;border-radius:9px;background:#0004;overflow:hidden}

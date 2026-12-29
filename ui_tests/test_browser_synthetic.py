@@ -720,7 +720,7 @@ def test_range_race_and_home_disclosure(site, browser_page):
     expect(find(".periodTable")).to_contain_text("Annualized")
 
 
-def test_strategy_posts(site, browser_page):
+def test_strategy_posts_and_images(site, browser_page):
     url, _ = site
     page = browser_page
     find = page.locator
@@ -770,3 +770,44 @@ def test_strategy_posts(site, browser_page):
     expect(find("#feedTitle")).to_have_text(name)
     expect(find(".feedHead [data-sort=new]")).to_have_attribute("aria-pressed", "true")
     expect(find("#feedList")).to_contain_text("First post")
+
+    form = find(".compose")
+    fault = form.locator(".fault")
+    expect(form.locator("[data-tool=video], [data-tool=audio]")).to_have_count(0)
+    form.locator("input[type=file]").set_input_files(
+        {"name": "clip.mp4", "mimeType": "video/mp4", "buffer": b"clip"}
+    )
+    expect(fault).to_have_text("Only images can be attached")
+    find("#feedList [data-reply]").first.click()
+    expect(form.locator("textarea")).to_have_attribute("aria-label", "Your reply")
+    expect(form.locator("[data-tool=video], [data-tool=audio]")).to_have_count(0)
+    for event in ("drop", "paste"):
+        form.locator("textarea").fill(event)
+        expect(fault).to_be_empty()
+        form.locator("textarea").evaluate(
+            """(area, event) => {
+              const data = new DataTransfer();
+              data.items.add(new File(['audio'], 'clip.mp3', {type:'audio/mpeg'}));
+              area.dispatchEvent(event === 'drop'
+                ? new DragEvent('drop', {dataTransfer:data, bubbles:true})
+                : new ClipboardEvent('paste', {clipboardData:data}));
+            }""",
+            event,
+        )
+        expect(fault).to_have_text("Only images can be attached")
+
+    with page.expect_response("**/api/media") as upload:
+        form.locator("textarea").evaluate(
+            """area => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 2048;
+              canvas.toBlob(blob => {
+                const data = new DataTransfer();
+                data.items.add(new File([blob], 'chart.png', {type:'image/png'}));
+                area.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data}));
+              });
+            }"""
+        )
+    assert upload.value.status == 201 and upload.value.json()["width"] == 1920
+    form.locator(".dark").click()
+    expect(find("#feedList .shots img")).to_be_visible()
