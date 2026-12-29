@@ -407,6 +407,42 @@ async def test_reference_diagnostics(sample):
     assert "synthetic" not in message and "1.1234567890123457" not in message
 
 
+@pytest.mark.parametrize("archived", [False, True])
+async def test_invalid_results_report_paths(sample, archived):
+    root, _, _ = sample
+    source = root / "source"
+    folder = source / "example/v1"
+    (folder / "metrics.json").write_text('{"private":12345}')
+    (folder / "curve.json").write_text('[{"private":12345')
+    with ZipFile(root / "results.zip", "w") as archive:
+        if archived:
+            for path in source.rglob("*"):
+                if path.is_file():
+                    archive.writestr(
+                        path.relative_to(source).as_posix(), path.read_bytes()
+                    )
+        async with transfer.engine.connect() as conn:
+            with pytest.raises(ValueError) as error:
+                await transfer.verify_refs(
+                    conn, transfer.ZipPath(archive) if archived else source
+                )
+    message = str(error.value)
+    assert "Invalid result file: example/v1/metrics.json" in message
+    assert "Invalid result file: example/v1/curve.json" in message
+    assert "private" not in message and "12345" not in message
+    assert str(root) not in message
+
+
+@pytest.mark.parametrize("curve", [b"[]", b"[{}]", b'[{"nav":1}]', b"\xff"])
+async def test_invalid_curve_shape(sample, curve):
+    root, key, _ = sample
+    (root / "source/example/v1/curve.json").write_bytes(curve)
+    with pytest.raises(
+        ValueError, match=r"Invalid result file: example/v1/curve\.json"
+    ):
+        await transfer.backup(root / "out", key)
+
+
 async def test_missing_reference_limit(sample):
     root, key, _ = sample
     async with transfer.engine.begin() as conn:
@@ -415,12 +451,14 @@ async def test_missing_reference_limit(sample):
             .where(db.Job.id == "e")
             .values(snapshot={"items": [{"n": n} for n in range(1, 14)]})
         )
+    (root / "source/example/v1/metrics.json").write_text("{")
     with pytest.raises(ValueError) as error:
         await transfer.backup(root / "out", key)
     message = str(error.value)
     assert message.count("evolve/e/") == 10
     assert "evolve/e/10/strategy.py" in message
-    assert "evolve/e/11/" not in message and "3 more" in message
+    assert "evolve/e/11/" not in message and "4 more" in message
+    assert "metrics.json" not in message
 
 
 @pytest.mark.parametrize("count", [10, 13])
