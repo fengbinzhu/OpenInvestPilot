@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import shutil
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -93,6 +93,16 @@ def member(table):
     return f"db/{table.name}.jsonl"
 
 
+@asynccontextmanager
+async def stream_rows(conn, stmt):
+    # Always close partially read cursors, including when a file check raises.
+    result = await conn.stream(stmt)
+    try:
+        yield result
+    finally:
+        await result.close()
+
+
 async def export(conn, archive=None):
     summary = {}
     for table in TABLES:
@@ -109,7 +119,7 @@ async def export(conn, archive=None):
             if archive
             else nullcontext()
         ) as output:
-            async with conn.stream(stmt) as rows:
+            async with stream_rows(conn, stmt) as rows:
                 async for row in rows.mappings():
                     line = encode(dict(row)) + b"\n"
                     checksum.update(line)
@@ -205,12 +215,12 @@ async def verify_refs(conn, root):
         with required(ref).open("rb") as f:
             return json.load(f)
 
-    async with conn.stream(sa.select(Version.code_ref, Version.digest)) as rows:
+    async with stream_rows(conn, sa.select(Version.code_ref, Version.digest)) as rows:
         async for ref, expected in rows:
             required(ref + "/strategy.py")
             if isinstance(root, Path) and fingerprint(root / ref) != expected:
                 raise ValueError("Strategy fingerprint mismatch")
-    async with conn.stream(sa.select(Media.id, Media.size)) as rows:
+    async with stream_rows(conn, sa.select(Media.id, Media.size)) as rows:
         async for id, size in rows:
             item = required("media/" + id)
             actual = (
@@ -222,7 +232,7 @@ async def verify_refs(conn, root):
                 raise ValueError("Media size mismatch")
 
     backtests = closes = 0
-    async with conn.stream(sa.select(Result.metrics, Result.files)) as rows:
+    async with stream_rows(conn, sa.select(Result.metrics, Result.files)) as rows:
         async for metrics, files in rows:
             for ref in files.values():
                 required(ref)
@@ -233,7 +243,7 @@ async def verify_refs(conn, root):
         Close.series_ref
     )
     previous = None
-    async with conn.stream(stmt) as rows:
+    async with stream_rows(conn, stmt) as rows:
         async for metrics, ref, day in rows:
             if ref != previous:
                 for name in ("positions", "trades", "ledger", "snapshot"):
