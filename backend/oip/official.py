@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PureWindowsPath
@@ -51,14 +52,52 @@ def automatic(directory):
         yield entry
 
 
-def document(file):
+def check_document(file, role):
+    text = file.read_text("utf-8")
     try:
-        value = json.loads(file.read_text("utf-8"))
-        if not isinstance(value, dict):
-            raise TypeError("Expected a JSON object")
-        return value
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{file}: Line {getattr(exc, 'lineno', 1)}: {exc}") from None
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{file}: Line {exc.lineno}: {exc.msg}") from None
+    if not isinstance(data, dict):
+        raise TypeError(f"{file}: Line 1: Expected a JSON object")
+    if role != "profile.json":
+        return
+
+    def invalid(field):
+        token = re.search(
+            re.escape(json.dumps(field, ensure_ascii=False)) + r"\s*:", text
+        )
+        line = text.count("\n", 0, token.start()) + 1 if token else 1
+        raise ValueError(f"{file}: Line {line}: Invalid profile field {field}")
+
+    dates = {}
+    for key, value in data.items():
+        if key in {"oos_start", "standard_start", "standard_end"}:
+            if value is not None:
+                try:
+                    dates[key] = date.fromisoformat(value)
+                except (TypeError, ValueError):
+                    invalid(key)
+        elif key == "name":
+            if not isinstance(value, str) or not value.strip() or len(value) > 128:
+                invalid(key)
+        elif key in {"summary", "how_it_works", "highlights", "rebalance_frequency"}:
+            if value is not None and not isinstance(value, str):
+                invalid(key)
+        elif key == "tags":
+            if not isinstance(value, list) or not all(
+                isinstance(tag, str) for tag in value
+            ):
+                invalid(key)
+        elif key == "rebalance_threshold":
+            if value is not None and (
+                type(value) not in (int, float) or not 0 <= value <= 1
+            ):
+                invalid(key)
+        elif key != "profile_draft" or type(value) is not bool:
+            invalid(key)
+    if dates.get("standard_start", date.min) > dates.get("standard_end", date.max):
+        invalid("standard_end")
 
 
 def inspect_sources(directory, manifest=None):
@@ -127,31 +166,18 @@ def inspect_sources(directory, manifest=None):
                 profile = file.stem + ".json"
                 if (folder / profile).is_file():
                     files["profile.json"] = within(folder, profile)
+            invalid = False
             for key, path in files.items():
-                if key == "strategy.py":
-                    continue
-                data = document(path)
-                if key == "profile.json":
-                    dates = ("oos_start", "standard_start", "standard_end")
-                    allowed = {
-                        "name",
-                        "summary",
-                        "tags",
-                        "how_it_works",
-                        "highlights",
-                        "rebalance_frequency",
-                        "rebalance_threshold",
-                        "profile_draft",
-                        *dates,
-                    }
-                    if set(data) - allowed:
-                        raise ValueError(f"{path}: unknown profile field")
-                    for field in dates:
-                        if data.get(field):
-                            try:
-                                date.fromisoformat(data[field])
-                            except (ValueError, TypeError):
-                                raise ValueError(f"{path}: invalid {field}") from None
+                if key != "strategy.py":
+                    try:
+                        check_document(path, key)
+                    except (ValueError, TypeError) as exc:
+                        errors.append(f"{label}: {exc}")
+                        invalid = True
+            if invalid:
+                # Still check the code even when the supporting documents failed.
+                validate_strategy(file)
+                continue
             _, meta, params = validate_strategy(
                 file,
                 version_file=files.get("version.json"),

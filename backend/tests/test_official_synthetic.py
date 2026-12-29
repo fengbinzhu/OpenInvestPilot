@@ -142,6 +142,19 @@ def test_paths_confined_to_source(tree, field):
         assert not found and len(errors) == 1
 
 
+def test_report_bad_code_and_multiple_sidecars_together(tree):
+    src, manifest = tree
+    (src / "programs/alpha/run.py").write_text("# test\nimport os\n")
+    (src / "docs/spec.json").write_text('{\n\n"pool": invalid\n}')
+    (src / "docs/bio.json").write_text('{\n"oos_start": "not-a-date"\n}')
+    result = preview(src, manifest)
+    assert result.returncode == 1
+    assert "run.py: Invalid strategy: Line 2" in result.stdout
+    assert "spec.json: Line 3" in result.stdout
+    assert "bio.json: Line 2" in result.stdout
+    assert "0 valid, 1 skipped, 3 invalid" in result.stdout
+
+
 def test_legacy_identity_and_skips(tmp_path, monkeypatch):
     src = tmp_path / "strategy"
     src.mkdir()
