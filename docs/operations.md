@@ -1,56 +1,71 @@
 # 日常运维与恢复
 
-以下命令沿用[部署指南](deploy.md)的 dc 函数和目录。每次操作先确认项目名、数据卷和目标库。外部策略、日志、备份和验证报告仅保存在授权环境。
+以下命令沿用[部署指南](deploy.md)的 dc 函数和目录。每次操作先确认项目名、数据卷和目标库。外部策略、日志、备份和验证报告仅保存在授权环境。下文 Bash 函数、Linux 路径、证书与密钥轮换、计划回放是服务器示例，未在目标主机执行。已做的本地容器验证见[验收记录](acceptance.md)。
 
 ## 盘后、健康与日志
 
 - 检查 `dc ps -a`、/api/health 与 /api/daily。health 的 503 表示数据库或行情就绪条件不满足。asof 是最后有效日，pending 为首个待补日，空库首次盘后前可为空。服务健康不保证日期已推进。
 - 先核实行情交付、基准交易日、成分股名单和价格字段。补齐缺口后执行 `dc exec -T daily python -m oip.daily run`。指定日期用 `--date YYYY-MM-DD`。历史回放用 `python -m oip.daily replay --from YYYY-MM-DD --to YYYY-MM-DD`，在新的独立环境启动，不回拨已发布的有效日。重复运行同一天不重复入账。
 - `dc logs --tail 100 api daily evolve queue worker` 查看近期事件。应用日志按时间、级别、模块、任务编号输出，目录 OIP_LOG_DIR，默认每文件 10 MiB，保留五份轮转。可用 `dc exec -T worker tail -n 80 /logs/worker.log` 查询计算错误。原始异常可能含敏感内容，只给授权维护人员查看。数据库 daily_logs 按日记录步骤、耗时和失败状态。
-- queue 停止时等待任务保留。重启后运行中任务超过截止时间会失败，可重新提交。若任务堆积，查看 worker 心跳、卷权限、磁盘和超时。单槽交接期间不要手工删除锁或请求文件。MySQL 断开后先检查数据库健康，恢复后用一次测试回测验证。nginx 502 时检查 API 健康，重新创建 API 后重启 nginx 刷新内部地址。
+- queue 停止时等待任务保留。重启后运行中任务超过截止时间会失败，可重新提交。evolve 单独维护 120 秒租约，崩溃后等待租约到期并从已保存的轮次继续。若任务堆积，查看 worker 心跳、卷权限、磁盘和超时。单槽交接期间不要手工删除锁或请求文件。MySQL 断开后先检查数据库健康，恢复后用一次测试回测验证。nginx 502 时检查 API 健康，重新创建 API 后重启 nginx 刷新内部地址。
 - 命令行更新官方策略使用部署指南的只读 /import 命令。输入变化产生新版本，模拟账户继续绑定原版本。管理员从工作室进入官方详情，修改资料、隐藏标志、代码公开状态、样本外起点和标准区间，随后重算盘后结果。核准前样本外起点保持空白。
 
 ## 迁移到空 MySQL
 
-1. 停止源端所有写入，确认无运行任务，先备份。将源 SQLite 库及**完整**策略目录放到受限目录 /srv/oip/import，分别为 app.db 和 strategies。源库先用对应代码升级到 Alembic head。若有 WAL，关闭所有连接后通过 SQLite 在线备份接口创建一致副本，不能单独复制活动数据库主文件。
-2. 目标使用全新项目与空卷，先建表，禁止 seed。目标时间保留微秒，结果指标保留 JSON 的双精度表示，逻辑导入按外键顺序进行，版本来源和回复父键二次回填，显式插入自增主键。
-3. 在仓库目录执行以下操作。数据库地址通过环境变量注入，不在命令中填写密码。
+1. 停止写入，等运行中的任务结束，备份后再开始。检查源库与所用发布版的 Alembic head 是否一致。SQLite 用在线备份接口取得一致副本，不能单独复制活动数据库主文件。把副本 `app.db` 和同一时点的**完整** `strategies` 目录放在受限的 `/srv/oip/import` 下。在线复制期间若文件仍有变化，应重新成对复制。
+2. 为目标使用新项目、新数据库和空策略卷。使用[部署指南](deploy.md)中的对应 Compose 组合。外部库先由 DBA 建好专用空库和账号，跳过启动 mysql 的命令。升级到 head 后禁止提前运行 seed 或整套服务。
+3. 使用应用账号导入和核对。数据库地址由受限配置注入，不在命令中写密码。
 
 ```bash
 dc up -d --wait mysql
-dc run --rm --no-deps api python -m alembic -c backend/alembic.ini upgrade head
+dc run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini upgrade head
+dc run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini check
 transfer() { dc run --rm --no-deps -T -v /srv/oip/import:/source:ro -e OIP_SOURCE_URL=sqlite+aiosqlite:////source/app.db -e OIP_SOURCE_STRATEGY_DIR=/source/strategies api python "scripts/$1.py"; }
 transfer migrate_sqlite_to_mysql
 transfer verify_migration
 ```
 
-核对程序检查 Alembic 版本、全部业务表的行数和按主键排序的 SHA-256、策略及结果文件摘要，并按个人曲线末点和账户有效日精确比较数据库净值。失败即停止切换，保留源端。失败的文件复制可能留下不完整目标，重试时使用新空卷。核对成功后再启动全部服务。
+脚本从 Alembic 获取当前版本，检查两边的版本、表和字段。按外键顺序插入，自引用二次回填。对所有业务表逐行计算按主键排序的 SHA-256 和行数，覆盖会话、版本、回收站、论坛、附件元数据、钱包、卖出凭证、待清理记录和通知。另查源码指纹、自进化成功轮次的程序、结果文件、附件大小和目录摘要。逐笔核对回测末点、独立指标文件与数据库净值，并检查每条盘后结算记录的当日净值。已清除的策略不依赖原文件恢复卖出凭证。确认 pending_removals 中的清理任务符合预期。
+
+失败就保持停写和原入口。先查版本、缺失文件和空间。文件系统与数据库不能跨卷原子提交，复制或磁盘故障后可能留下部分文件，改用新的空卷重试。通过后再启动全部服务。
 
 ## 论坛附件
 
-论坛上传的图片、视频和音频保存在策略目录的 media 子目录，随策略目录一起备份和迁移。总容量由 `OIP_MEDIA_TOTAL_MB` 设置，默认 5120。达到上限后不能继续上传，已有附件仍可查看。上传后 24 小时内没有发布的文件会在之后有人上传时清理。nginx 将附件请求体限制为 20 MB，每个连接的下载速度限制为每秒 1 MB。
+图片、音频和视频保存在策略目录的 media 子目录，随整个目录迁移备份。总限额 `OIP_MEDIA_TOTAL_MB` 默认 5120 MiB。单文件分别为 5、10、20 MiB。每用户滚动 24 小时 100 MiB。达到上限后已有附件仍可查看。上传满 24 小时仍未发帖的附件在后续上传时回收。nginx 限制上传体 20 MiB，每个连接下载首个 MiB 后限速每秒 1 MiB。
 
 ## 备份与恢复
 
-先安排维护窗口。停止 API、调度和 watch，确保没有运行中的写入。保留数据库服务。备份包含各表的 JSONL、策略与 runs 文件、UTC 时间戳和校验清单，不含行情、密钥、缓存或运行锁。归档内含账号密码哈希及私有策略，未内置加密，需加密存放并限制访问。只恢复可信备份。为临时文件和归档预留足够磁盘。
+**密钥和备份分开保存，保留独立的受控密钥副本。丢失密钥无法恢复。** 只恢复可信来源的备份。备份包含敏感账号数据、策略、论坛和运行结果，不包含行情、密钥、缓存和运行锁。备份前确认无人把额外凭据放进策略目录。
+
+默认用 [pyrage](https://github.com/woodruffw/pyrage) 实现的[标准 age 格式](https://age-encryption.org/v1)封装 ZIP64。它支持逐块认证与流式读写，无需自定义加密格式。清单记录版本、UTC、文件摘要和各业务表摘要。加密输出目录只有密文，完成时从 .partial 重命名为 .zip.age。密钥须用独立、只读的 X25519 身份文件。文件路径可以指定，密钥内容不能写进环境、命令参数、日志或备份目录。
+
+**提前核算磁盘空间。** Compose 通过 `OIP_TRANSFER_DIR=/logs` 使用磁盘卷上的临时文件，绕开内存盘 `/tmp`。备份和解密各需要一份未加密 ZIP 的临时磁盘空间，备份目录另留密文空间，恢复目标另留完整数据库与解压后策略目录。迁移还需要为 JSONL 留出空间。压缩率按最坏情况接近原大小估算，并限制临时卷访问权限。不要把临时目录放进策略目录或备份目录。按保留周期另计历史副本，停写前确认空间。
+
+首次生成身份文件只做一次。在安装项目依赖的受控环境中运行，妥善设置所有者和权限，让容器 UID 10001 可读。生成器使用独占创建，禁止覆盖旧密钥。以下生产路径及权限须在服务器另验。
+
+```bash
+python scripts/backup_key.py /srv/oip/keys/backup.key
+```
+
+先安排维护窗口并停写，保留数据库服务。以下备份命令未挂密钥或文件可写时会失败。`--no-encrypt` 是明确选择明文 ZIP 的例外，仅限隔离测试。生产不得使用。
 
 ```bash
 dc stop nginx api daily evolve queue worker
-dc run --rm --no-deps -v /srv/oip/backup:/backup api python scripts/backup.py /backup
+dc run --rm --no-deps -T -v /srv/oip/keys/backup.key:/run/secrets/oip-backup.key:ro -v /srv/oip/backup:/backup api python scripts/backup.py /backup
 dc up -d --wait
 ```
 
-恢复时将文件名替换为备份输出，在同一版本的新项目和新卷执行。不要对现有业务库执行。
+恢复前用相同版本的代码与新项目。新卷必须先建表但不能 seed。下面以自带库为例，将文件名改为实际输出。外部库要同时改用另一个空库及受限配置，禁止沿用原业务库地址。恢复程序先完整验证密文、目录和归档摘要，再写目标并复核。错误密钥、截断或篡改均不能进入写入阶段。旧的可信明文 ZIP 须显式加 `--allow-plaintext`。跨版本时先在原版本的隔离环境恢复，再按升级流程迁移。
 
 ```bash
-fresh() { docker compose -p oip-restore --env-file /srv/oip/service.env -f deploy/docker-compose.yml "$@"; }
+fresh() { docker compose -p oip-restore --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
 fresh up -d --wait mysql
-fresh run --rm --no-deps api python -m alembic -c backend/alembic.ini upgrade head
-fresh run --rm --no-deps -v /srv/oip/backup:/backup:ro api python scripts/restore.py /backup/oip-UTC.zip
-fresh run --rm --no-deps -v /srv/oip/import:/source:ro -e OIP_SOURCE_URL=sqlite+aiosqlite:////source/app.db -e OIP_SOURCE_STRATEGY_DIR=/source/strategies api python scripts/verify_migration.py
+fresh run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini upgrade head
+fresh run --rm --no-deps -T -v /srv/oip/keys/backup.key:/run/secrets/oip-backup.key:ro -v /srv/oip/backup:/backup:ro api python scripts/restore.py /backup/oip-UTC.zip.age
+fresh run --rm --no-deps -T -v /srv/oip/import:/source:ro -e OIP_SOURCE_URL=sqlite+aiosqlite:////source/app.db -e OIP_SOURCE_STRATEGY_DIR=/source/strategies api python scripts/verify_migration.py
 ```
 
-最后的验证以同一时间点的 SQLite 副本为例。也可指定可连通的只读 MySQL 源和对应策略目录。单独恢复时 restore 自身也会核对清单、文件和净值。确认后再切换流量，暂留原卷供回滚。SQLite 本地使用同样的 backup.py、restore.py 和 verify_migration.py，通过 DATABASE_URL、OIP_STRATEGY_DIR 切换目标。先停止服务，恢复前在新库执行 Alembic upgrade head。
+最后一条命令只用于同一时点的独立 SQLite 副本。若核对源是外部 MySQL，单独注入只读 `OIP_SOURCE_URL`、`OIP_SOURCE_DB_TLS=verify_identity` 及所需的容器内 `OIP_SOURCE_DB_CA`，不要借用目标库密钥。SQLite 本机切换 `DATABASE_URL`、`OIP_STRATEGY_DIR` 与密钥路径也可备份恢复。核对通过后先在隔离端口验证站点，再切入口并保留原卷。
 
 ## 密钥轮换
 
