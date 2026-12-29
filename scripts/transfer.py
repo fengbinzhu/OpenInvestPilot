@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+from collections import Counter
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -187,49 +188,73 @@ def inventory(root):
     return paths
 
 
+class _Issues:
+    """Keep diagnostics bounded while checking the remaining references."""
+
+    def __init__(self):
+        self.items = []
+        self.more = 0
+
+    def add(self, reason, location):
+        if len(self.items) < 10:
+            # Keep a path with control characters on a single diagnostic line.
+            if not location.isprintable():
+                location = ascii(location)
+            self.items.append(f"{reason}: {location}")
+        else:
+            self.more += 1
+
+    def check(self):
+        if self.items:
+            suffix = f" (+{self.more} more)" if self.more else ""
+            raise ValueError("\n".join(self.items) + suffix)
+
+
 def compare(left, right, category):
-    mismatch = [
-        name for name in left.keys() | right.keys() if left.get(name) != right.get(name)
-    ]
-    if mismatch:
-        raise ValueError(
-            f"{category} mismatch: "
-            + (
-                ",".join(sorted(mismatch))
-                if category == "table"
-                else str(len(mismatch))
-            )
-        )
+    if left == right:
+        return
+    issues = _Issues()
+    for name in sorted(left.keys() | right.keys()):
+        if name not in right or name not in left or left[name] != right[name]:
+            issues.add(f"{category} mismatch", safe_name(name))
+    issues.check()
 
 
 async def verify_refs(conn, root):
     """Check DB references too: two copies of a missing file are not a match."""
 
+    issues = _Issues()
+
     def required(ref):
         item = root / safe_name(ref)
-        if not item.is_file():
-            raise ValueError("Missing referenced strategy, result or media file")
-        return item
+        if item.is_file():
+            return item
+        issues.add("Missing referenced file", ref)
+        return None
 
-    def document(ref):
-        with required(ref).open("rb") as f:
+    def document(item):
+        with item.open("rb") as f:
             return json.load(f)
 
     async with stream_rows(conn, sa.select(Version.code_ref, Version.digest)) as rows:
         async for ref, expected in rows:
-            required(ref + "/strategy.py")
+            if required(ref + "/strategy.py") is None:
+                continue
             if isinstance(root, Path) and fingerprint(root / ref) != expected:
-                raise ValueError("Strategy fingerprint mismatch")
+                issues.add("Strategy fingerprint mismatch", ref)
     async with stream_rows(conn, sa.select(Media.id, Media.size)) as rows:
         async for id, size in rows:
-            item = required("media/" + id)
+            ref = "media/" + id
+            item = required(ref)
+            if item is None:
+                continue
             actual = (
                 item.root.getinfo(item.at).file_size
                 if isinstance(item, ZipPath)
                 else item.stat().st_size
             )
             if size != actual:
-                raise ValueError("Media size mismatch")
+                issues.add("Media size mismatch", ref)
 
     stmt = sa.select(Job.id, Job.snapshot).where(Job.kind == "evolve")
     async with stream_rows(conn, stmt) as rows:
@@ -240,30 +265,36 @@ async def verify_refs(conn, root):
                     required(f"evolve/{job}/{item['n']}/strategy.py")
 
     backtests = closes = 0
-    async with stream_rows(conn, sa.select(Result.metrics, Result.files)) as rows:
-        async for metrics, files in rows:
-            for ref in files.values():
-                required(ref)
-            nav = document(files["curve"])[-1]["nav"]
+    stmt = sa.select(Result.job_id, Result.metrics, Result.files)
+    async with stream_rows(conn, stmt) as rows:
+        async for job, metrics, files in rows:
+            paths = {key: required(ref) for key, ref in files.items()}
+            if None in paths.values():
+                continue
+            nav = document(paths["curve"])[-1]["nav"]
             if metrics["nav"] != nav or (
-                "metrics" in files and document(files["metrics"])["nav"] != nav
+                "metrics" in paths and document(paths["metrics"])["nav"] != nav
             ):
-                raise ValueError("Backtest NAV does not match stored curve")
+                issues.add("Backtest NAV does not match stored curve", f"job_id={job}")
             backtests += 1
-    stmt = sa.select(Close.metrics, Close.series_ref, Close.day).order_by(
+    stmt = sa.select(Close.id, Close.metrics, Close.series_ref, Close.day).order_by(
         Close.series_ref
     )
     previous = None
     async with stream_rows(conn, stmt) as rows:
-        async for metrics, ref, day in rows:
+        async for close, metrics, ref, day in rows:
             if ref != previous:
                 for name in ("positions", "trades", "ledger", "snapshot"):
                     required(f"{ref}/{name}.json")
-                points = {p["date"]: p["nav"] for p in document(ref + "/curve.json")}
+                curve = required(ref + "/curve.json")
+                points = (
+                    {p["date"]: p["nav"] for p in document(curve)} if curve else None
+                )
                 previous = ref
-            if metrics["nav"] != points.get(day.isoformat()):
-                raise ValueError("Close NAV does not match stored curve")
+            if points is not None and metrics["nav"] != points.get(day.isoformat()):
+                issues.add("Close NAV does not match stored curve", f"close_id={close}")
             closes += 1
+    issues.check()
     papers = await conn.scalar(sa.select(sa.func.count(Paper.close_id)))
     print(
         "Exact NAV checks (backtests, closes, settled accounts)",
@@ -398,13 +429,21 @@ async def backup(directory, key_file=KEY_FILE, *, no_encrypt=False):
 def verify_archive(archive, manifest):
     expected = {"manifest.json"} | {member(t) for t in TABLES}
     expected.update("files/" + safe_name(n) for n in manifest["files"])
-    names = archive.namelist()
-    if set(names) != expected or len(names) != len(expected):
-        raise ValueError("Missing, duplicate or unexpected archive member")
+    issues = _Issues()
+    names = Counter(archive.namelist())
+    for name in sorted(expected - names.keys()):
+        issues.add("Missing archive member", name)
+    for name, count in names.items():
+        if name not in expected:
+            issues.add("Unexpected archive member", safe_name(name))
+        elif count > 1:
+            issues.add("Duplicate archive member", name)
+    issues.check()
     root = ZipPath(archive, "files/")
     for name, checksum in manifest["files"].items():
         if digest(root / name) != checksum:
-            raise ValueError("Archive file mismatch")
+            issues.add("Archive file mismatch", name)
+    issues.check()
     tables = {}
     for table in TABLES:
         checksum, count = hashlib.sha256(), 0

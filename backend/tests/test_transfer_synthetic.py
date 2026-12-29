@@ -223,10 +223,10 @@ async def test_migrate_and_verify(sample):
         assert await conn.scalar(sa.select(db.SoldInvestment.proceeds)) == 122
     copied = root / "target/media/picture"
     copied.write_bytes(b"changed")
-    with pytest.raises(ValueError, match="file mismatch"):
+    with pytest.raises(ValueError, match="file mismatch.*media/picture"):
         await transfer.transfer()
     copied.unlink()
-    with pytest.raises(ValueError, match="file mismatch"):
+    with pytest.raises(ValueError, match="file mismatch.*media/picture"):
         await transfer.transfer()
 
 
@@ -289,32 +289,34 @@ async def test_mismatch_and_missing_sources(sample):
     code = root / "source/example/v1/strategy.py"
     original = code.read_bytes()
     code.write_bytes(b"# changed")
-    with pytest.raises(ValueError, match="fingerprint"):
+    with pytest.raises(ValueError, match="fingerprint.*example/v1"):
         await transfer.backup(root / "out", key)
     code.write_bytes(original)
     curve = root / "source/example/v1/curve.json"
     original = curve.read_bytes()
     curve.write_text('[{"date":"2025-03-04","nav":0}]')
-    with pytest.raises(ValueError, match="NAV"):
+    with pytest.raises(ValueError, match="Backtest NAV.*job_id=j"):
         await transfer.backup(root / "out", key)
     curve.write_bytes(original)
     saved = root / "source/evolve/e/0/strategy.py"
     saved.unlink()
-    with pytest.raises(ValueError, match="Missing referenced"):
+    with pytest.raises(
+        ValueError, match=r"Missing referenced.*evolve/e/0/strategy\.py"
+    ):
         await transfer.backup(root / "out", key)
     shutil.copyfile(code, saved)
     report = root / "source/example/v1/metrics.json"
     original = report.read_bytes()
     report.write_text('{"nav":0}')
-    with pytest.raises(ValueError, match="NAV"):
+    with pytest.raises(ValueError, match="Backtest NAV.*job_id=j"):
         await transfer.backup(root / "out", key)
     report.write_bytes(original)
     media = root / "source/media/picture"
     media.write_bytes(b"short")
-    with pytest.raises(ValueError, match="Media size"):
+    with pytest.raises(ValueError, match="Media size.*media/picture"):
         await transfer.backup(root / "out", key)
     media.unlink()
-    with pytest.raises(ValueError, match="Missing referenced"):
+    with pytest.raises(ValueError, match="Missing referenced.*media/picture"):
         await transfer.backup(root / "out", key)
     async with src.begin() as conn:
         await conn.execute(sa.text("UPDATE alembic_version SET version_num='previous'"))
@@ -378,9 +380,9 @@ async def test_archive_preflight(sample, fault):
     before = transfer.digest(root / "target.db")
     message = {
         "revision": f"source=old, target={transfer.head()}, head={transfer.head()}",
-        "missing": "Missing",
-        "checksum": "file mismatch",
-        "table": "table mismatch",
+        "missing": "Missing.*files/media/picture",
+        "checksum": "file mismatch.*media/picture",
+        "table": "table mismatch.*users",
         "unsafe": "Unsafe",
     }[fault]
     with pytest.raises(ValueError, match=message):
@@ -388,3 +390,67 @@ async def test_archive_preflight(sample, fault):
     assert not (root / "target").exists()
     assert not (root / "outside").exists()
     assert transfer.digest(root / "target.db") == before
+
+
+async def test_reference_diagnostics(sample):
+    root, key, _ = sample
+    async with transfer.engine.begin() as conn:
+        await conn.execute(sa.update(db.Close).values(metrics={"nav": 98765.4321}))
+    (root / "source/media/picture").unlink()
+    (root / "source/example/v1/ledger.json").unlink()
+    with pytest.raises(ValueError) as error:
+        await transfer.backup(root / "out", key)
+    message = str(error.value)
+    assert "media/picture" in message and "example/v1/ledger.json" in message
+    assert "Close NAV" in message and "close_id=close" in message
+    assert str(root) not in message and "98765.4321" not in message
+    assert "synthetic" not in message and "1.1234567890123457" not in message
+
+
+async def test_missing_reference_limit(sample):
+    root, key, _ = sample
+    async with transfer.engine.begin() as conn:
+        await conn.execute(
+            sa.update(db.Job)
+            .where(db.Job.id == "e")
+            .values(snapshot={"items": [{"n": n} for n in range(1, 14)]})
+        )
+    with pytest.raises(ValueError) as error:
+        await transfer.backup(root / "out", key)
+    message = str(error.value)
+    assert message.count("evolve/e/") == 10
+    assert "evolve/e/10/strategy.py" in message
+    assert "evolve/e/11/" not in message and "3 more" in message
+
+
+@pytest.mark.parametrize("count", [10, 13])
+def test_compare_limits_and_hides_values(count):
+    paths = [f"media/item-{n:02}" for n in range(count)]
+    expected = dict.fromkeys(reversed(paths), "private-digest")
+    actual = dict.fromkeys(paths, "other-digest")
+    with pytest.raises(ValueError) as error:
+        transfer.compare(expected, actual, "file")
+    message = str(error.value)
+    assert all(path in message for path in paths[:10])
+    assert all(path not in message for path in paths[10:])
+    assert ("3 more" in message) if count > 10 else ("more" not in message)
+    assert "digest" not in message
+
+
+def test_archive_member_diagnostics(tmp_path):
+    with ZipFile(tmp_path / "broken.zip", "w") as archive:
+        for table in transfer.TABLES:
+            archive.writestr(transfer.member(table), b"")
+        archive.writestr("manifest.json", b"{}")
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            archive.writestr("manifest.json", b"{}")
+        for n in range(11):
+            archive.writestr(f"files/extra-{n:02}", b"private-content")
+        with pytest.raises(ValueError) as error:
+            transfer.verify_archive(archive, {"files": {"missing": "private-hash"}})
+    message = str(error.value)
+    assert "Missing archive member: files/missing" in message
+    assert "Duplicate archive member: manifest.json" in message
+    assert "Unexpected archive member: files/extra-07" in message
+    assert "files/extra-08" not in message and "3 more" in message
+    assert "private" not in message and str(tmp_path) not in message
