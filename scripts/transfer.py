@@ -232,9 +232,22 @@ async def verify_refs(conn, root):
         issues.add("Missing referenced file", ref)
         return None
 
-    def document(item):
-        with item.open("rb") as f:
-            return json.load(f)
+    def document(ref, extract):
+        item = required(ref)
+        if item is None:
+            return None
+        try:
+            with item.open("rb") as f:
+                data = json.load(f)
+            if not data:
+                raise ValueError
+            value = extract(data)
+            if value is None:
+                raise ValueError
+            return value
+        except (ValueError, KeyError, TypeError, IndexError, RecursionError):
+            issues.add("Invalid result file", ref)
+            return None
 
     async with stream_rows(conn, sa.select(Version.code_ref, Version.digest)) as rows:
         async for ref, expected in rows:
@@ -268,12 +281,20 @@ async def verify_refs(conn, root):
     stmt = sa.select(Result.job_id, Result.metrics, Result.files)
     async with stream_rows(conn, stmt) as rows:
         async for job, metrics, files in rows:
-            paths = {key: required(ref) for key, ref in files.items()}
-            if None in paths.values():
+            for key, ref in files.items():
+                if key not in {"curve", "metrics"}:
+                    required(ref)
+            if "curve" not in files:
+                issues.add("Missing curve reference", f"job_id={job}")
                 continue
-            nav = document(paths["curve"])[-1]["nav"]
-            if metrics["nav"] != nav or (
-                "metrics" in paths and document(paths["metrics"])["nav"] != nav
+            nav = document(files["curve"], lambda curve: curve[-1]["nav"])
+            report = (
+                document(files["metrics"], lambda data: data["nav"])
+                if "metrics" in files
+                else nav
+            )
+            if nav is not None and (
+                metrics["nav"] != nav or (report is not None and report != nav)
             ):
                 issues.add("Backtest NAV does not match stored curve", f"job_id={job}")
             backtests += 1
@@ -286,9 +307,9 @@ async def verify_refs(conn, root):
             if ref != previous:
                 for name in ("positions", "trades", "ledger", "snapshot"):
                     required(f"{ref}/{name}.json")
-                curve = required(ref + "/curve.json")
-                points = (
-                    {p["date"]: p["nav"] for p in document(curve)} if curve else None
+                points = document(
+                    ref + "/curve.json",
+                    lambda curve: {p["date"]: p["nav"] for p in curve},
                 )
                 previous = ref
             if points is not None and metrics["nav"] != points.get(day.isoformat()):

@@ -2,8 +2,9 @@ import json
 from datetime import timedelta
 from urllib.parse import quote
 
+import pytest
 from oip.api import media
-from oip.db import Media, Session, now
+from oip.db import Media, Post, Session, now
 from sqlalchemy import select, update
 from test_api import client, register
 
@@ -23,16 +24,17 @@ def test_sniff():
     for head, kind in {
         b"\xff\xd8\xff\xe0": "image/jpeg",
         b"RIFF0000WEBPVP8 ": "image/webp",
-        b"RIFF0000WAVEfmt ": "audio/wav",
-        b"0000ftypM4A ": "audio/mp4",
-        b"\xff\xfb\x90\x00": "audio/mpeg",
-        b"OggS": "audio/ogg",
+        b"GIF89a": "image/gif",
+        b"RIFF0000WAVEfmt ": None,
+        b"0000ftypM4A ": None,
+        b"\xff\xfb\x90\x00": None,
+        b"OggS": None,
+        b"\x1a\x45\xdf\xa3": None,
         b"<svg xmlns=": None,
         b"<!doctype html>": None,
         b"MZ\x90": None,
     }.items():
-        assert media.sniff(head, "") == kind
-    assert media.sniff(b"\x1a\x45\xdf\xa3", "audio/webm") == "audio/webm"
+        assert media.sniff(head) == kind
     assert media.describe(quote('{"width":true,"seconds":-1,"peaks":"x"}')) == {}
     assert media.describe("%7B") == {}
 
@@ -43,9 +45,6 @@ async def test_media(monkeypatch):
         await register(b)
         assert (await send(guest, PNG)).status_code == 401
         assert (await send(a, b"<script>alert(1)</script>")).status_code == 415
-        monkeypatch.setitem(media.LIMITS, "image", 50)
-        assert (await send(a, PNG)).status_code == 413
-        monkeypatch.undo()
 
         made = await send(a, PNG, width=30, height=20, name="图\x00.png")
         assert made.status_code == 201
@@ -55,8 +54,7 @@ async def test_media(monkeypatch):
         url = "/api/media/" + image["id"]
         assert (await a.get(url)).content == PNG
         assert (await b.get(url)).status_code == 404  # Not posted yet
-        video = (await send(a, MP4, "video/mp4")).json()["id"]
-        for bad in ([image["id"], video], ["x"]):
+        for bad in ([image["id"], image["id"]], ["x"]):
             r = await a.post("/api/posts", json={"text": "", "media": bad})
             assert r.status_code == 400
         stolen = await b.post("/api/posts", json={"text": "", "media": [image["id"]]})
@@ -74,8 +72,9 @@ async def test_media(monkeypatch):
         assert (await guest.get(url)).status_code == 401
         shown = (await b.get(f"/api/posts/{id}")).json()["post"]
         assert [m["id"] for m in shown["media"]] == [image["id"]]
-        clip = {"text": "clip", "parent_id": id, "media": [video]}
-        assert (await a.post("/api/posts", json=clip)).status_code == 201
+        second = (await send(a, PNG)).json()["id"]
+        reply = {"text": "reply", "parent_id": id, "media": [second]}
+        assert (await a.post("/api/posts", json=reply)).status_code == 201
         assert (await a.get("/api/posts/mine")).json() == {
             "posts": 1,
             "replies": 1,
@@ -109,3 +108,63 @@ async def test_media(monkeypatch):
             left = (await db.scalars(select(Media.id))).all()
         assert old not in left
         assert [p.name for p in media.folder().iterdir()] == left
+
+
+async def test_image_limits():
+    async with client() as a:
+        await register(a)
+        full = PNG.ljust(5 * media.MB, b"0")
+        assert (await send(a, full + b"x")).status_code == 413
+        images = []
+        for data in (full, PNG, PNG, PNG, PNG):
+            result = await send(a, data)
+            assert result.status_code == 201
+            images.append(result.json()["id"])
+        post = {"text": "", "media": images}
+        assert (await a.post("/api/posts", json=post)).status_code == 400
+        post["media"] = images[:4]
+        assert (await a.post("/api/posts", json=post)).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("mime", "data"), [("video/mp4", MP4), ("audio/mpeg", b"ID3" + b"0" * 100)]
+)
+async def test_legacy_media(mime, data):
+    async with client() as a, client() as b:
+        await register(a)
+        await register(b)
+        assert (await send(a, data, mime)).status_code == 415
+        assert (await send(a, data, "image/png")).status_code == 415
+
+        post = (await a.post("/api/posts", json={"text": "Legacy"})).json()["id"]
+        async with Session.begin() as db:
+            owner = (await db.get(Post, post)).owner
+            item = Media(owner=owner, mime=mime, size=len(data), meta={"seconds": 7})
+            db.add(item)
+            await db.flush()
+            id = item.id
+        media.folder().mkdir(exist_ok=True)
+        path = media.folder() / id
+        path.write_bytes(data)
+        body = {"text": "No new attachments", "media": [id]}
+        assert (await a.post("/api/posts", json=body)).status_code == 400
+        body["parent_id"] = post
+        assert (await a.post("/api/posts", json=body)).status_code == 400
+
+        # Reproduce a published attachment without using the upload endpoint.
+        async with Session.begin() as db:
+            old = await db.get(Media, id)
+            assert old.post_id is None
+            old.post_id = post
+        url = "/api/media/" + id
+        shown = (await b.get("/api/posts/" + post)).json()["post"]["media"]
+        assert shown == [
+            {"id": id, "kind": mime.split("/")[0], "mime": mime, "seconds": 7}
+        ]
+        assert (await b.get(url)).content == data
+        part = await b.get(url, headers={"Range": "bytes=0-7"})
+        assert part.status_code == 206 and part.content == data[:8]
+        assert part.headers["content-type"] == mime
+        assert (await a.post(f"/api/posts/{post}/delete")).status_code == 200
+        assert (await b.get(url)).status_code == 404
+        assert not path.exists()

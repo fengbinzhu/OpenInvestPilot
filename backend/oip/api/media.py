@@ -2,9 +2,7 @@
 
 import asyncio
 import json
-import math
 import os
-import re
 from datetime import timedelta
 from urllib.parse import unquote
 
@@ -17,7 +15,7 @@ from oip.config import strategy_dir
 from oip.db import Media, Post, Session, User, now, uid
 
 MB = 1024 * 1024
-LIMITS = {"image": 5 * MB, "audio": 10 * MB, "video": 20 * MB}
+IMAGE_LIMIT = 5 * MB
 DAILY = 100 * MB  # Per user over 24 hours
 
 
@@ -30,10 +28,8 @@ def folder():
     return strategy_dir() / "media"
 
 
-def sniff(head, hint):
-    """Trust the leading bytes, never the name. The hint only separates audio
-    from video in containers that hold both."""
-    audio = hint.startswith("audio/")
+def sniff(head):
+    """Check the image signature independently of the declared content type."""
     if head.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -42,18 +38,6 @@ def sniff(head, hint):
         return "image/gif"
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "image/webp"
-    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
-        return "audio/wav"
-    if head[4:8] == b"ftyp":
-        return "audio/mp4" if audio or head[8:11] == b"M4A" else "video/mp4"
-    if head.startswith(b"\x1a\x45\xdf\xa3"):
-        return "audio/webm" if audio else "video/webm"
-    if head.startswith(b"OggS"):
-        return "audio/ogg"
-    if head.startswith(b"ID3") or (
-        len(head) > 1 and head[0] == 0xFF and head[1] & 0xE6 == 0xE2
-    ):
-        return "audio/mpeg"
     return None
 
 
@@ -70,13 +54,6 @@ def describe(raw):
         value = data.get(key)
         if type(value) is int and 0 < value <= 20000:
             meta[key] = value
-    seconds = data.get("seconds")
-    if type(seconds) in (int, float) and math.isfinite(seconds) and seconds > 0:
-        meta["seconds"] = round(min(seconds, 86400), 1)
-    if re.fullmatch(r"[0-9]{8,64}", str(data.get("peaks", ""))):
-        meta["peaks"] = str(data["peaks"])
-    if re.fullmatch(r"[A-Za-z0-9+/]{1,8000}={0,2}", str(data.get("thumb", ""))):
-        meta["thumb"] = data["thumb"]  # Small JPEG still of a video, base64
     if isinstance(data.get("name"), str):
         name = "".join(c for c in data["name"] if c.isprintable()).strip()[:100]
         if name:
@@ -131,7 +108,9 @@ async def upload(request):
         return error("Content-Length required", 411)
     if size <= 0:
         return error("Empty file", 400)
-    if size > max(LIMITS.values()):
+    if request.headers.get("content-type", "").lower().startswith(("audio/", "video/")):
+        return error("Only images can be attached", 415)
+    if size > IMAGE_LIMIT:
         return error("File too large", 413)
     async with Session() as db:
         refused = await allowed(db, user, size)
@@ -147,11 +126,11 @@ async def upload(request):
                 seen += len(chunk)
                 if mime is None:
                     head += chunk
-                    if len(head) >= 16 or seen >= size:
-                        mime = sniff(head, request.headers.get("content-type", ""))
+                    if len(head) >= 12 or seen >= size:
+                        mime = sniff(head)
                         if not mime:
-                            return error("Unsupported file type", 415)
-                if seen > (LIMITS[mime.split("/")[0]] if mime else size):
+                            return error("Only images can be attached", 415)
+                if seen > size:
                     return error("File too large", 413)
                 await asyncio.to_thread(file.write, chunk)
         if not mime or seen != size:
@@ -211,18 +190,20 @@ async def read(request):
 
 
 async def attach(db, user, post_id, ids):
-    """Bind own, unused uploads: up to four images, or one video or audio file."""
+    """Bind only unused images owned by the author."""
     if not ids:
         return True
     rows = (
         await db.scalars(
             select(Media).where(
-                Media.id.in_(ids), Media.owner == user, Media.post_id.is_(None)
+                Media.id.in_(ids),
+                Media.owner == user,
+                Media.post_id.is_(None),
+                Media.mime.startswith("image/"),
             )
         )
     ).all()
-    kinds = {m.mime.split("/")[0] for m in rows}
-    if len(rows) != len(ids) or (kinds != {"image"} and len(rows) > 1):
+    if len(rows) != len(ids):
         return False
     for m in rows:
         m.post_id, m.position = post_id, ids.index(m.id)

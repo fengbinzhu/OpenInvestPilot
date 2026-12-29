@@ -104,6 +104,42 @@ async def test_forum():
         assert (await b.post(like, json={"liked": True})).status_code == 404
 
 
+async def test_strategy_post_order():
+    async with client() as a, client() as b:
+        await register(a)
+        await register(b)
+        async with Session.begin() as db:
+            strategy = await db.scalar(select(Project).where(Project.official))
+            strategy.hidden = False
+        ids = []
+        for n in range(4):
+            post = {"text": f"@{strategy.name} {n}", "strategies": [strategy.id]}
+            ids.append((await a.post("/api/posts", json=post)).json()["id"])
+        other = await a.post("/api/posts", json={"text": "Unrelated"})
+        assert other.status_code == 201
+        # Give the posts distinct times even on databases with second precision.
+        async with Session.begin() as db:
+            start = now() - timedelta(minutes=4)
+            for n, id in enumerate(ids):
+                await db.execute(
+                    update(Post)
+                    .where(Post.id == id)
+                    .values(created=start + timedelta(minutes=n))
+                )
+
+        async def order(sort):
+            response = await b.get(
+                f"/api/posts?sort={sort}&strategy={strategy.id}&limit=3"
+            )
+            assert response.json()["next"] == 3
+            return [p["id"] for p in response.json()["items"]]
+
+        assert await order("hot") == await order("new") == ids[::-1][:3]
+        await b.post(f"/api/posts/{ids[0]}/like", json={"liked": True})
+        assert await order("hot") == [ids[0], ids[3], ids[2]]
+        assert await order("new") == ids[::-1][:3]
+
+
 async def test_long_thread_and_own_totals(monkeypatch):
     from oip.api import forum
 

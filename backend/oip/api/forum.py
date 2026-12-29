@@ -266,7 +266,7 @@ async def create(user, body, **kwargs):
         await db.flush()
         if not await media.attach(db, user, item.id, body.get("media", [])):
             await db.rollback()
-            return {"detail": "Attach four images, or one video or audio file"}, 400
+            return {"detail": "Attach up to four images"}, 400
         db.add_all(
             Mention(post_id=item.id, strategy_id=p.id, label=p.name) for p in found
         )

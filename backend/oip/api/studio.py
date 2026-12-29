@@ -3,16 +3,16 @@
 import asyncio
 import difflib
 import json
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
 from oip.api.handlers import describe, missing, readable, versions, visible
 from oip.api.tasks import ACTIVE, place
 from oip.config import generation_timeout, strategy_dir
-from oip.db import Comment, Job, Paper, Project, Session, User, Version, now
+from oip.db import Job, Paper, Project, Session, Version, now
 from oip.editing import check_code
 from oip.generate import placeholder
 from oip.market import current_market
@@ -229,72 +229,6 @@ async def restore(id, user, **kwargs):
             .values(deleted=None)
         )
         return {"deleted": False} if done.rowcount else missing
-
-
-async def comments(id, user=None):
-    async with Session() as db:
-        if not await lookup(db, None, id):
-            return missing
-        admin = user and (await db.get(User, user)).is_admin
-        rows = await db.execute(
-            select(Comment, User.username)
-            .join(User)
-            .where(Comment.version_id == id)
-            .order_by(Comment.created, Comment.id)
-        )
-        return [
-            {
-                "id": c.id,
-                "author": name,
-                "text": c.text,
-                "parent_id": c.parent_id,
-                "created": c.created.isoformat() + "Z",
-                "can_delete": bool(c.text and (admin or user == c.owner)),
-            }
-            for c, name in rows
-        ]
-
-
-async def comment(id, user, body, **kwargs):
-    async with Session.begin() as db:
-        await db.execute(
-            update(User).where(User.id == user).values(username=User.username)
-        )
-        if not await lookup(db, None, id):
-            return missing
-        count = await db.scalar(
-            select(func.count())
-            .select_from(Comment)
-            .where(
-                Comment.owner == user, Comment.created >= now() - timedelta(seconds=60)
-            )
-        )
-        if count >= 5:
-            return {"detail": "At most five comments per minute"}, 429
-        parent = body.get("parent_id")
-        if parent is not None:
-            row = await db.get(Comment, parent)
-            if not row or row.version_id != id or row.parent_id or not row.text:
-                return {"detail": "Reply to a top-level comment on this version"}, 400
-        if not body["text"].strip():
-            return {"detail": "Comment required"}, 400
-        item = Comment(
-            owner=user, version_id=id, parent_id=parent, text=body["text"].strip()
-        )
-        db.add(item)
-        await db.flush()
-        return {"id": item.id}, 201
-
-
-async def delete_comment(id, user, **kwargs):
-    async with Session.begin() as db:
-        item = await db.get(Comment, id)
-        if not item or not await lookup(db, None, item.version_id):
-            return missing
-        if item.owner != user and not (await db.get(User, user)).is_admin:
-            return {"detail": "Forbidden"}, 403
-        item.text = None
-        return {"deleted": True}
 
 
 async def progress(db, job):

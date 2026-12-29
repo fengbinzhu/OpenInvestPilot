@@ -299,29 +299,12 @@ async def test_studio_and_community(monkeypatch):
         history = (await b.get("/api/papers/" + paper["id"])).json()
         assert history["curve"]
         thread = version(pub) + "/comments"
-        text = "<img src=x onerror=alert(1)>"
-        c = (await b.post(thread, json={"text": text})).json()["id"]
-        assert (await guest.get(thread)).json()[0]["text"] == text
-        assert "esc(c.text" in (ROOT / "web/strategy.js").read_text("utf8")
-        reply = (await a.post(thread, json={"text": "reply", "parent_id": c})).json()[
-            "id"
-        ]
-        assert (
-            await a.post(thread, json={"text": "nested", "parent_id": reply})
-        ).status_code == 400
-
-        def remove(id):
-            return "/api/comments/" + id + "/delete"
-
-        assert (await b.post(remove(reply))).status_code == 403
-        assert (await moderator.post(remove(reply))).status_code == 200
-        assert (await b.post(remove(c))).status_code == 200
-        for i in range(4):
-            assert (await b.post(thread, json={"text": "ok"})).status_code == 201
-        assert (await b.post(thread, json={"text": "slow"})).status_code == 429
+        assert (await guest.get(thread)).status_code == 404
+        assert (await b.post(thread, json={"text": "reply"})).status_code == 404
+        assert (await b.post("/api/comments/old/delete")).status_code == 404
         assert (await b.post(path + "/withdraw")).status_code == 404
         assert (await a.post(path + "/withdraw")).status_code == 200
-        for link in (path, path + "/shared", thread, version(pub) + "/code"):
+        for link in (path, path + "/shared", version(pub) + "/code"):
             assert (await b.get(link)).status_code == 404
         assert (await b.get(version(copy) + "/code")).status_code == 200
         assert (await b.get("/api/papers")).json()[0]["frozen"]

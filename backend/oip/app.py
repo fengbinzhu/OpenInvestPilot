@@ -12,6 +12,7 @@ from oip.runtime import setup
 
 setup("api")
 mimetypes.add_type("text/javascript", ".js")  # The Windows registry may disagree
+mimetypes.add_type("image/svg+xml", ".svg")
 # Every way in shares the limit on attempts, each path with its own count.
 AUTH = re.compile(r"POST/api/auth/(register|login|\w+/start)|GET/api/auth/\w+/callback")
 assets = StaticFiles(directory=ROOT / "web")

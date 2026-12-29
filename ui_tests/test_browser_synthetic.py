@@ -35,7 +35,9 @@ def stop(proc):
 
 @pytest.fixture
 def workspace():
-    with TemporaryDirectory(prefix="oip-synthetic-browser-") as folder:
+    with TemporaryDirectory(
+        prefix="oip-synthetic-browser-", ignore_cleanup_errors=True
+    ) as folder:
         yield Path(folder)
 
 
@@ -716,3 +718,96 @@ def test_range_race_and_home_disclosure(site, browser_page):
         ["+5.00%", "+2.00%", "+3.00%", "-18.00%", "1.25"]
     )
     expect(find(".periodTable")).to_contain_text("Annualized")
+
+
+def test_strategy_posts_and_images(site, browser_page):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    page.goto(url + "/#A-Shares/trend")
+    expect(find(".topMetrics")).to_be_visible()
+    box = find("#strategyPosts")
+    expect(box).to_have_count(0)
+
+    def post(path, body):
+        response = page.request.post(
+            url + "/api/" + path, data=body, headers={"X-OIP": "browser"}
+        )
+        assert response.status == 201
+        return response.json()
+
+    post("auth/register", {"username": "reader", "password": secrets.token_hex(12)})
+    name = page.request.get(url + "/api/strategies/trend").json()["name"]
+    post("posts", {"text": f"@{name} First post", "strategies": ["trend"]})
+    pending = []
+    hot = "**/api/posts?sort=hot&limit=3&strategy=trend"
+    latest = "**/api/posts?sort=new&limit=3&strategy=trend"
+    page.route(hot, pending.append)
+    page.reload()
+    expect(find(".topMetrics")).to_be_visible()
+    popular = box.get_by_role("button", name="Popular")
+    expect(popular).to_have_attribute("aria-pressed", "true")
+    mobile(page)
+    metrics = find(".topMetrics").element_handle()
+    box.evaluate("el => el.scrollIntoView({behavior:'instant',block:'center'})")
+    y = page.evaluate("scrollY")
+    box.get_by_role("button", name="Latest").click()
+    expect(box).to_contain_text("First post")
+    with page.expect_response(hot):
+        pending.pop().fulfill(json={"items": [], "next": None})
+    expect(box).to_contain_text("First post")
+    assert metrics.evaluate("el => el.isConnected") and page.evaluate("scrollY") == y
+
+    page.unroute(hot)
+    page.route(latest, lambda route: route.fulfill(status=503, json={}), times=1)
+    with page.expect_response(hot):
+        popular.click()
+    box.get_by_role("button", name="Latest").click()
+    box.get_by_role("button", name="Retry").click()
+    expect(box).to_contain_text("First post")
+    assert metrics.evaluate("el => el.isConnected")
+    box.get_by_role("button", name="View all").click()
+    expect(find("#feedTitle")).to_have_text(name)
+    expect(find(".feedHead [data-sort=new]")).to_have_attribute("aria-pressed", "true")
+    expect(find("#feedList")).to_contain_text("First post")
+
+    form = find(".compose")
+    fault = form.locator(".fault")
+    expect(form.locator("[data-tool=video], [data-tool=audio]")).to_have_count(0)
+    form.locator("input[type=file]").set_input_files(
+        {"name": "clip.mp4", "mimeType": "video/mp4", "buffer": b"clip"}
+    )
+    expect(fault).to_have_text("Only images can be attached")
+    find("#feedList [data-reply]").first.click()
+    expect(form.locator("textarea")).to_have_attribute("aria-label", "Your reply")
+    expect(form.locator("[data-tool=video], [data-tool=audio]")).to_have_count(0)
+    for event in ("drop", "paste"):
+        form.locator("textarea").fill(event)
+        expect(fault).to_be_empty()
+        form.locator("textarea").evaluate(
+            """(area, event) => {
+              const data = new DataTransfer();
+              data.items.add(new File(['audio'], 'clip.mp3', {type:'audio/mpeg'}));
+              area.dispatchEvent(event === 'drop'
+                ? new DragEvent('drop', {dataTransfer:data, bubbles:true})
+                : new ClipboardEvent('paste', {clipboardData:data}));
+            }""",
+            event,
+        )
+        expect(fault).to_have_text("Only images can be attached")
+
+    with page.expect_response("**/api/media") as upload:
+        form.locator("textarea").evaluate(
+            """area => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 2048;
+              canvas.toBlob(blob => {
+                const data = new DataTransfer();
+                data.items.add(new File([blob], 'chart.png', {type:'image/png'}));
+                area.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data}));
+              });
+            }"""
+        )
+    assert upload.value.status == 201 and upload.value.json()["width"] == 1920
+    form.locator(".dark").click()
+    expect(find("#feedList .shots img")).to_be_visible()
