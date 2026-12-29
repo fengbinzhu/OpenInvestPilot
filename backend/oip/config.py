@@ -57,3 +57,46 @@ def defaults(start, end, benchmark=None, slippage_bps=None):
         "lot_size": 100,
         "t_plus_one": True,
     }, benchmark or benchmark_code()
+
+
+def database_settings(source=None):
+    """Use the same connection policy for Alembic, services and offline tools."""
+    import ssl
+
+    from sqlalchemy.engine import URL, make_url
+    from sqlalchemy.exc import ArgumentError
+
+    try:
+        if source is None and os.getenv("OIP_DB_HOST"):
+            url = URL.create(
+                "mysql+asyncmy",
+                host=os.environ["OIP_DB_HOST"],
+                port=int(os.getenv("OIP_DB_PORT", "3306")),
+                username=os.environ["OIP_DB_USER"],
+                password=os.environ["OIP_DB_PASSWORD"],
+                database=os.environ["OIP_DB_NAME"],
+            )
+            if not url.username or not url.password or not 1 <= url.port <= 65535:
+                raise ValueError
+        else:
+            url = make_url(source if source is not None else os.environ["DATABASE_URL"])
+        if (
+            url.drivername not in {"sqlite+aiosqlite", "mysql+asyncmy"}
+            or not url.database
+        ):
+            raise ValueError
+    except (ArgumentError, KeyError, TypeError, ValueError):
+        raise ValueError("Invalid DATABASE_URL or MySQL settings") from None
+    if url.drivername == "sqlite+aiosqlite":
+        return url, {}
+    external = os.getenv("OIP_DB_EXTERNAL") == "1" or url.host != "mysql"
+    prefix = "OIP_SOURCE_DB_" if source is not None else "OIP_DB_"
+    mode = os.getenv(prefix + "TLS", "disabled")
+    if mode == "verify_identity":
+        context = ssl.create_default_context(cafile=os.getenv(prefix + "CA") or None)
+        return url, {"ssl": context}
+    if mode != "disabled" or (external and os.getenv("OIP_ENV") == "production"):
+        raise ValueError(
+            f"External MySQL requires {prefix}TLS=verify_identity in production"
+        )
+    return url, {}

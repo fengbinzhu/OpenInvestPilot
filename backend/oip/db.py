@@ -1,5 +1,4 @@
 import json
-import os
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from time import time_ns
@@ -23,7 +22,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
-from oip import config  # noqa: F401 - load project environment
+from oip.config import database_settings
 
 
 def uid():
@@ -356,7 +355,6 @@ class DailyLog(Base):
     created: Mapped[datetime] = mapped_column(default=now)
 
 
-if not os.getenv("DATABASE_URL"):
-    raise ValueError("Missing DATABASE_URL")
-engine = create_async_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+url, options = database_settings()
+engine = create_async_engine(url, pool_pre_ping=True, connect_args=options)
 Session = async_sessionmaker(engine, expire_on_commit=False)

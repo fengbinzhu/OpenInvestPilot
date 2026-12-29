@@ -10,7 +10,10 @@ x-market: &market
   OIP_COLUMNS: ${OIP_COLUMNS:-}
 x-env: &env
   <<: *market
-  DATABASE_URL: mysql+asyncmy://oip:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql/oip
+  OIP_DB_HOST: mysql
+  OIP_DB_NAME: oip
+  OIP_DB_USER: oip
+  OIP_DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
   OIP_ENV: ${OIP_ENV:-development}
   OIP_STRATEGY_DIR: /strategies
   OIP_DISPATCH: offline
@@ -65,17 +68,22 @@ services:
     networks: [private]
     environment:
       MYSQL_DATABASE: oip
-      MYSQL_USER: oip
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+      OIP_APP_PASSWORD: ${MYSQL_PASSWORD}
+      OIP_MIGRATE_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?set MYSQL_MIGRATE_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
     volumes:
       - database:/var/lib/mysql
+      - ./init-mysql.sh:/docker-entrypoint-initdb.d/01-oip.sh:ro
     healthcheck:
       <<: *probe
-      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u oip oip -e "SELECT 1"']
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$OIP_APP_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u oip oip -e "SELECT 1"']
   migrate:
     networks: [private]
     <<: *app
+    environment:
+      <<: *env
+      OIP_DB_USER: oip_migrate
+      OIP_DB_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?set MYSQL_MIGRATE_PASSWORD}
     depends_on:
       mysql: {condition: service_healthy}
     command: ["sh", "-ec", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]

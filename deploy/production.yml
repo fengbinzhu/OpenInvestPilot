@@ -1,4 +1,12 @@
 services:
+  migrate:
+    environment: {OIP_ENV: production}
+  queue:
+    environment: {OIP_ENV: production}
+  daily:
+    environment: {OIP_ENV: production}
+  evolve:
+    environment: {OIP_ENV: production}
   api:
     environment:
       OIP_ENV: production

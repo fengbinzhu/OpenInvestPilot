@@ -1,0 +1,32 @@
+# Layer after docker-compose.yml. No bundled database or dependency on its health.
+x-db: &db
+  OIP_DB_EXTERNAL: "1"
+  OIP_DB_HOST: ${OIP_DB_HOST:?set OIP_DB_HOST}
+  OIP_DB_PORT: ${OIP_DB_PORT:-3306}
+  OIP_DB_NAME: ${OIP_DB_NAME:-oip}
+  OIP_DB_USER: ${OIP_DB_USER:-oip}
+  OIP_DB_TLS: ${OIP_DB_TLS:-verify_identity}
+  OIP_DB_CA: ${OIP_DB_CA_FILE:+/run/oip-ca}
+x-client: &client
+  environment: *db
+  networks: [db_out]
+  volumes:
+    - ${OIP_DB_CA_FILE:-empty_ca}:/run/oip-ca:ro
+
+services:
+  mysql: !reset null
+  migrate:
+    <<: *client
+    depends_on: !reset {}
+    environment:
+      <<: *db
+      OIP_DB_USER: ${OIP_DB_MIGRATE_USER:-oip_migrate}
+  api: *client
+  queue: *client
+  daily: *client
+  evolve: *client
+
+networks:
+  db_out: {}
+volumes:
+  empty_ca:

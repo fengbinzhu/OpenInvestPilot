@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import sqlalchemy as sa
-from oip.config import ROOT, strategy_dir
+from oip.config import ROOT, database_settings, strategy_dir
 from oip.db import Base, engine
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -196,7 +196,8 @@ async def transfer(migrate=False):
         strategy_dir().is_relative_to(source) or source.is_relative_to(strategy_dir())
     ):
         raise ValueError("Keep source and target trees separate")
-    other = create_async_engine(source_url)
+    url, options = database_settings(source_url)
+    other = create_async_engine(url, connect_args=options)
     try:
         with TemporaryDirectory() as tmp:
             async with other.connect() as a, engine.begin() as b:
