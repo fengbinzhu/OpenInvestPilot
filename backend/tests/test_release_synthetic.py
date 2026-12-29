@@ -52,12 +52,14 @@ async def test_page_files():
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.rsplit("/", 1)[1] for f in files
         }
+        types = {"css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"}
+        assert "/web/favicon.svg" in files
         for file in files:
             reply = await c.get(file)
             assert reply.status_code == 200, file
             assert reply.headers["cache-control"] == "no-cache"
             assert reply.headers["content-type"].startswith(
-                "text/css" if file.endswith(".css") else "text/javascript"
+                types[file.rsplit(".", 1)[1]]
             )
         tag = {"If-None-Match": reply.headers["etag"]}
         assert (await c.get(file, headers=tag)).status_code == 304
