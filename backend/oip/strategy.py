@@ -51,15 +51,20 @@ def heading(code):
     }
 
 
-def validate_strategy(path):
+def validate_strategy(path, *, version_file=None, params_file=None):
     path = Path(path)
     code = path if path.is_file() else path / "strategy.py"
     try:
         kind, _ = check_code(code.read_bytes().decode("utf-8"))
         cross = kind == "cross"
         meta = {}
-        if path.is_dir() and (path / "version.json").exists():
-            meta = json.loads((path / "version.json").read_text("utf-8"))
+        if path.is_dir():
+            version_file = path / "version.json"
+            params_file = path / "params.json"
+        if version_file and version_file.is_file():
+            meta = json.loads(version_file.read_text("utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError("Expected a version object")
         if meta.get("kind", kind) != kind:
             raise ValueError("Strategy callback and kind disagree")
         pool = meta.get("pool", [])
@@ -73,8 +78,8 @@ def validate_strategy(path):
             symbol(code_id)
         limits = meta.get("limits", {})
         params = meta.get("params", {})
-        if limits and not params and (path / "params.json").is_file():
-            params = json.loads((path / "params.json").read_text("utf-8"))
+        if limits and not params and params_file and params_file.is_file():
+            params = json.loads(params_file.read_text("utf-8"))
         check_params(limits, params)
         meta.update(kind=kind, pool=pool, limits=limits)
         return code, meta, params
