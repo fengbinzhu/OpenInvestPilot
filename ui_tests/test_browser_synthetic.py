@@ -179,6 +179,16 @@ def check_colors(element, positive, negative):
     )
 
 
+def check_plot_labels(page):
+    page.wait_for_function(
+        """() => {
+          const label = document.querySelector('#navPlot text');
+          const px = parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().d;
+          return px >= 12 && px <= 13;
+        }"""
+    )
+
+
 def check_directory(page):
     find = page.locator
     row = find("#pilotRows tr[onclick]").first
@@ -279,6 +289,7 @@ def test_workflow(site, browser_page):
             expect(find("#modal")).not_to_be_visible()
     trend.click()
     expect(find(".factLine")).to_be_visible()
+    check_plot_labels(p)
     expect(find('#runOutput [data-range="3Y"]')).to_have_count(0)
     expect(find("#runOutput .presets button")).to_have_count(1)
     expect(find(".signals")).to_contain_text("2025-03-14")
@@ -382,6 +393,7 @@ def test_workflow(site, browser_page):
     expect(find("#runLabel b")).to_have_text("v2")
     find('[data-do="panel:test"]:visible').first.click()
     expect(find("#runOutput .factLine")).to_be_visible()
+    check_plot_labels(p)
     assert "sz.000001" in download(p, "held")[1]
     assert "sz.000001" in download(p, "trades")[1]
     assert len(download(p, "metrics")) > 2

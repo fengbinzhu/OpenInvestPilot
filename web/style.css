@@ -421,7 +421,7 @@ td small{display:block;font-size:var(--fs-xs)}
 
 .topMetrics b{font-size:var(--fs-xl);letter-spacing:var(--number-track)}
 
-#navPlot{color:var(--muted);font-size:var(--fs-sm);touch-action:pan-y}
+#navPlot{color:var(--muted);touch-action:pan-y;user-select:none}
 
 #navPlot .navLine{animation:drawCurve .68s ease-out both;stroke-dasharray:1}
 
@@ -544,9 +544,6 @@ to{stroke-dashoffset:0}
  .detailTop .sid{gap:12px}
 
  #notice{bottom:85px}
-
- #navPlot{font-size:var(--fs-lg)}
-
 }
 
 @media(max-width:420px){
@@ -748,7 +745,7 @@ main.wrap{padding-block:26px 80px}
 #area-papers,#area-follows{margin-top:0}
 #app:has(>.home){position:relative}
 div:has(>#navPlot){container-type:inline-size}
-@container (min-width:1000px){#navPlot{font-size:var(--fs-xs)}#navPlot .navLine{stroke-width:1.6}}
+@container (min-width:1000px){#navPlot .navLine{stroke-width:1.6}}
 .flyer{position:fixed;left:0;top:0;z-index:60;pointer-events:none}
 .flyer>div{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:99px;background:var(--paper);color:var(--ink);box-shadow:0 6px 22px #14141326;font-size:var(--fs-base);white-space:nowrap}
 .flyer .icon{width:17px;height:17px;color:var(--blue)}
@@ -964,7 +961,6 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .legend i{display:inline-block;width:18px;height:3px;border-radius:3px;background:var(--blue);margin-right:7px;vertical-align:3px}
 .legend .base i{background:var(--benchmark)}
 #hoverRead{font-variant-numeric:tabular-nums;min-width:200px}
-#navPlot{touch-action:pan-y;user-select:none}
 .dayNav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
 .daySteps{gap:4px}
 .daySteps .ib{border-radius:50%}
@@ -1424,7 +1420,6 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
 #studio .topMetrics b{font-size:var(--fs-lg)}
 #studio .tiles{padding:0;border:0;background:none;grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
 #studio .tiles strong{font-size:var(--fs-md)}
-#studio.agent #navPlot{font-size:var(--fs-lg)}
 #studio #paneInfo .panel{border:0;padding:0;background:none;margin:0 0 20px}
 #studio #paneInfo>.s-pad>:is(details,div,form,button){margin-bottom:20px}
 .dev .s-act{display:flex;flex-direction:column;gap:4px;width:52px;flex:none;padding:8px 6px;background:var(--rail);border-right:1px solid var(--line)}
