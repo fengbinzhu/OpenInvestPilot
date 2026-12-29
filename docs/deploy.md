@@ -97,6 +97,12 @@ dc exec -T daily python -m oip.daily run
 
 migrate 自动升级并登记内置模板，正常退出码为 0。自带库有七个常驻服务，外部库有六个，均应 healthy。已有用户授权去掉 `--create`，撤销用 `--revoke`。核对 `/api/health`、`/api/daily` 和 `/api/version` 的有效日、待补日期和提交号，检查 HTTPS 跳转与 Cookie。对照[第三方登录](sign-in.md)及 [AI 对话](ai-chat.md)按需启用服务。
 
+### 网页静态资源
+
+`index.html` 和 `web/` 随同一版本发布。保留 `web/fonts/` 的目录结构、文件名和许可文件，部署时无需下载或编译字体。仅预加载 Geist，字体不可用时浏览器使用系统后备字体。
+
+本地服务和两份 nginx 配置均以 `font/woff2` 提供字体。带内容哈希的 WOFF2 使用 `Cache-Control: public, max-age=31536000, immutable`。`fonts.css`、其他网页文件和首页使用 `no-cache`，每次访问都要校验。检查 HTTP 或 HTTPS 响应时确认 `X-Content-Type-Options: nosniff` 仍在。
+
 ## 先检查再导入
 
 默认发现方式沿用 `time/*.py`、`cross/*.py`、根目录 Python 文件、一级子目录的 `strategy.py` 和父目录 `strategy_*.py`。父目录也要受信任。可用 `OIP_PROFILE_DIR` 另给同名 JSON 资料。`--check` 只读静态校验，不连接数据库，不安装、不执行策略。逐项列出 OK、SKIP 及原因、ERROR 与行号。没有有效策略或存在错误时返回非零。
