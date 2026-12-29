@@ -1,9 +1,7 @@
 """Install immutable, trusted sources. HTTP clients may only copy installed versions."""
 
 import asyncio
-import hashlib
 import json
-import os
 import shutil
 from datetime import date
 from pathlib import Path
@@ -13,6 +11,7 @@ from sqlalchemy import select
 
 from oip.config import ROOT, strategy_dir
 from oip.db import Project, Session, Version, uid
+from oip.official import inspect_sources
 from oip.strategy import fingerprint, validate_strategy
 
 TEMPLATE = "由内置模板生成"  # Description of strategies made without a generator
@@ -104,59 +103,37 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
     return project, version
 
 
-def stage(directory, temp):
-    configured = os.getenv("OIP_OFFICIAL_DIR")
+def stage(directory, temp, manifest=None):
     directory = Path(directory).resolve()
+    sources, _, errors = inspect_sources(directory, manifest)
+    boundary = directory if manifest else directory.parent
     if (
-        not configured
-        or directory != Path(configured).resolve()
-        or not directory.is_dir()
+        strategy_dir().is_relative_to(ROOT)
+        or strategy_dir().is_relative_to(boundary)
+        or directory.is_relative_to(strategy_dir())
     ):
-        raise ValueError("Use the trusted directory configured in OIP_OFFICIAL_DIR")
-    if any(
-        p.is_relative_to(ROOT) for p in (directory, strategy_dir())
-    ) or strategy_dir().is_relative_to(directory.parent):
         raise ValueError(
             "Keep private sources and installed copies outside the repository and separate"
         )
-    files = sorted(directory.parent.glob("strategy_*.py"))
-    for kind in ("time", "cross"):
-        files.extend(sorted((directory / kind).glob("*.py")))
-    files.extend(sorted(directory.glob("*.py")))
-    files.extend(sorted(directory.glob("*/strategy.py")))
-    for file in dict.fromkeys(files):
-        if file.name.startswith("_") or not file.resolve().is_relative_to(
-            directory.parent
-        ):
-            continue
-        identity = file.relative_to(directory.parent).as_posix()
-        target = temp / ("native-" + hashlib.sha256(identity.encode()).hexdigest()[:24])
+    if errors:
+        raise ValueError("\n".join(errors))
+    for source in sources:
+        target = temp / source.id
         target.mkdir()
-        shutil.copyfile(file, target / "strategy.py")
-        profiles = os.getenv("OIP_PROFILE_DIR")
-        if profiles:
-            profile = (Path(profiles) / (file.stem + ".json")).resolve()
-            if profile.is_relative_to(ROOT):
-                raise ValueError("Keep external profiles outside the repository")
-            if profile.is_file():
-                shutil.copyfile(profile, target / "profile.json")
-        if file.name == "strategy.py":
-            for name in ("version.json", "params.json", "profile.json"):
-                if (file.parent / name).is_file():
-                    shutil.copyfile(file.parent / name, target / name)
-        _, meta, params = validate_strategy(target)
+        for name, path in source.files.items():
+            shutil.copyfile(path, target / name)
         if not (target / "version.json").exists():
-            meta.update(name=file.stem[:128], params=params)
+            meta = dict(source.meta, name=source.path.stem[:128], params=source.params)
             (target / "version.json").write_text(json.dumps(meta), "utf-8")
         if not (target / "params.json").exists():
-            (target / "params.json").write_text(json.dumps(params), "utf-8")
+            (target / "params.json").write_text(json.dumps(source.params), "utf-8")
         yield target
 
 
-async def seed(source=None):
+async def seed(source=None, manifest=None):
     with TemporaryDirectory() as temp:
         sources = (
-            list(stage(source, Path(temp)))
+            list(stage(source, Path(temp), manifest))
             if source
             else [
                 ROOT / "backend" / "examples" / name for name in ("trend", "rotation")

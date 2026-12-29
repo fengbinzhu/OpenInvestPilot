@@ -10,27 +10,23 @@ from datetime import date
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from sqlalchemy.engine import make_url
-
-from oip.config import generation_timeout, secret, slippage, tolerance
+from oip.config import (
+    database_settings,
+    generation_timeout,
+    secret,
+    slippage,
+    tolerance,
+)
 from oip.data import symbol
 
 
 def validate(role):
-    for key in ("OIP_DATA_DIR", "OIP_CACHE_DIR", "OIP_STRATEGY_DIR", "DATABASE_URL"):
+    for key in ("OIP_DATA_DIR", "OIP_CACHE_DIR", "OIP_STRATEGY_DIR"):
         if not os.getenv(key):
             raise ValueError(f"Missing {key}")
     if not Path(os.environ["OIP_DATA_DIR"]).is_dir():
         raise ValueError("OIP_DATA_DIR is unavailable")
-    try:
-        url = make_url(os.environ["DATABASE_URL"])
-        if (
-            url.drivername not in {"sqlite+aiosqlite", "mysql+asyncmy"}
-            or not url.database
-        ):
-            raise ValueError
-    except Exception:  # noqa: BLE001 - do not echo credentials
-        raise ValueError("Invalid DATABASE_URL") from None
+    database_settings()
     if role == "api":
         if not os.getenv("OIP_SECRET_KEY"):
             raise ValueError("Missing OIP_SECRET_KEY")

@@ -8,9 +8,21 @@ x-market: &market
   OIP_EQUITY_TOLERANCE: ${OIP_EQUITY_TOLERANCE:-0.01}
   OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
   OIP_COLUMNS: ${OIP_COLUMNS:-}
+# Expose only this database's generated public CA, never the rest of its volume.
+x-db-ca: &db-ca
+  type: volume
+  source: database
+  target: /run/oip-ca
+  read_only: true
+  volume: {subpath: ca.pem, nocopy: true}
 x-env: &env
   <<: *market
-  DATABASE_URL: mysql+asyncmy://oip:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql/oip
+  OIP_DB_HOST: mysql
+  OIP_DB_TLS: bundled
+  OIP_DB_CA: /run/oip-ca
+  OIP_DB_NAME: oip
+  OIP_DB_USER: oip
+  OIP_DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
   OIP_ENV: ${OIP_ENV:-development}
   OIP_STRATEGY_DIR: /strategies
   OIP_DISPATCH: offline
@@ -40,6 +52,7 @@ x-app: &app
   cap_drop: [ALL]
   environment: *env
   volumes:
+    - *db-ca
     - strategies:/strategies
     - logs:/logs
     - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
@@ -51,6 +64,7 @@ x-scheduler: &scheduler
     migrate: {condition: service_completed_successfully}
     worker: {condition: service_healthy}
   volumes:
+    - *db-ca
     - strategies:/strategies
     - logs:/logs
     - inbox:/inbox
@@ -65,17 +79,22 @@ services:
     networks: [private]
     environment:
       MYSQL_DATABASE: oip
-      MYSQL_USER: oip
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+      OIP_APP_PASSWORD: ${MYSQL_PASSWORD}
+      OIP_MIGRATE_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?set MYSQL_MIGRATE_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
     volumes:
       - database:/var/lib/mysql
+      - ./init-mysql.sh:/docker-entrypoint-initdb.d/01-oip.sh:ro
     healthcheck:
       <<: *probe
-      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u oip oip -e "SELECT 1"']
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$OIP_APP_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u oip oip -e "SELECT 1"']
   migrate:
     networks: [private]
     <<: *app
+    environment:
+      <<: *env
+      OIP_DB_USER: oip_migrate
+      OIP_DB_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?set MYSQL_MIGRATE_PASSWORD}
     depends_on:
       mysql: {condition: service_healthy}
     command: ["sh", "-ec", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]
@@ -94,6 +113,8 @@ services:
       OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
+      # Anonymous, disk-backed scratch files for offline transfer commands.
+      OIP_TRANSFER_DIR: /logs
       OIP_MEDIA_TOTAL_MB: ${OIP_MEDIA_TOTAL_MB:-5120}
       OIP_AI_URL: ${OIP_AI_URL:-}
       OIP_AI_KEY: ${OIP_AI_KEY:-}

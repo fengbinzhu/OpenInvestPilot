@@ -8,8 +8,8 @@ version = "1.0.0-rc1"
 requires-python = ">=3.11"
 dependencies = [
   "connexion>=3.2,<4", "uvicorn", "sqlalchemy[asyncio]>=2,<2.1",
-  "aiosqlite", "asyncmy", "alembic", "argon2-cffi", "python-dotenv",
-  "akquant==0.4.31", "pandas>=2", "pyarrow", "filelock>=3.16", "cryptography", "httpx"
+  "aiosqlite", "asyncmy>=0.3.0", "alembic", "argon2-cffi", "python-dotenv",
+  "akquant==0.4.31", "pandas>=2", "pyarrow", "filelock>=3.16", "cryptography", "httpx", "pyrage>=1.4,<2"
 ]
 
 [project.optional-dependencies]

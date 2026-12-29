@@ -24,6 +24,8 @@ temp = TemporaryDirectory()
 root = Path(temp.name)
 (root / "synthetic").mkdir()
 os.environ.update(
+    # A configured deployment host must never override this disposable database.
+    OIP_DB_HOST="",
     DATABASE_URL=os.getenv(
         "OIP_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{root.as_posix()}/test.db"
     ),
