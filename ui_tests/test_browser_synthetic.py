@@ -718,3 +718,55 @@ def test_range_race_and_home_disclosure(site, browser_page):
         ["+5.00%", "+2.00%", "+3.00%", "-18.00%", "1.25"]
     )
     expect(find(".periodTable")).to_contain_text("Annualized")
+
+
+def test_strategy_posts(site, browser_page):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    page.goto(url + "/#A-Shares/trend")
+    expect(find(".topMetrics")).to_be_visible()
+    box = find("#strategyPosts")
+    expect(box).to_have_count(0)
+
+    def post(path, body):
+        response = page.request.post(
+            url + "/api/" + path, data=body, headers={"X-OIP": "browser"}
+        )
+        assert response.status == 201
+        return response.json()
+
+    post("auth/register", {"username": "reader", "password": secrets.token_hex(12)})
+    name = page.request.get(url + "/api/strategies/trend").json()["name"]
+    post("posts", {"text": f"@{name} First post", "strategies": ["trend"]})
+    pending = []
+    hot = "**/api/posts?sort=hot&limit=3&strategy=trend"
+    latest = "**/api/posts?sort=new&limit=3&strategy=trend"
+    page.route(hot, pending.append)
+    page.reload()
+    expect(find(".topMetrics")).to_be_visible()
+    popular = box.get_by_role("button", name="Popular")
+    expect(popular).to_have_attribute("aria-pressed", "true")
+    mobile(page)
+    metrics = find(".topMetrics").element_handle()
+    box.evaluate("el => el.scrollIntoView({behavior:'instant',block:'center'})")
+    y = page.evaluate("scrollY")
+    box.get_by_role("button", name="Latest").click()
+    expect(box).to_contain_text("First post")
+    with page.expect_response(hot):
+        pending.pop().fulfill(json={"items": [], "next": None})
+    expect(box).to_contain_text("First post")
+    assert metrics.evaluate("el => el.isConnected") and page.evaluate("scrollY") == y
+
+    page.unroute(hot)
+    page.route(latest, lambda route: route.fulfill(status=503, json={}), times=1)
+    with page.expect_response(hot):
+        popular.click()
+    box.get_by_role("button", name="Latest").click()
+    box.get_by_role("button", name="Retry").click()
+    expect(box).to_contain_text("First post")
+    assert metrics.evaluate("el => el.isConnected")
+    box.get_by_role("button", name="View all").click()
+    expect(find("#feedTitle")).to_have_text(name)
+    expect(find(".feedHead [data-sort=new]")).to_have_attribute("aria-pressed", "true")
+    expect(find("#feedList")).to_contain_text("First post")

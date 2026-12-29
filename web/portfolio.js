@@ -152,7 +152,7 @@ async function livePage(serial,quiet){
       $('app').innerHTML=asOf()+liveDetail(v);
       bindTools(v);bindPublication(v);
       if(isPublic(v)){
-        if(account)hotPosts(v,serial).catch(e=>toast(e.message));
+        if(account)strategyPosts(v,serial);
         if(v.shared)await loadShared(pilot,serial);
         else $('jobState').textContent=tr('Awaiting close','等待盘后更新');
       }else if(v.latest)watch(v.latest,serial);

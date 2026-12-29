@@ -143,7 +143,7 @@ function liveDetail(v){
     ${paperForm(v)}${plainProfile(v)}${signalPanel(v.shared?.signal)}
     <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>
     ${publication(v)}${adminForm(v)}
-    ${isPublic(v)&&account?'<div id="hotPosts" class="panel"></div>':''}
+    ${isPublic(v)&&account?'<div id="strategyPosts" class="panel"></div>':''}
   </section>`;
 }
 let tracking=new AbortController(),runStarted=null,runClock;

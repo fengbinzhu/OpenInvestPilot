@@ -475,11 +475,14 @@ function watchPosts(serial,newest){
     watchPosts(serial,newest);
   },45000);
 }
+function postOrder(sort){
+  return `<div class="tabs postOrder" role="group" aria-label="${tr('Order','排序')}">${[['hot',tr('Popular','热门')],['new',tr('Latest','最新')]].map(([k,n])=>`<button class="sb ${sort===k?'on':''}" aria-pressed="${sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>`;
+}
 async function forumPage(serial){
   const app=$('app'),id=pilot,[a,b]=hues[hash(account.username)%hues.length];
   app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><small class="username">@${esc(account.username)}</small><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
     <section class="feed" aria-label="${tr('Forum','论坛')}"><div class="feedHead">${id||forum.strategy?iconButton('back',tr('All posts','返回论坛'),"go('Forum')"):''}<h2 id="feedTitle">${id?tr('Post','帖子'):tr('Forum','论坛')}</h2>
-     ${id?'':`<div class="tabs" role="group" aria-label="${tr('Order','排序')}">${[['hot','trend',tr('Popular','热门')],['new','bell',tr('Latest','最新')]].map(([k,i,n])=>`<button class="sb ${forum.sort===k?'on':''}" aria-pressed="${forum.sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>${iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink')}`}</div>
+     ${id?'':`${postOrder(forum.sort)}${iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink')}`}</div>
      <div id="feedNew"></div><div id="feedTop">${id?'':composer('')}</div><div id="feedList">${'<div class="post ghost"><i></i><div><i></i><i></i><i></i></div></div>'.repeat(3)}</div></section>
     <aside class="feedSide" id="feedSide"></aside></div>`;
   app.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{forum.sort=b.dataset.sort;render()});
@@ -544,12 +547,35 @@ async function forumPage(serial){
     $('feedList').innerHTML=`<p class="feedNote">${id&&e.status===404?tr('This post was removed or does not exist.','这条帖子已被删除或不存在'):esc(e.message)}</p>`;
   }
 }
-async function hotPosts(v,serial){
-  const {items,next}=await api('/posts?limit=3&strategy='+encodeURIComponent(v.id));
-  const box=$('hotPosts');
-  if(serial!==viewSerial||!box)return;
-  box.innerHTML=`<div class="bar"><h3>${tr('Popular posts','热门帖子')}</h3><div class="row"><button class="sb" id="hotWrite">${ic('chat')}${tr('Write a post','发帖讨论')}</button>${items.length?`<button class="sb" id="hotAll">${next==null?tr('Open in forum','在论坛查看'):tr('View all','查看全部')}${ic('arrow')}</button>`:''}</div></div>
-    ${items.map(p=>postCard(p,'brief')).join('')||`<p class="feedNote">${tr('Nobody has posted about this strategy yet','还没有人讨论这个策略')}</p>`}`;
-  $('hotWrite').onclick=()=>discuss(v.id,v.name);
-  if($('hotAll'))$('hotAll').onclick=()=>forumAbout(v.id);
+function strategyPosts(v,serial){
+  const box=$('strategyPosts');
+  let sort='hot',request=0;
+  box.innerHTML=`<div class="bar"><div class="row"><h3>${tr('Posts','帖子')}</h3>${postOrder(sort)}</div>
+    <div class="row"><button class="sb" id="postWrite">${ic('chat')}${tr('Write a post','发帖讨论')}</button><button class="sb" id="postAll">${tr('View all','查看全部')}${ic('arrow')}</button></div></div>
+    <div class="postList" aria-live="polite"></div>`;
+  const list=box.querySelector('.postList'),buttons=box.querySelectorAll('[data-sort]');
+  async function load(){
+    const turn=++request;
+    // Keep just enough height for the current scroll position near the page bottom.
+    list.style.minHeight=Math.max(0,list.offsetHeight+scrollY+innerHeight-document.documentElement.scrollHeight)+'px';
+    list.innerHTML=`<p class="feedNote">${tr('Loading…','加载中…')}</p>`;
+    try{
+      const {items}=await api('/posts?sort='+sort+'&limit=3&strategy='+encodeURIComponent(v.id));
+      if(serial!==viewSerial||turn!==request)return;
+      list.innerHTML=items.map(p=>postCard(p,'brief')).join('')||`<p class="feedNote">${tr('Nobody has posted about this strategy yet','还没有人讨论这个策略')}</p>`;
+    }catch(e){
+      if(serial!==viewSerial||turn!==request)return;
+      list.innerHTML=`<p class="feedNote" role="alert">${tr('Could not load posts.','帖子加载失败。')} <button>${tr('Retry','重试')}</button></p>`;
+      list.querySelector('button').onclick=load;
+    }
+  }
+  for(const b of buttons)b.onclick=()=>{
+    if(sort===b.dataset.sort)return;
+    sort=b.dataset.sort;
+    for(const item of buttons){item.classList.toggle('on',item===b);item.setAttribute('aria-pressed',item===b)}
+    load();
+  };
+  $('postWrite').onclick=()=>discuss(v.id,v.name);
+  $('postAll').onclick=()=>{forum.sort=sort;forumAbout(v.id)};
+  load();
 }
