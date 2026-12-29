@@ -96,6 +96,7 @@ async def sample(schema, tmp_path, monkeypatch):
                 digest=fingerprint(code),
             )
             await add(db.Post, id=id, parent_id=parent, owner="u", text="reply")
+        await add(db.Comment, id="old", owner="u", version_id="a", text="legacy")
         await add(
             db.Media,
             id="picture",
@@ -218,6 +219,7 @@ async def test_migrate_and_verify(sample):
             )
             == "z"
         )
+        assert await conn.scalar(sa.select(db.Comment.text)) == "legacy"
         assert await conn.scalar(sa.select(db.Project.deleted))
         assert await conn.scalar(sa.select(db.Paper.proceeds)) == 50001
         assert await conn.scalar(sa.select(db.SoldInvestment.proceeds)) == 122

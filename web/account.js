@@ -94,7 +94,7 @@ function forget(){
   ws.reply?.abort();ws=newStudio();
   Object.keys(forum.media).forEach(dropPicks);
   Object.assign(forum,{drafts:{},prefill:undefined,catalog:[],strategy:null});forum.picked.clear();
-  feedbackDraft.text='';commentDrafts.clear();
+  feedbackDraft.text='';
   for(const k in browse)delete browse[k];
   basket=[];compareKeys=[];compareView.data=null;Object.assign(runsView,{q:'',favorite:false,turn:null,items:[]});strategyRuns.items=[];paintBasket();
   clearAlerts();

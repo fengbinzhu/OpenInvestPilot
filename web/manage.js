@@ -53,7 +53,7 @@ function strategyMenu(id,x,y,from){
   openMenu([
     [!here&&['file',tr('Open','打开'),()=>studioActions.open(id)],
      ['work',tr('Open code','打开代码'),()=>here?studioActions.panel('code'):studioActions.edit(id),{off:closed}],
-     ['info',isPublic(v)?tr('Details and discussion','资料与讨论'):tr('Details','策略资料'),act('panel','info')],
+     ['info',tr('Details','策略资料'),act('panel','info')],
      ownDraft(v)&&['clock',tr('Version history','版本历史'),act('versions')]],
     [['play',tr('Run backtest','运行回测'),act('run')],
      ['pulse',tr('Simulated investment','模拟投资'),act('paper')],
@@ -164,7 +164,7 @@ function confirmPurge(id){
     try{
       const {versions,jobs}=await api('/strategies/'+(id?id+'/purge':'purge-deleted'),id?null:{expected:targets.map(s=>s.id)});
       for(const t of targets)for(const m of [ws.chats,ws.texts,ws.forms,ws.talks,ws.lastReply])m.delete(t.id);
-      for(const v of versions){ws.drafts.delete(v);ws.saves.delete(v);commentDrafts.delete(v)}
+      for(const v of versions){ws.drafts.delete(v);ws.saves.delete(v)}
       const keys=new Set(jobs.map(j=>'b:'+j));
       for(const j of jobs)ws.runs.delete(j);
       if(keys.has('b:'+activeRun?.id))activeRun=null;

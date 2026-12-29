@@ -176,7 +176,6 @@ async function studioLive(serial){
     bindTools(v);bindPublication(v);
     $('paramsForm').onsubmit=event=>{event.preventDefault();runForm(event.target,v,serial)};
     $('paramsForm').oninput=()=>ws.forms.set(v.id,Object.fromEntries(new FormData($('paramsForm'))));
-    if(isPublic(v))discussion(v,serial).catch(e=>toast(e.message));
     mountCode();
   }
   studioLayout();paintChat();paintSend();paintBell();
@@ -241,7 +240,7 @@ function studioShell(v){
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
       <div class="s-panes"><div class="s-pane" id="paneCode"></div><div class="s-pane" id="paneDiff"></div>
         <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
-        <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}${isPublic(v)?'<div id="discussion"></div>':''}</div></div></div>
+        <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}</div></div></div>
       <div class="s-foot"></div></section>`:''}
   </div><div class="s-status"></div></div>`;
 }

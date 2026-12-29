@@ -80,43 +80,6 @@ paths:
       responses:
         '200': {description: withdraw response}
         '404': {description: Resource not visible}
-  /versions/{id}/comments:
-    get:
-      operationId: oip.api.studio.comments
-      security: [{session: []}, {}]
-      parameters: [{$ref: '#/components/parameters/Id'}]
-      responses:
-        '200':
-          description: Version discussion
-          content:
-            application/json:
-              schema: {type: array, items: {$ref: '#/components/schemas/Comment'}}
-        '404': {description: Resource not visible}
-    post:
-      operationId: oip.api.studio.comment
-      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [text]
-              properties:
-                text: {type: string, minLength: 1, maxLength: 1500}
-                parent_id: {type: string, maxLength: 36}
-      responses:
-        '201': {description: New comment identifier}
-        '429': {description: Five comments per minute per user}
-        '404': {description: Resource not visible}
-  /comments/{id}/delete:
-    post:
-      operationId: oip.api.studio.delete_comment
-      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/CSRF'}]
-      responses:
-        '200': {description: delete comment response}
-        '404': {description: Resource not visible}
   /me/name:
     post:
       operationId: oip.api.handlers.rename
@@ -987,15 +950,6 @@ components:
         project_id: {type: string}
         version_id: {type: string}
         backtest_id: {type: string}
-    Comment:
-      type: object
-      properties:
-        id: {type: string}
-        parent_id: {type: string, nullable: true}
-        text: {type: string, nullable: true, description: Plain text or null after deletion}
-        author: {type: string}
-        created: {type: string, format: date-time}
-        can_delete: {type: boolean}
     Strategy:
       type: object
       properties:

@@ -226,9 +226,9 @@ button:not(.home button,.sb,.ib,.brand,.sceneBtn,.link,.planname,.pickResult,.us
 
 button:not(.home button,.sb,.ib,.brand,.sceneBtn,.link,.planname,.pickResult,.user,nav button,th button,#account):is(:hover,.on){background:var(--tint);border-color:color-mix(in srgb,var(--blue) 40%,var(--line));color:var(--blue)}
 
-button:is(.dark),#discussion form button{background:var(--primary)!important;color:white!important;border-color:transparent!important}
+button:is(.dark){background:var(--primary)!important;color:white!important;border-color:transparent!important}
 
-button:is(.dark):hover,#discussion form button:hover{filter:brightness(1.09);box-shadow:0 4px 15px #1559ee24;transform:translateY(-1px)}
+button:is(.dark):hover{filter:brightness(1.09);box-shadow:0 4px 15px #1559ee24;transform:translateY(-1px)}
 
 button:is(.dark):active{transform:scale(.965)}
 
@@ -369,15 +369,11 @@ td small{display:block;font-size:12px}
 
 #pilotRows td:nth-child(3){font-weight:400;color:var(--muted);font-size:12px}
 
-#jobs article,.job,#discussion article{margin:12px 0;padding:16px 0;border-top:1px solid var(--line)}
+#jobs article,.job{margin:12px 0;padding:16px 0;border-top:1px solid var(--line)}
 
 .job{padding:15px}
 .job progress{width:100%;accent-color:var(--blue)}
-.replies{margin-left:15px;padding-left:18px;border-left:2px solid var(--line)}
 
-#discussion form{display:flex;align-items:center;gap:9px;margin-block:14px}
-
-#discussion button{flex-shrink:0}
 .signals small{display:block;margin-block:10px}
 
 .signals .scroll{max-height:280px}
@@ -472,7 +468,6 @@ to{stroke-dashoffset:0}
 
 #pickList{max-height:410px;overflow:auto;margin:15px 0}
 
-#discussion textarea{margin-bottom:12px}
 
 #paramsForm button,#generateForm button{justify-self:start}
 
@@ -723,8 +718,8 @@ nav button{height:38px;padding:0 16px;border-radius:99px;font-size:14.5px;font-w
 nav button:after{display:none}
 nav button:hover{background:var(--ghost);color:var(--ink)}
 nav button.on{color:var(--ink);background:var(--ghost)}
-button:is(.dark),#discussion form button{color:var(--onprimary)!important;border-radius:99px}
-button:is(.dark):hover,#discussion form button:hover{filter:none;opacity:.86;box-shadow:none;transform:none}
+button:is(.dark){color:var(--onprimary)!important;border-radius:99px}
+button:is(.dark):hover{filter:none;opacity:.86;box-shadow:none;transform:none}
 #account.guest,header .cta{height:40px;padding:0 18px;border-radius:99px;font-size:14px;font-weight:500}
 #account.guest{background:none;color:var(--fg)}
 #account.guest:hover{background:var(--ghost)}
@@ -1018,8 +1013,6 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .dayGrid th .tip{margin-left:4px}
 .weight{display:inline-block;min-width:104px;padding:1px 6px;border-radius:4px;background:linear-gradient(90deg,var(--tint) var(--w),transparent 0)}
 .none{color:var(--muted);font-size:13.5px;margin:10px 0!important}
-#discussion form{margin:0}
-.replies form[hidden]{display:none}
 /* Portfolio rows */
 .rows{border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);overflow:hidden}
 .rowHead,.rowItem{display:grid;grid-template-columns:minmax(230px,2.1fr) 150px minmax(90px,1fr) minmax(90px,1fr) minmax(100px,1fr) minmax(110px,1fr) 40px;align-items:center;gap:18px;padding:14px 22px}

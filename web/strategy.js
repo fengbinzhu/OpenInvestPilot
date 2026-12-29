@@ -1,4 +1,4 @@
-// Strategy detail, comments, publication, runs and results.
+// Strategy detail, publication, runs and results.
 'use strict';
 function showPilot(id,edit=false){
   pilot=id;go(edit?'Studio':'A-Shares',true);
@@ -6,36 +6,6 @@ function showPilot(id,edit=false){
 async function copyPilot(id){
   try{const v=await api('/strategies/'+id+'/copy',null);showPilot(v.id,true)}
   catch(e){toast(e.message)}
-}
-// Unsent comments by version and parent comment.
-const commentDrafts=new Map();
-async function discussion(v,serial){
-  const path='/versions/'+v.version_id+'/comments', rows=await api(path);
-  if(serial!==viewSerial)return;
-  const form=id=>account?`<form data-parent="${id}"><input aria-label="${tr('Comment','评论')}" required maxlength="1500"><button>${id?tr('Reply','回复'):tr('Post comment','发表评论')}</button></form>`:'';
-  const renderComment=c=>`<article><small>${esc(c.author)} · ${esc(c.created)}</small><p>${esc(c.text??tr('Deleted','已删除'))}</p>
-    ${c.can_delete?`<button class="ib" data-remove="${c.id}" title="${tr('Delete','删除')}">${ic('trash')}</button>`:''}
-    ${c.parent_id?'':`<div class="replies">${rows.filter(x=>x.parent_id===c.id).map(renderComment).join('')}</div>${c.text&&account?`${iconButton('reply',tr('Reply','回复'),'const f=this.nextElementSibling;f.hidden=!f.hidden;if(!f.hidden)f.querySelector(\'input\').focus()')}${form(c.id).replace('<form','<form hidden')}`:''}`}</article>`;
-  const area=$('discussion');
-  area.innerHTML=`<h3>${tr('Version comments','版本评论')} · v${v.revision}</h3>${form('')}${rows.filter(x=>!x.parent_id).map(renderComment).join('')||tr('No comments yet','暂无评论')}`;
-  area.querySelectorAll('form').forEach(f=>{
-    const input=f.querySelector('input'),key=path+'#'+f.dataset.parent;
-    input.value=commentDrafts.get(key)||'';
-    if(input.value)f.hidden=false;
-    input.oninput=()=>commentDrafts.set(key,input.value);
-    f.onsubmit=async e=>{
-      e.preventDefault();
-      const text=input.value;
-      try{
-        await api(path,{text,parent_id:f.dataset.parent||undefined});
-        if(commentDrafts.get(key)===text)commentDrafts.delete(key);
-        await discussion(v,serial);
-      }catch(e){toast(e.message)}
-    };
-  });
-  area.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
-    try{await api('/comments/'+b.dataset.remove+'/delete',null);await discussion(v,serial)}catch(e){toast(e.message)}
-  });
 }
 function publication(v){
   if(!v.mine)return '';
@@ -173,7 +143,7 @@ function liveDetail(v){
     ${paperForm(v)}${plainProfile(v)}${signalPanel(v.shared?.signal)}
     <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>
     ${publication(v)}${adminForm(v)}
-    ${isPublic(v)?(account?'<div id="hotPosts" class="panel"></div>':'')+'<div id="discussion" class="panel"></div>':''}
+    ${isPublic(v)&&account?'<div id="hotPosts" class="panel"></div>':''}
   </section>`;
 }
 let tracking=new AbortController(),runStarted=null,runClock;

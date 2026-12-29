@@ -31,8 +31,6 @@ const zh={
  "Open in Studio":"在工作台打开",
  "Backtest":"历史回测",
  "Holdings":"持仓",
- "Discussion":"讨论",
- "Post comment":"发表评论",
  "Benchmark":"基准",
  "Weight":"权重",
  "Cash":"现金",
@@ -67,7 +65,7 @@ function localized(value){
 }
 function localize(){
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
- while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,.s-ai,.s-me,#language,.bubble,.planname,.strategyName,.avatar,.username,#discussion p'))continue;
+ while(n=w.nextNode()){if(!n.parentElement||n.parentElement.closest('script,style,textarea,pre,code,.s-ai,.s-me,#language,.bubble,.planname,.strategyName,.avatar,.username'))continue;
  const src=originals.get(n)||n.data;if(!originals.has(n))originals.set(n,src);
  const val=currentLang==='en'?src:localized(src);if(n.data!==val)n.data=val}
  for(const el of document.querySelectorAll('[placeholder]')){if(!fields.has(el))fields.set(el,el.placeholder);el.placeholder=currentLang==='en'?fields.get(el):localized(fields.get(el))}

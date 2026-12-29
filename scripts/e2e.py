@@ -88,7 +88,7 @@ def finish_evolution(client, path):
     return result
 
 
-def discussion(a, b):
+def forum(a, b):
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUB"
         "AScY42YAAAAASUVORK5CYII="
@@ -221,18 +221,14 @@ def exercise(base, admin, advance, test_ai=False):
         )
         page = "strategies/" + public["id"]
         api(guest, page)
-        thread = "versions/" + public["version_id"] + "/comments"
-        comment = api(b, thread, {"text": "Synthetic comment"}, 201)
-        api(a, thread, {"text": "Synthetic reply", "parent_id": comment["id"]}, 201)
         api(a, page + "/withdraw", {})
         api(b, page, status=404)
-        api(b, thread, status=404)
         print(
-            "Paper close, signals, publication, replies and withdrawal passed",
+            "Paper close, signals, publication and withdrawal passed",
             flush=True,
         )
 
-        discussion(a, b)
+        forum(a, b)
         if test_ai:
             reply = a.post(
                 "/api/chat",

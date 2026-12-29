@@ -156,6 +156,7 @@ async def test_purge_ownership_dependencies_and_retry(monkeypatch):
             evolution = Job(
                 version_id=vid, owner=owner, kind="evolve", status="running", inputs={}
             )
+            comment = Comment(owner=owner, version_id=vid, text="old")
             db.add_all(
                 [
                     evolution,
@@ -167,10 +168,13 @@ async def test_purge_ownership_dependencies_and_retry(monkeypatch):
                         data={},
                     ),
                     Follow(user_id=owner, strategy_id=v["id"]),
-                    Comment(owner=owner, version_id=vid, text="hello"),
+                    comment,
                 ]
             )
             await db.flush()
+            db.add(
+                Comment(owner=owner, version_id=vid, parent_id=comment.id, text="reply")
+            )
             path = strategy_dir() / "evolve" / evolution.id
             path.mkdir(parents=True)
         assert (await a.post("/api/strategies/purge-deleted")).status_code == 409
@@ -201,6 +205,7 @@ async def test_purge_ownership_dependencies_and_retry(monkeypatch):
                 (Result, job),
             ]:
                 assert await db.get(model, key) is None
+            assert not await db.scalar(select(Comment).where(Comment.version_id == vid))
             for model in (Alert, Follow):
                 assert not await db.scalar(
                     select(model).where(model.strategy_id == v["id"])
