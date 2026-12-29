@@ -1,5 +1,17 @@
-// CSV is built from the visible result, including the comparison's selected range.
+// Print / Save as PDF and CSV export of the visible result.
 'use strict';
+// The browser takes a synchronous snapshot when print opens, including for PDF.
+const nativePrint=window.print.bind(window);
+let pendingPrint;
+window.print=()=>pendingPrint??=document.fonts.ready.then(nativePrint).finally(()=>pendingPrint=null);
+addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='p'&&!e.defaultPrevented&&document.fonts.status==='loading'){
+    e.preventDefault();
+    window.print();
+  }
+});
+
+// CSV includes the comparison's selected range.
 function downloadButton(section){
   return iconButton('save',tr('Download CSV','下载 CSV'),`downloadMenu('${section}')`);
 }

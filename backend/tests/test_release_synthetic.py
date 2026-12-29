@@ -49,22 +49,44 @@ async def test_page_files():
         page = await c.get("/")
         files = re.findall(r'(?:src|href)="(/web/[^"]+)"', page.text)
         assert page.headers["cache-control"] == "no-cache"
+        assert page.headers["x-content-type-options"] == "nosniff"
         assert {p.name for p in (ROOT / "web").iterdir()} == {
-            f.rsplit("/", 1)[1] for f in files
+            f.split("/")[2] for f in files
         }
-        types = {"css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"}
         assert "/web/favicon.svg" in files
+        assert "/web/fonts/fonts.css" in files
+        preloads = re.findall(r'<link rel="preload" href="([^"]+)"', page.text)
+        assert len(preloads) == 1
+        assert re.fullmatch(r"/web/fonts/oip-sans-[0-9a-f]{12}\.woff2", preloads[0])
+
+        types = {
+            "css": "text/css",
+            "js": "text/javascript",
+            "svg": "image/svg+xml",
+            "woff2": "font/woff2",
+        }
         for file in files:
             reply = await c.get(file)
             assert reply.status_code == 200, file
-            assert reply.headers["cache-control"] == "no-cache"
+            assert reply.headers["x-content-type-options"] == "nosniff"
+            cache = (
+                "public, max-age=31536000, immutable"
+                if file.endswith(".woff2")
+                else "no-cache"
+            )
+            assert reply.headers["cache-control"] == cache
             assert reply.headers["content-type"].startswith(
                 types[file.rsplit(".", 1)[1]]
             )
-        tag = {"If-None-Match": reply.headers["etag"]}
-        assert (await c.get(file, headers=tag)).status_code == 304
+            tag = {"If-None-Match": reply.headers["etag"]}
+            fresh = await c.get(file, headers=tag)
+            assert fresh.status_code == 304
+            assert fresh.headers["cache-control"] == cache
         assert (await c.get("/web/..%2findex.html")).status_code == 404
         assert (await c.get("/web/none.js")).status_code == 404
+        missing = await c.get("/web/fonts/missing-000000000000.woff2")
+        assert missing.status_code == 404
+        assert missing.headers["cache-control"] == "no-cache"
 
 
 @pytest.mark.parametrize("route", ["register", "login"])

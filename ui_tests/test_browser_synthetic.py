@@ -748,6 +748,9 @@ def test_strategy_posts_and_images(site, browser_page):
     popular = box.get_by_role("button", name="Popular")
     expect(popular).to_have_attribute("aria-pressed", "true")
     mobile(page)
+    # The entrance transform changes the scroll anchor when it ends.
+    find("#app").evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    page.evaluate("document.fonts.ready")
     metrics = find(".topMetrics").element_handle()
     box.evaluate("el => el.scrollIntoView({behavior:'instant',block:'center'})")
     y = page.evaluate("scrollY")
@@ -811,3 +814,37 @@ def test_strategy_posts_and_images(site, browser_page):
     assert upload.value.status == 201 and upload.value.json()["width"] == 1920
     form.locator(".dark").click()
     expect(find("#feedList .shots img")).to_be_visible()
+
+
+def test_local_fonts_and_print(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.emulate_media(reduced_motion="reduce")
+    page.add_init_script(
+        """localStorage.setItem('oip-language', 'zh-CN');
+        window.print = () => window.printed = document.fonts.status;"""
+    )
+    pending = []
+    page.route("**/web/fonts/oip-sans-*.woff2", pending.append)
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page.locator("#heroCard")).to_be_visible()
+    page.evaluate("() => { window.print() }")
+    assert not page.evaluate("window.printed")
+    assert len(pending) == 1
+    pending.pop().continue_()
+    page.wait_for_function("window.printed === 'loaded'")
+    urls = page.evaluate(
+        """performance.getEntriesByType('resource').filter(e => e.name.endsWith('.woff2'))
+           .map(e => e.name.replace(location.origin, ''))"""
+    )
+    assert len(urls) == 4, urls
+    assert all(path.startswith("/web/fonts/") for path in urls)
+    assert page.evaluate("""document.fonts.check('600 42px "OIP Han Serif"', '策略')""")
+    assert page.evaluate("""document.fonts.check('400 14px "OIP Han Sans"', '广场')""")
+    assert "OIP Sans" in page.evaluate(
+        "document.querySelector('#field').getContext('2d').font"
+    )
+    page.locator("#language").select_option("en")
+    page.evaluate("document.fonts.ready")
+    expect(page.locator(".hero h1")).to_have_css("font-weight", "600")
+    assert page.evaluate("""document.fonts.check('600 42px "OIP Serif"', 'Every')""")
