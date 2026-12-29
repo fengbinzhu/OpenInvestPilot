@@ -61,8 +61,7 @@ small{color:var(--muted);font-size:var(--fs-sm)}
 
 header{background:var(--paper);position:sticky;z-index:20;top:0;border-bottom:1px solid var(--line)}
 header>.wrap{height:var(--h)}
-.brand{font-size:var(--fs-md);font-weight:var(--semibold);line-height:1;white-space:nowrap}
-.brand .logo{height:22px;width:auto;aspect-ratio:851/118;overflow:visible;color:#000}
+.brand .logo{height:22px;width:auto;aspect-ratio:851/118;color:#000}
 html[data-theme=dark] .brand .logo{color:#fff}
 footer .brand .logo,.s-brand .logo{height:17px}
 @media(max-width:560px){header .brand .logo{height:16px}}
