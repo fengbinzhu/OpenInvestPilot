@@ -827,6 +827,14 @@ def test_strategy_posts_and_images(site, browser_page):
     form.locator(".dark").click()
     expect(find("#feedList .shots img")).to_be_visible()
 
+    page.goto(url + "/#Forum")
+    title = find("#feedTitle")
+    expect(title).to_have_text("Forum")
+    expect(title).to_have_css("font-size", "24px")
+    assert title.evaluate(
+        "el => el.getBoundingClientRect().left - el.parentElement.getBoundingClientRect().left >= 20"
+    )
+
 
 def test_local_fonts_and_print(site, browser_page):
     url, _ = site

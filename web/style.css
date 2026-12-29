@@ -721,7 +721,7 @@ main.wrap{padding-block:26px 80px}
 .titleRow h2,.plain>h2,.feedHead h2:not(.strategyName),.inboxMain h2,.s-hero h2,.comparePage .detailTop h2{
  font-family:var(--display);letter-spacing:var(--display-track)
 }
-.titleRow h2,.plain>h2,.feedHead h2:not(.strategyName),.inboxMain h2,.s-hero h2,.comparePage .detailTop h2{font-size:var(--page-size);line-height:1.25}
+.titleRow h2,.plain>h2,.inboxMain h2,.s-hero h2,.comparePage .detailTop h2{font-size:var(--page-size);line-height:1.25}
 .asof{width:fit-content}
 .tabs,.marketTabs{border:0;gap:4px;padding:4px;border-radius:99px;background:var(--ghost);width:fit-content;max-width:100%}
 :is(.marketTabs,.tabs) button[class],.marketTabs button:not(.on){padding:7px 16px!important;min-height:34px!important;border:0!important;border-radius:99px;font-size:var(--fs-base);display:inline-flex;gap:7px}
@@ -1074,9 +1074,11 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .face.avatar{background:linear-gradient(135deg,var(--a),var(--b));color:#fff;flex:none}
 .feed{min-width:0;margin:0}
 .feedHead{position:sticky;top:calc(var(--h) + 8px);z-index:6;display:flex;align-items:center;gap:8px;min-height:56px;margin-bottom:14px;padding:0 8px 0 20px;border:1px solid var(--line);border-radius:99px;background:color-mix(in srgb,var(--paper) 78%,transparent);backdrop-filter:blur(18px) saturate(1.5)}
-.feedHead:has(.ib){padding-left:8px}
-.feedHead h2.strategyName{font-size:var(--fs-lg)}
-.feedHead h2{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feedHead:has(>.ib:first-child){padding-left:8px}
+.feedHead h2{margin:0;min-width:0;overflow:hidden}
+/* Centre the serif glyphs inside the pill, accounting for space below the baseline. */
+.feedHead h2:not(.strategyName){line-height:1.25;padding-top:.25em;text-overflow:ellipsis;white-space:nowrap}
+.feedHead h2.strategyName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.1;overflow-wrap:anywhere}
 .tabs.postOrder{display:flex;gap:2px;margin:0 0 0 auto;flex:none;background:none;border:0;padding:0}
 .tabs.postOrder button{height:40px;padding:0 18px;border-radius:99px;font-size:var(--fs-base);color:var(--muted);transition:background .2s,color .2s}
 .tabs.postOrder button:hover{background:var(--ghost)}
