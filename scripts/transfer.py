@@ -4,19 +4,31 @@ import hashlib
 import json
 import os
 import shutil
+from contextlib import nullcontext
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryFile, gettempdir
 from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import Path as ZipPath
 
+import pyrage
 import sqlalchemy as sa
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from oip.config import ROOT, database_settings, strategy_dir
-from oip.db import Base, engine
+from oip.db import Base, Close, Media, Paper, Result, Version, engine
+from oip.strategy import fingerprint
 from sqlalchemy.ext.asyncio import create_async_engine
 
 TABLES = Base.metadata.sorted_tables
-REVISION = "f7a3c91e5b20"
+KEY_FILE = Path("/run/secrets/oip-backup.key")
+
+
+def head():
+    config = Config(str(ROOT / "backend/alembic.ini"))
+    return ScriptDirectory.from_config(config).get_current_head()
 
 
 def encode(obj):
@@ -45,61 +57,93 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-async def check(conn):
-    if (
-        await conn.scalar(sa.text("SELECT version_num FROM alembic_version"))
-        != REVISION
-    ):
-        raise ValueError("Upgrade both databases to the release migration first")
-    tables = await conn.run_sync(lambda c: set(sa.inspect(c).get_table_names()))
-    if tables != {t.name for t in TABLES} | {"alembic_version"}:
-        raise ValueError("Unexpected tables. Use a dedicated V1 database.")
+def schema(connection):
+    inspector = sa.inspect(connection)
+    tables = set(inspector.get_table_names()) - {"alembic_version"}
+    compare(
+        {t.name: set(t.c.keys()) for t in TABLES},
+        {t: {c["name"] for c in inspector.get_columns(t)} for t in tables},
+        "table",
+    )
 
 
-async def export(conn, folder=None):
-    await check(conn)
+async def revision(conn):
+    versions = await conn.run_sync(
+        lambda c: MigrationContext.configure(c).get_current_heads()
+    )
+    return ",".join(versions) or "unversioned"
+
+
+async def check(source, target=None):
+    expected = head()
+    actual = await revision(source) if not isinstance(source, str) else source
+    dest = await revision(target) if target is not None else expected
+    if actual != expected or dest != expected:
+        raise ValueError(
+            f"Alembic mismatch: source={actual}, target={dest}, head={expected}. "
+            "Upgrade both databases before transferring."
+        )
+    if not isinstance(source, str):
+        await source.run_sync(schema)
+    if target is not None:
+        await target.run_sync(schema)
+
+
+def member(table):
+    return f"db/{table.name}.jsonl"
+
+
+async def export(conn, archive=None):
     summary = {}
     for table in TABLES:
         count = 0
         checksum = hashlib.sha256()
-        output = (folder / (table.name + ".jsonl")).open("xb") if folder else None
-        try:
-            stmt = sa.select(table).order_by(*table.primary_key.columns)
-            rows = await conn.stream(stmt)
-            async for row in rows.mappings():
-                line = encode(dict(row)) + b"\n"
-                checksum.update(line)
-                if output:
-                    output.write(line)
-                count += 1
-        finally:
-            if output:
-                output.close()
+        # Compare UTF-8 keys in byte order regardless of the server's collation.
+        order = [
+            sa.cast(col, sa.LargeBinary) if isinstance(col.type, sa.String) else col
+            for col in table.primary_key.columns
+        ]
+        stmt = sa.select(table).order_by(*order)
+        with (
+            archive.open(member(table), "w", force_zip64=True)
+            if archive
+            else nullcontext()
+        ) as output:
+            async with conn.stream(stmt) as rows:
+                async for row in rows.mappings():
+                    line = encode(dict(row)) + b"\n"
+                    checksum.update(line)
+                    if output:
+                        output.write(line)
+                    count += 1
         summary[table.name] = {"count": count, "sha256": checksum.hexdigest()}
     return summary
 
 
-async def insert(conn, folder):
-    await check(conn)
+async def insert(conn, archive):
     for table in TABLES:
         if await conn.scalar(sa.select(sa.func.count()).select_from(table)):
             raise ValueError("Target must be empty. Do not run seed before restore.")
     for table in TABLES:
         refs = [fk.parent.name for fk in table.foreign_keys if fk.column.table is table]
-        deferred = []
-        with (folder / (table.name + ".jsonl")).open("rb") as f:
-            for line in f:
+        with archive.open(member(table)) as stream:
+            for line in stream:
                 values = decode(table, line)
                 for key in refs:
-                    if values[key]:
-                        deferred.append((values["id"], key, values[key]))
-                        values[key] = None
-                await conn.execute(table.insert().values(**values))
-        for row, key, value in deferred:
-            await conn.execute(
-                table.update().where(table.c.id == row).values({key: value})
-            )
-    # Explicit positive primary keys advance both engines' next generated ID.
+                    values[key] = None
+                await conn.execute(table.insert(), values)
+        # A second pass avoids buffering unbounded threads and revision chains.
+        if refs:
+            with archive.open(member(table)) as stream:
+                for line in stream:
+                    row = json.loads(line)
+                    links = {k: row[k] for k in refs if row[k] is not None}
+                    if links:
+                        await conn.execute(
+                            table.update()
+                            .where(table.c.id == row["id"])
+                            .values(**links)
+                        )
     if (
         conn.dialect.name == "sqlite"
         and (await conn.execute(sa.text("PRAGMA foreign_key_check"))).first()
@@ -107,19 +151,29 @@ async def insert(conn, folder):
         raise ValueError("Foreign key check failed")
 
 
+def safe_name(name):
+    if (
+        "\\" in name
+        or ":" in name
+        or any(part in {"", ".", ".."} for part in name.split("/"))
+    ):
+        raise ValueError("Unsafe archive path")
+    return name
+
+
 def inventory(root):
     if not root.is_dir():
         raise ValueError("Missing source strategy directory")
     paths = {}
     for p in root.rglob("*"):
-        if p.is_symlink():
+        if p.is_symlink() or p.resolve() != p:
             raise ValueError("Links are not supported in backup data")
         if (
             p.is_file()
             and p.suffix not in {".lock", ".pyc"}
             and "__pycache__" not in p.parts
         ):
-            paths[p.relative_to(root).as_posix()] = digest(p)
+            paths[safe_name(p.relative_to(root).as_posix())] = digest(p)
     return paths
 
 
@@ -130,59 +184,98 @@ def compare(left, right, category):
     if mismatch:
         raise ValueError(
             f"{category} mismatch: "
-            + (",".join(mismatch) if category == "table" else str(len(mismatch)))
+            + (
+                ",".join(sorted(mismatch))
+                if category == "table"
+                else str(len(mismatch))
+            )
         )
 
 
-async def verify_nav(conn, root):
-    results = Base.metadata.tables["backtest_results"]
-    papers = Base.metadata.tables["paper_accounts"]
-    closes = Base.metadata.tables["portfolio_closes"]
-    counts = [0, 0]
+async def verify_refs(conn, root):
+    """Check DB references too: two copies of a missing file are not a match."""
+
+    def required(ref):
+        item = root / safe_name(ref)
+        if not item.is_file():
+            raise ValueError("Missing referenced strategy, result or media file")
+        return item
 
     def curve(ref):
-        file = (root / ref).resolve()
-        if not file.is_relative_to(root.resolve()):
-            raise ValueError("Invalid result path")
-        return json.loads(file.read_text("utf8"))
+        with required(ref).open("rb") as f:
+            return json.load(f)
 
-    for metrics, files in await conn.execute(
-        sa.select(results.c.metrics, results.c.files)
+    async with conn.stream(sa.select(Version.code_ref, Version.digest)) as rows:
+        async for ref, expected in rows:
+            required(ref + "/strategy.py")
+            if isinstance(root, Path) and fingerprint(root / ref) != expected:
+                raise ValueError("Strategy fingerprint mismatch")
+    async with conn.stream(sa.select(Media.id, Media.size)) as rows:
+        async for id, size in rows:
+            item = required("media/" + id)
+            actual = (
+                item.root.getinfo(item.at).file_size
+                if isinstance(item, ZipPath)
+                else item.stat().st_size
+            )
+            if size != actual:
+                raise ValueError("Media size mismatch")
+
+    backtests = closes = 0
+    async with conn.stream(sa.select(Result.metrics, Result.files)) as rows:
+        async for metrics, files in rows:
+            for ref in files.values():
+                required(ref)
+            if metrics["nav"] != curve(files["curve"])[-1]["nav"]:
+                raise ValueError("Backtest NAV does not match stored curve")
+            backtests += 1
+    stmt = sa.select(Close.metrics, Close.series_ref, Close.day).order_by(
+        Close.series_ref
+    )
+    previous = None
+    async with conn.stream(stmt) as rows:
+        async for metrics, ref, day in rows:
+            if ref != previous:
+                for name in ("positions", "trades", "ledger", "snapshot"):
+                    required(f"{ref}/{name}.json")
+                points = {p["date"]: p["nav"] for p in curve(ref + "/curve.json")}
+                previous = ref
+            if metrics["nav"] != points.get(day.isoformat()):
+                raise ValueError("Close NAV does not match stored curve")
+            closes += 1
+    papers = await conn.scalar(sa.select(sa.func.count(Paper.close_id)))
+    print(
+        "Exact NAV checks (backtests, closes, settled accounts)",
+        backtests,
+        closes,
+        papers,
+    )
+
+
+def scratch(backup_dir=None):
+    """Use an anonymous disk file in Compose, never its memory-backed /tmp."""
+    folder = Path(os.getenv("OIP_TRANSFER_DIR") or gettempdir()).resolve()
+    if folder.is_relative_to(strategy_dir()) or (
+        backup_dir and folder.is_relative_to(backup_dir)
     ):
-        if metrics["nav"] != curve(files["curve"])[-1]["nav"]:
-            raise ValueError("Backtest NAV does not match stored curve")
-        counts[0] += 1
-    statement = sa.select(
-        closes.c.metrics, closes.c.series_ref, closes.c.day
-    ).join_from(papers, closes, papers.c.close_id == closes.c.id)
-    for metrics, ref, day in await conn.execute(statement):
-        point = next(
-            p for p in curve(ref + "/curve.json") if p["date"] == day.isoformat()
-        )
-        if metrics["nav"] != point["nav"]:
-            raise ValueError("Account NAV does not match stored curve")
-        counts[1] += 1
-    print("Exact terminal NAV checks (backtests, accounts)", *counts)
+        raise ValueError("Keep transfer scratch separate from strategies and backups")
+    return TemporaryFile(dir=folder)
 
 
-def ensure_empty(path):
-    if path.exists() and any(path.iterdir()):
-        raise ValueError("Target strategy directory must be empty")
-    path.mkdir(parents=True, exist_ok=True)
-
-
-async def load(conn, folder, source, manifest):
+async def load(conn, archive, source, manifest):
     target = strategy_dir()
-    ensure_empty(target)
-    compare(manifest["files"], inventory(source), "file")
-    await insert(conn, folder)
+    if target.exists() and any(target.iterdir()):
+        raise ValueError("Target strategy directory must be empty")
+    await insert(conn, archive)
     compare(manifest["tables"], await export(conn), "table")
+    await verify_refs(conn, source)
+    target.mkdir(parents=True, exist_ok=True)
     for name in manifest["files"]:
-        dst = target / name
+        dst = target / safe_name(name)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / name, dst)
+        with (source / name).open("rb") as src, dst.open("xb") as out:
+            shutil.copyfileobj(src, out, 1024 * 1024)
     compare(manifest["files"], inventory(target), "file")
-    await verify_nav(conn, target)
 
 
 async def transfer(migrate=False):
@@ -199,85 +292,127 @@ async def transfer(migrate=False):
     url, options = database_settings(source_url)
     other = create_async_engine(url, connect_args=options)
     try:
-        with TemporaryDirectory() as tmp:
-            async with other.connect() as a, engine.begin() as b:
-                manifest = {
-                    "tables": await export(a, Path(tmp) if migrate else None),
-                    "files": inventory(source),
-                }
-                if migrate:
-                    await load(b, Path(tmp), source, manifest)
-                else:
-                    compare(manifest["tables"], await export(b), "table")
-                    compare(manifest["files"], inventory(strategy_dir()), "file")
-                    await verify_nav(b, strategy_dir())
-                for name, r in manifest["tables"].items():
-                    print(name, r["count"], "OK")
-                print("Verified files", len(manifest["files"]))
+        async with other.connect() as a, engine.begin() as b:
+            await check(a, b)
+            files = inventory(source)
+            if migrate:
+                with scratch() as tmp, ZipFile(tmp, "w") as archive:
+                    tables = await export(a, archive)
+                    await load(b, archive, source, {"tables": tables, "files": files})
+            else:
+                tables = await export(a)
+                compare(tables, await export(b), "table")
+                compare(files, inventory(strategy_dir()), "file")
+                await verify_refs(b, strategy_dir())
+            for name, result in tables.items():
+                print(name, result["count"], "OK")
+            print("Verified files", len(files))
     finally:
         await other.dispose()
         await engine.dispose()
 
 
-async def backup(directory):
+def identity(key_file, directory):
+    path = key_file.resolve()
+    if any(path.is_relative_to(p) for p in (ROOT, strategy_dir(), directory)):
+        raise ValueError("Keep the key separate from code, strategies and backups")
+    if not path.is_file() or (path.stat().st_mode & 0o222 and os.access(path, os.W_OK)):
+        raise ValueError("Mount the age identity as a read-only key file")
+    try:
+        lines = [
+            s.strip()
+            for s in path.read_text("ascii").splitlines()
+            if s.strip() and not s.startswith("#")
+        ]
+        (key,) = lines
+        return pyrage.x25519.Identity.from_str(key)
+    except (ValueError, pyrage.IdentityError):
+        raise ValueError("Invalid age identity") from None
+
+
+async def backup(directory, key_file=KEY_FILE, *, no_encrypt=False):
     directory = directory.resolve()
     if directory.is_relative_to(ROOT) or directory.is_relative_to(strategy_dir()):
         raise ValueError("Keep backups outside the repository and strategy tree")
+    recipient = None if no_encrypt else identity(key_file, directory).to_public()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     when = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    dest = directory / ("oip-" + when + ".zip")
+    dest = directory / ("oip-" + when + (".zip.age" if recipient else ".zip"))
+    partial = dest.with_suffix(".partial")
     try:
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            async with engine.connect() as conn:
-                summary = await export(conn, root)
-                await verify_nav(conn, strategy_dir())
-            files = inventory(strategy_dir())
-            with ZipFile(
-                dest.with_suffix(".partial"), "x", compression=ZIP_DEFLATED
-            ) as archive:
-                for p in root.glob("*.jsonl"):
-                    archive.write(p, "db/" + p.name)
+        with scratch(directory) as tmp:
+            with ZipFile(tmp, "w", compression=ZIP_DEFLATED) as archive:
+                async with engine.connect() as conn:
+                    await check(conn)
+                    summary = await export(conn, archive)
+                    files = inventory(strategy_dir())
+                    await verify_refs(conn, strategy_dir())
                 for name in files:
                     archive.write(strategy_dir() / name, "files/" + name)
                 archive.writestr(
                     "manifest.json",
                     encode(
                         {
-                            "revision": REVISION,
+                            "revision": head(),
                             "utc": when,
                             "tables": summary,
                             "files": files,
                         }
                     ),
                 )
-            dest.with_suffix(".partial").rename(dest)
+            tmp.seek(0)
+            with partial.open("xb") as output:
+                if recipient:
+                    pyrage.encrypt_io(tmp, output, [recipient])
+                else:
+                    shutil.copyfileobj(tmp, output, 1024 * 1024)
+            partial.rename(dest)
             print(dest)
+            return dest
     finally:
+        partial.unlink(missing_ok=True)
         await engine.dispose()
 
 
-async def restore(file):
+def verify_archive(archive):
+    manifest = json.loads(archive.read("manifest.json"))
+    expected = {"manifest.json"} | {member(t) for t in TABLES}
+    expected.update("files/" + safe_name(n) for n in manifest["files"])
+    names = archive.namelist()
+    if set(names) != expected or len(names) != len(expected):
+        raise ValueError("Missing, duplicate or unexpected archive member")
+    root = ZipPath(archive, "files/")
+    for name, checksum in manifest["files"].items():
+        if digest(root / name) != checksum:
+            raise ValueError("Archive file mismatch")
+    tables = {}
+    for table in TABLES:
+        checksum, count = hashlib.sha256(), 0
+        with archive.open(member(table)) as f:
+            for line in f:
+                checksum.update(line)
+                count += 1
+        tables[table.name] = {"count": count, "sha256": checksum.hexdigest()}
+    compare(manifest["tables"], tables, "table")
+    return root, manifest
+
+
+async def restore(file, key_file=KEY_FILE, *, allow_plaintext=False):
+    file = file.resolve()
     try:
-        with TemporaryDirectory() as tmp, ZipFile(file) as archive:
-            root = Path(tmp)
-            manifest = json.loads(archive.read("manifest.json"))
-            if manifest["revision"] != REVISION:
-                raise ValueError("Unexpected backup version")
-            (root / "files").mkdir()
-            for name in archive.namelist():
-                path = (root / name).resolve()
-                if (
-                    not path.is_relative_to(root.resolve())
-                    or "\\" in name
-                    or ":" in name
-                ):
-                    raise ValueError("Unsafe archive path")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(name) as src, path.open("xb") as dest:
-                    shutil.copyfileobj(src, dest)
-            async with engine.begin() as conn:
-                await load(conn, root / "db", root / "files", manifest)
-            print("Restored and verified", manifest["utc"])
+        with (
+            file.open("rb") as src,
+            nullcontext(src) if allow_plaintext else scratch(file.parent) as tmp,
+        ):
+            if not allow_plaintext:
+                key = identity(key_file, file.parent)
+                pyrage.decrypt_io(src, tmp, [key])
+                tmp.seek(0)
+            with ZipFile(tmp) as archive:
+                root, manifest = verify_archive(archive)
+                async with engine.begin() as conn:
+                    await check(manifest["revision"], conn)
+                    await load(conn, archive, root, manifest)
+                print("Restored and verified", manifest["utc"])
     finally:
         await engine.dispose()

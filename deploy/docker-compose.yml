@@ -102,6 +102,8 @@ services:
       OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
+      # Anonymous, disk-backed scratch files for offline transfer commands.
+      OIP_TRANSFER_DIR: /logs
       OIP_MEDIA_TOTAL_MB: ${OIP_MEDIA_TOTAL_MB:-5120}
       OIP_AI_URL: ${OIP_AI_URL:-}
       OIP_AI_KEY: ${OIP_AI_KEY:-}

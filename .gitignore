@@ -20,6 +20,8 @@ dist/
 runtime-logs/
 *.log.*
 *.zip
+*.age
+*.agekey
 *.partial
 *.pem
 *.key
