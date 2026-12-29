@@ -297,6 +297,26 @@ async def test_mismatch_and_missing_sources(sample):
     assert not list((root / "out").iterdir())
 
 
+async def test_target_revision_and_schema_drift(sample):
+    root, key, use_target = sample
+    file = await transfer.backup(root / "out", key)
+    use_target()
+    stamp = sa.text("UPDATE alembic_version SET version_num=:revision")
+    async with transfer.engine.begin() as conn:
+        await conn.execute(stamp, {"revision": "other"})
+    expected = f"source={transfer.head()}, target=other, head={transfer.head()}"
+    with pytest.raises(ValueError, match=expected):
+        await transfer.transfer()
+    with pytest.raises(ValueError, match=expected):
+        await transfer.restore(file, key)
+    async with transfer.engine.begin() as conn:
+        await conn.execute(stamp, {"revision": transfer.head()})
+        await conn.execute(sa.text("ALTER TABLE users ADD COLUMN untracked TEXT"))
+    with pytest.raises(ValueError, match="table mismatch: users"):
+        await transfer.restore(file, key)
+    assert not (root / "target").exists()
+
+
 @pytest.mark.parametrize(
     "fault", ["revision", "table", "missing", "checksum", "unsafe"]
 )
@@ -312,9 +332,12 @@ async def test_archive_preflight(sample, fault):
             manifest["files"]["../outside"] = "no"
         dst.writestr("manifest.json", json.dumps(manifest))
         for name in src.namelist():
-            if name == "manifest.json" or (
-                fault == "missing" and name == "files/media/picture"
-            ):
+            if name == "manifest.json":
+                continue
+            if fault == "missing" and name == "files/media/picture":
+                continue
+            if fault == "revision" and name == "db/alerts.jsonl":
+                # Older releases also lack tables added by later migrations.
                 continue
             data = src.read(name)
             if (fault == "checksum" and name == "files/media/picture") or (
@@ -325,7 +348,7 @@ async def test_archive_preflight(sample, fault):
     use_target()
     before = transfer.digest(root / "target.db")
     message = {
-        "revision": "source=old",
+        "revision": f"source=old, target={transfer.head()}, head={transfer.head()}",
         "missing": "Missing",
         "checksum": "file mismatch",
         "table": "table mismatch",

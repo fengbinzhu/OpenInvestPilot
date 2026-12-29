@@ -384,8 +384,7 @@ async def backup(directory, key_file=KEY_FILE, *, no_encrypt=False):
         await engine.dispose()
 
 
-def verify_archive(archive):
-    manifest = json.loads(archive.read("manifest.json"))
+def verify_archive(archive, manifest):
     expected = {"manifest.json"} | {member(t) for t in TABLES}
     expected.update("files/" + safe_name(n) for n in manifest["files"])
     names = archive.namelist()
@@ -404,7 +403,7 @@ def verify_archive(archive):
                 count += 1
         tables[table.name] = {"count": count, "sha256": checksum.hexdigest()}
     compare(manifest["tables"], tables, "table")
-    return root, manifest
+    return root
 
 
 async def restore(file, key_file=KEY_FILE, *, allow_plaintext=False):
@@ -419,9 +418,11 @@ async def restore(file, key_file=KEY_FILE, *, allow_plaintext=False):
                 pyrage.decrypt_io(src, tmp, [key])
                 tmp.seek(0)
             with ZipFile(tmp) as archive:
-                root, manifest = verify_archive(archive)
+                manifest = json.loads(archive.read("manifest.json"))
                 async with engine.begin() as conn:
+                    # An older revision can have a different set of table members.
                     await check(manifest["revision"], conn)
+                    root = verify_archive(archive, manifest)
                     await load(conn, archive, root, manifest)
                 print("Restored and verified", manifest["utc"])
     finally:
