@@ -4,7 +4,7 @@
 
 | npm 包 | 版本 | 网站字体 | 处理 |
 | --- | --- | --- | --- |
-| `geist` | 6.0.1 | OIP Sans | Latin，wght 400–600 |
+| `geist` | 6.0.1 | OIP Sans | Latin 和 Geist Extra 的界面箭头，wght 400–600 |
 | `newsreader` | 6.0.2 | OIP Serif | Latin，opsz 72、wght 450 静态化 |
 | `noto-sans-sc` | 6.0.1 | OIP Han Sans | 横排字形，wght 400–600。界面字单独打包，完整字库按需分片 |
 | `noto-serif-sc` | 6.0.1 | OIP Han Serif | 横排界面字，wght 600 静态化 |
@@ -21,4 +21,4 @@ python -m pip install fonttools==4.69.1 brotli==1.2.1
 python scripts/build_fonts.py PACKS
 ```
 
-脚本会核对来源包摘要，更新字体、许可及 `fonts.css`。部署与日常测试无需安装字体工具。
+脚本会核对来源包摘要，更新字体、许可、`fonts.css` 和首页预加载路径。部署与日常测试无需安装字体工具。
