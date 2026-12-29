@@ -35,7 +35,9 @@ def stop(proc):
 
 @pytest.fixture
 def workspace():
-    with TemporaryDirectory(prefix="oip-synthetic-browser-") as folder:
+    with TemporaryDirectory(
+        prefix="oip-synthetic-browser-", ignore_cleanup_errors=True
+    ) as folder:
         yield Path(folder)
 
 
