@@ -52,6 +52,9 @@ async def sample(schema, tmp_path, monkeypatch):
     code.mkdir(parents=True)
     (code / "strategy.py").write_text("# Synthetic\n")
     (source / "ignore.lock").touch()
+    saved = source / "evolve/e/0"
+    saved.mkdir(parents=True)
+    shutil.copyfile(code / "strategy.py", saved / "strategy.py")
     (source / "media").mkdir()
     picture = secrets.token_bytes(150000)
     (source / "media/picture").write_bytes(picture)
@@ -113,10 +116,24 @@ async def sample(schema, tmp_path, monkeypatch):
             favorite=True,
         )
         await add(
+            db.Job,
+            id="e",
+            kind="evolve",
+            owner="u",
+            version_id="a",
+            status="succeeded",
+            inputs={},
+            snapshot={"items": [{"n": 0}, {"n": 1, "error": "No code"}]},
+        )
+        (code / "metrics.json").write_text(json.dumps(metrics))
+        await add(
             db.Result,
             job_id="j",
             metrics=metrics,
-            files={"curve": "example/v1/curve.json"},
+            files={
+                "curve": "example/v1/curve.json",
+                "metrics": "example/v1/metrics.json",
+            },
         )
         await add(
             db.Close,
@@ -193,6 +210,7 @@ async def test_migrate_and_verify(sample):
         await transfer.restore(file, allow_plaintext=True)
     await transfer.transfer()
     assert not (root / "target/ignore.lock").exists()
+    assert (root / "target/evolve/e/0/strategy.py").is_file()
     async with transfer.engine.connect() as conn:
         assert (
             await conn.scalar(
@@ -280,6 +298,17 @@ async def test_mismatch_and_missing_sources(sample):
     with pytest.raises(ValueError, match="NAV"):
         await transfer.backup(root / "out", key)
     curve.write_bytes(original)
+    saved = root / "source/evolve/e/0/strategy.py"
+    saved.unlink()
+    with pytest.raises(ValueError, match="Missing referenced"):
+        await transfer.backup(root / "out", key)
+    shutil.copyfile(code, saved)
+    report = root / "source/example/v1/metrics.json"
+    original = report.read_bytes()
+    report.write_text('{"nav":0}')
+    with pytest.raises(ValueError, match="NAV"):
+        await transfer.backup(root / "out", key)
+    report.write_bytes(original)
     media = root / "source/media/picture"
     media.write_bytes(b"short")
     with pytest.raises(ValueError, match="Media size"):

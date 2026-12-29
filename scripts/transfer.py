@@ -18,7 +18,7 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from oip.config import ROOT, database_settings, strategy_dir
-from oip.db import Base, Close, Media, Paper, Result, Version, engine
+from oip.db import Base, Close, Job, Media, Paper, Result, Version, engine
 from oip.strategy import fingerprint
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -211,7 +211,7 @@ async def verify_refs(conn, root):
             raise ValueError("Missing referenced strategy, result or media file")
         return item
 
-    def curve(ref):
+    def document(ref):
         with required(ref).open("rb") as f:
             return json.load(f)
 
@@ -231,12 +231,23 @@ async def verify_refs(conn, root):
             if size != actual:
                 raise ValueError("Media size mismatch")
 
+    stmt = sa.select(Job.id, Job.snapshot).where(Job.kind == "evolve")
+    async with stream_rows(conn, stmt) as rows:
+        async for job, state in rows:
+            for item in state["items"]:
+                # A failed model response may not have produced any code.
+                if not item["n"] or not item.get("error"):
+                    required(f"evolve/{job}/{item['n']}/strategy.py")
+
     backtests = closes = 0
     async with stream_rows(conn, sa.select(Result.metrics, Result.files)) as rows:
         async for metrics, files in rows:
             for ref in files.values():
                 required(ref)
-            if metrics["nav"] != curve(files["curve"])[-1]["nav"]:
+            nav = document(files["curve"])[-1]["nav"]
+            if metrics["nav"] != nav or (
+                "metrics" in files and document(files["metrics"])["nav"] != nav
+            ):
                 raise ValueError("Backtest NAV does not match stored curve")
             backtests += 1
     stmt = sa.select(Close.metrics, Close.series_ref, Close.day).order_by(
@@ -248,7 +259,7 @@ async def verify_refs(conn, root):
             if ref != previous:
                 for name in ("positions", "trades", "ledger", "snapshot"):
                     required(f"{ref}/{name}.json")
-                points = {p["date"]: p["nav"] for p in curve(ref + "/curve.json")}
+                points = {p["date"]: p["nav"] for p in document(ref + "/curve.json")}
                 previous = ref
             if metrics["nav"] != points.get(day.isoformat()):
                 raise ValueError("Close NAV does not match stored curve")
