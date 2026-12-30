@@ -1,10 +1,38 @@
-# 第三方登录
+# 登录、邮箱和人机验证
 
-支持 Google、Microsoft、GitHub 和 Apple。每个渠道填好凭据并重启 API 后，登录按钮自动启用。没有填写的渠道显示“即将开放”。用户名和密码登录不受影响。
+## 邮箱与密码
 
-## 通用设置
+`OIP_MAIL_HOST` 为空时，使用用户名和密码注册。开通邮件后，新用户先验证邮箱，再设置公开的用户名和密码。已有用户可继续用用户名登录，也可绑定邮箱后用邮箱登录。邮箱只去除首尾空白并转成小写，保留点号和加号后缀。仅接受不超过 254 个字符的 ASCII 地址。
 
-在 `.env` 中设置 `OIP_PUBLIC_URL`，填写用户在浏览器里打开的网站地址，不带末尾斜杠，例如 `https://openinvestpilot.ai`。登录必须从这个地址发起，用其他地址打开时，页面会提示正确地址。除本机外必须使用 HTTPS。
+验证码为 6 位数字，有效期 10 分钟。同一用途只认最新一封，最多输错 5 次。请求编号、用途和邮箱要同时匹配。系统只保存验证码的 HMAC 摘要。每个邮箱 60 秒一次、每小时 5 次，每个来源每小时 20 次。发码响应不透露邮箱是否注册。已注册邮箱再次申请注册会收到账号提醒，未注册邮箱申请找回不会收到邮件。
+
+绑定或更换需要验证新邮箱，有密码的用户更换或移除还要输入当前密码。移除邮箱会关闭换仓邮件。设置或重置密码会注销全部设备并作废其他验证码。邮箱变更提醒发往原地址，密码变更提醒发往已验证的地址。
+
+发信设置、域名验证和试发命令见[部署指南](deploy.md)。换仓邮件需要单独启动 `python -m oip.mail`，Compose 已包含该服务。
+
+## Cloudflare Turnstile
+
+在 Turnstile 创建站点并登记允许的实际主机名。将 `OIP_PUBLIC_URL` 设为站点根地址。`OIP_TURNSTILE_SITE` 是公开站点密钥，`OIP_TURNSTILE_SECRET` 只交给 API，两项一起填写或一起留空。浏览器和 API 需允许通过 HTTPS 访问 `challenges.cloudflare.com`。
+
+密码登录、注册和发码（包括登录后绑定）分别校验 `login`、`register` 和 `send_code`，核对主机名。令牌只能用一次。验证失败或服务不可达都要重新验证。临时关闭时同时清空两项，执行 `dc up -d --no-deps --force-recreate api` 和 `dc restart nginx`，保留登录限速。服务恢复后填回密钥并重新创建 API。
+
+本机验收用 `scripts/account_preview.py` 的假组件、假校验服务和假 SMTP。生产环境拒绝[官方测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)。服务端按 [Siteverify 说明](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)校验，并在数据库中短期保留已用令牌摘要。
+
+### 本机验收
+
+在仓库根目录，用项目的 Python 运行下列命令。选择新的空目录和空闲端口，目录中只放合成数据和测试邮件。
+
+```powershell
+python scripts/account_preview.py --directory D:\oip-account-check --port 8816
+```
+
+打开 `http://127.0.0.1:8816/#A-Shares/trend`，用 `example.test` 地址注册。验证码在所选目录的 `mail/*.eml` 中。可加 `--no-mail` 或 `--no-turnstile` 分别关闭两项。按 Ctrl+C 结束。每次启动生成新密钥，旧会话、验证码和退订链接会失效。
+
+## 第三方登录
+
+Google、Microsoft、GitHub 和 Apple 按渠道配置，微信显示“即将开放”。第三方登录不经过 Turnstile。
+
+在受限配置文件中设置 `OIP_PUBLIC_URL`，填写用户在浏览器里打开的网站地址，不带末尾斜杠，例如 `https://openinvestpilot.ai`。登录必须从这个地址发起，用其他地址打开时，页面会提示正确地址。除本机外必须使用 HTTPS。
 
 在各平台登记的回调地址为：
 
@@ -15,9 +43,9 @@
 <OIP_PUBLIC_URL>/api/auth/apple/callback
 ```
 
-凭据只写入 `.env`，不要提交到仓库。服务器需要能访问各平台的接口。
+凭据只写入受限配置文件，不要提交到仓库。服务器需要能访问各平台的接口。
 
-## 各平台凭据
+### 各平台凭据
 
 | 渠道 | 申请位置 | 需要填写 |
 | --- | --- | --- |
@@ -30,9 +58,9 @@ Google、Microsoft 和 GitHub 可以在本机测试，将 `OIP_PUBLIC_URL` 设�
 
 一个渠道的几项设置要么都填，要么都留空。只填一部分时，API 不会启动，并提示缺少的设置。
 
-## 账号规则
+### 账号规则
 
 - 首次使用第三方登录时会创建新账号，并提示设置昵称。GitHub 用户默认沿用 GitHub 登录名，其他渠道分配一个随机用户名。
 - 已有账号先用密码登录，再点右上角头像，在“登录方式”中绑定。平台不会按邮箱自动合并账号。
 - 一个第三方账号只能绑定一个用户。没有设置密码的账号，不能解绑最后一种登录方式。
-- 平台只保存登录渠道和对方平台的账号编号，不保存邮箱、头像或访问令牌。
+- 只请求登录所需的身份信息。支持 OpenID 的渠道只请求 `openid`，GitHub 不申请邮箱权限。只保存渠道和对方账号编号，不按邮箱合并。第三方用户自行绑定邮箱后，可通过找回密码设置密码。

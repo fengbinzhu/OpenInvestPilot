@@ -77,7 +77,33 @@ async def sample(schema, tmp_path, monkeypatch):
         async def add(model, **values):
             await conn.execute(sa.insert(model), values)
 
-        await add(db.User, id="u", username="synthetic", password_hash="")
+        await add(
+            db.User,
+            id="u",
+            username="synthetic",
+            password_hash="",
+            email="transfer@example.test",
+            email_verified=db.now(),
+            mail_language="zh",
+            mail_subscription="sub",
+        )
+        await add(db.MailQuota, id=1, day=day, used=4)
+        await add(db.TurnstileToken, digest="token-hash", expires=db.now())
+        await add(
+            db.MailCode,
+            purpose="bind",
+            email="new@example.test",
+            user_id="u",
+            digest="code-hash",
+            source="source-hash",
+            expires=db.now(),
+        )
+        await add(
+            db.RebalanceMail,
+            owner="u",
+            day=day,
+            items=[{"id": "example", "name": "Test", "buys": 2, "sells": 1}],
+        )
         await add(db.Identity, provider="sample", subject="external", user_id="u")
         await add(
             db.Wallet, owner="u", initial=100000, cash=50000, rate=Decimal("7.123456")
@@ -220,6 +246,14 @@ async def test_migrate_and_verify(sample):
             == "z"
         )
         assert await conn.scalar(sa.select(db.Comment.text)) == "legacy"
+        assert await conn.scalar(sa.select(db.User.email)) == "transfer@example.test"
+        assert await conn.scalar(sa.select(db.User.email_verified))
+        assert await conn.scalar(sa.select(db.User.mail_subscription)) == "sub"
+        assert await conn.scalar(sa.select(db.User.mail_language)) == "zh"
+        assert await conn.scalar(sa.select(db.MailQuota.used)) == 4
+        assert await conn.scalar(sa.select(db.MailCode.digest)) == "code-hash"
+        assert await conn.scalar(sa.select(db.TurnstileToken.digest)) == "token-hash"
+        assert (await conn.scalar(sa.select(db.RebalanceMail.items)))[0]["buys"] == 2
         assert await conn.scalar(sa.select(db.Project.deleted))
         assert await conn.scalar(sa.select(db.Paper.proceeds)) == 50001
         assert await conn.scalar(sa.select(db.SoldInvestment.proceeds)) == 122

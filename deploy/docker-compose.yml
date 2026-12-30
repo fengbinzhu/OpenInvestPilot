@@ -15,8 +15,7 @@ x-db-ca: &db-ca
   target: /run/oip-ca
   read_only: true
   volume: {subpath: ca.pem, nocopy: true}
-x-env: &env
-  <<: *market
+x-connection: &connection
   OIP_DB_HOST: mysql
   OIP_DB_TLS: bundled
   OIP_DB_CA: /run/oip-ca
@@ -24,6 +23,8 @@ x-env: &env
   OIP_DB_USER: oip
   OIP_DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
   OIP_ENV: ${OIP_ENV:-development}
+x-env: &env
+  <<: [*market, *connection]
   OIP_STRATEGY_DIR: /strategies
   OIP_DISPATCH: offline
   OIP_ASOF: ${OIP_ASOF:-}
@@ -38,6 +39,16 @@ x-env: &env
   OIP_GENERATION_TIMEOUT: ${OIP_GENERATION_TIMEOUT:-21600}
   OIP_GENERATOR_CMD: ${OIP_GENERATOR_CMD:-}
   OIP_SHA: ${OIP_SHA:-unknown}
+x-mail: &mail
+  OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
+  OIP_PUBLIC_URL: ${OIP_PUBLIC_URL:-}
+  OIP_MAIL_HOST: ${OIP_MAIL_HOST:-}
+  OIP_MAIL_PORT: ${OIP_MAIL_PORT:-587}
+  OIP_MAIL_SECURITY: ${OIP_MAIL_SECURITY:-starttls}
+  OIP_MAIL_USER: ${OIP_MAIL_USER:-}
+  OIP_MAIL_PASSWORD: ${OIP_MAIL_PASSWORD:-}
+  OIP_MAIL_FROM: ${OIP_MAIL_FROM:-}
+  OIP_MAIL_DAILY: ${OIP_MAIL_DAILY:-500}
 x-probe: &probe
   interval: 5s
   timeout: 4s
@@ -109,8 +120,9 @@ services:
     restart: unless-stopped
     networks: [private,front]
     environment:
-      <<: *env
-      OIP_SECRET_KEY: ${OIP_SECRET_KEY:?set OIP_SECRET_KEY}
+      <<: [*env, *mail]
+      OIP_TURNSTILE_SITE: ${OIP_TURNSTILE_SITE:-}
+      OIP_TURNSTILE_SECRET: ${OIP_TURNSTILE_SECRET:-}
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
       # Anonymous, disk-backed scratch files for offline transfer commands.
@@ -121,7 +133,6 @@ services:
       OIP_AI_MODEL: ${OIP_AI_MODEL:-}
       OIP_AI_DAILY: ${OIP_AI_DAILY:-100}
       OIP_EVOLVE_DAILY: ${OIP_EVOLVE_DAILY:-3}
-      OIP_PUBLIC_URL: ${OIP_PUBLIC_URL:-}
       OIP_GOOGLE_ID: ${OIP_GOOGLE_ID:-}
       OIP_GOOGLE_SECRET: ${OIP_GOOGLE_SECRET:-}
       OIP_MICROSOFT_ID: ${OIP_MICROSOFT_ID:-}
@@ -139,6 +150,23 @@ services:
     healthcheck:
       <<: *probe
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health',timeout=3)"]
+  mail:
+    <<: *app
+    command: ["python","-m","oip.mail"]
+    restart: unless-stopped
+    networks: [private, front]
+    environment:
+      <<: [*connection, *mail]
+      OIP_HEARTBEAT: "1"
+      OIP_LOG_DIR: /logs
+    volumes:
+      - *db-ca
+      - logs:/logs
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.runtime","mail"]
   queue:
     <<: *scheduler
     command: ["python","-m","oip.worker"]
@@ -161,6 +189,10 @@ services:
       test: ["CMD","python","-m","oip.runtime","evolve"]
   daily:
     <<: *scheduler
+    environment:
+      <<: *env
+      # Only the on/off signal is needed to enqueue a digest.
+      OIP_MAIL_HOST: ${OIP_MAIL_HOST:-}
     command: ["python","-m","oip.daily","watch"]
     healthcheck:
       <<: *probe

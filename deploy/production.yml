@@ -7,6 +7,8 @@ services:
     environment: {OIP_ENV: production}
   evolve:
     environment: {OIP_ENV: production}
+  mail:
+    environment: {OIP_ENV: production}
   api:
     environment:
       OIP_ENV: production

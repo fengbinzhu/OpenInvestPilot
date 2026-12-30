@@ -542,24 +542,92 @@ paths:
         '200': {description: Cash and trades newest first or complete daily USD changes and benchmark sessions for pnl or selected day contributions}
         '404': {description: No account history for this day}
         '503': {description: Portfolio files unavailable}
+  /auth/settings:
+    get:
+      security: []
+      operationId: oip.api.accounts.settings
+      responses:
+        '200': {description: Whether mail is available and the public Turnstile widget configuration}
   /auth/register:
     post:
       security: []
-      operationId: oip.api.handlers.register
+      operationId: oip.api.accounts.register
       parameters: [{$ref: '#/components/parameters/CSRF'}]
-      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+      requestBody: {$ref: '#/components/requestBodies/Registration'}
       responses:
         '201': {$ref: '#/components/responses/Account'}
+        '400': {description: Invalid or unverified credentials}
         '409': {description: Username taken}
+        '503': {description: Verification unavailable}
   /auth/login:
     post:
       security: []
-      operationId: oip.api.handlers.login
+      operationId: oip.api.accounts.login
       parameters: [{$ref: '#/components/parameters/CSRF'}]
-      requestBody: {$ref: '#/components/requestBodies/Credentials'}
+      requestBody: {$ref: '#/components/requestBodies/Login'}
       responses:
         '200': {$ref: '#/components/responses/Account'}
+        '400': {description: Invalid input or verification}
         '401': {description: Invalid credentials}
+        '503': {description: Verification unavailable}
+  /auth/code:
+    post:
+      security: []
+      operationId: oip.api.accounts.request_code
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/CodeRequest'}
+      responses:
+        '200': {description: Opaque request_id for either outcome}
+        '400': {description: Invalid address or verification}
+        '429': {description: Rate limit reached}
+        '503': {description: Verification unavailable}
+  /auth/reset:
+    post:
+      security: []
+      operationId: oip.api.accounts.reset
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/ResetPassword'}
+      responses:
+        '200': {description: Password changed and sessions revoked}
+        '400': {description: Invalid or expired code}
+  /me/email/code:
+    post:
+      operationId: oip.api.accounts.bind_code
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/BindCode'}
+      responses:
+        '200': {description: Opaque request_id for either outcome}
+        '400': {description: Invalid address or verification}
+        '429': {description: Rate limit reached}
+        '503': {description: Verification unavailable}
+  /me/email:
+    get:
+      operationId: oip.api.accounts.mailbox
+      responses:
+        '200': {description: Your verified address and current email settings}
+    post:
+      operationId: oip.api.accounts.bind
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/BindEmail'}
+      responses:
+        '200': {description: Verified and bound}
+        '400': {description: Invalid password or code}
+  /me/email/remove:
+    post:
+      operationId: oip.api.accounts.remove
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/RemoveEmail'}
+      responses:
+        '200': {description: Address removed and mail disabled}
+        '400': {description: Invalid password or address}
+  /me/rebalance-mail:
+    post:
+      operationId: oip.api.accounts.subscribe
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/RebalanceMail'}
+      responses:
+        '200': {description: Mail preference saved}
+        '409': {description: Verify your email first}
   /auth/providers:
     get:
       security: []
@@ -879,17 +947,115 @@ components:
       schema: {type: string, enum: [browser]}
       description: Same-origin custom header required on every mutation. CORS disabled.
   requestBodies:
-    Credentials:
+    Registration:
       required: true
       content:
         application/json:
           schema:
             type: object
+            x-sensitive: true
             required: [username, password]
             additionalProperties: false
             properties:
               username: {type: string, pattern: '^[a-zA-Z0-9_]{2,32}$'}
-              password: {type: string, minLength: 8, maxLength: 128, writeOnly: true}
+              password: {$ref: '#/components/schemas/FormPassword'}
+              email: {$ref: '#/components/schemas/FormEmail'}
+              request_id: {$ref: '#/components/schemas/FormRequestId'}
+              code: {$ref: '#/components/schemas/FormCode'}
+              turnstile: {$ref: '#/components/schemas/FormTurnstile'}
+    Login:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            required: [username, password]
+            additionalProperties: false
+            properties:
+              username: {type: string, minLength: 1, maxLength: 320}
+              password: {$ref: '#/components/schemas/FormPassword'}
+              turnstile: {$ref: '#/components/schemas/FormTurnstile'}
+    CodeRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            required: [purpose, email]
+            additionalProperties: false
+            properties:
+              purpose: {type: string, enum: [register, reset]}
+              email: {$ref: '#/components/schemas/FormEmail'}
+              language: {$ref: '#/components/schemas/FormLanguage'}
+              turnstile: {$ref: '#/components/schemas/FormTurnstile'}
+    ResetPassword:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            required: [email, request_id, code, password]
+            additionalProperties: false
+            properties:
+              email: {$ref: '#/components/schemas/FormEmail'}
+              request_id: {$ref: '#/components/schemas/FormRequestId'}
+              code: {$ref: '#/components/schemas/FormCode'}
+              password: {$ref: '#/components/schemas/FormPassword'}
+              language: {$ref: '#/components/schemas/FormLanguage'}
+    BindCode:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            required: [email]
+            additionalProperties: false
+            properties:
+              email: {$ref: '#/components/schemas/FormEmail'}
+              language: {$ref: '#/components/schemas/FormLanguage'}
+              turnstile: {$ref: '#/components/schemas/FormTurnstile'}
+    BindEmail:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            required: [email, request_id, code]
+            additionalProperties: false
+            properties:
+              email: {$ref: '#/components/schemas/FormEmail'}
+              request_id: {$ref: '#/components/schemas/FormRequestId'}
+              code: {$ref: '#/components/schemas/FormCode'}
+              password: {$ref: '#/components/schemas/FormPassword'}
+              language: {$ref: '#/components/schemas/FormLanguage'}
+    RemoveEmail:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            additionalProperties: false
+            properties:
+              password: {$ref: '#/components/schemas/FormPassword'}
+              language: {$ref: '#/components/schemas/FormLanguage'}
+    RebalanceMail:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            x-sensitive: true
+            required: [enabled]
+            additionalProperties: false
+            properties:
+              enabled: {type: boolean}
+              language: {$ref: '#/components/schemas/FormLanguage'}
   responses:
     Generation:
       description: Generator state and resulting private version and automatic backtest IDs
@@ -912,6 +1078,12 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Job'}
   schemas:
+    FormPassword: {type: string, minLength: 8, maxLength: 128, writeOnly: true}
+    FormEmail: {type: string, maxLength: 320}
+    FormRequestId: {type: string, pattern: '^[0-9a-f]{32}$'}
+    FormCode: {type: string, pattern: '^[0-9]{6}$', writeOnly: true}
+    FormTurnstile: {type: string, maxLength: 2048, writeOnly: true}
+    FormLanguage: {type: string, enum: [zh, en]}
     Post:
       type: object
       properties:

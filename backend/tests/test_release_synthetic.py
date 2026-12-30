@@ -50,6 +50,9 @@ async def test_page_files():
         files = re.findall(r'(?:src|href)="(/web/[^"]+)"', page.text)
         assert page.headers["cache-control"] == "no-cache"
         assert page.headers["x-content-type-options"] == "nosniff"
+        # Only the signed confirmation page needs this script.
+        assert "/web/unsubscribe.js" not in files
+        files.append("/web/unsubscribe.js")
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.split("/")[2] for f in files
         }
@@ -89,7 +92,7 @@ async def test_page_files():
         assert missing.headers["cache-control"] == "no-cache"
 
 
-@pytest.mark.parametrize("route", ["register", "login"])
+@pytest.mark.parametrize("route", ["register", "login", "code", "reset"])
 async def test_auth_rate_limit(monkeypatch, route):
     async with Session.begin() as db:
         await db.execute(delete(AuthAttempt))

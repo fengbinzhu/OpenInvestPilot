@@ -52,6 +52,53 @@ class User(Base):
     nickname: Mapped[str | None]
     alerts: Mapped[bool] = mapped_column(default=True, server_default="1")
 
+    email: Mapped[str | None] = mapped_column(String(254), index=True, unique=True)
+    email_verified: Mapped[datetime | None]
+    mail_language: Mapped[str | None] = mapped_column(String(2))
+    # A fresh subscription on opt-in also invalidates links from older emails.
+    mail_subscription: Mapped[str | None]
+
+
+class MailCode(Base):
+    __tablename__ = "mail_codes"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    purpose: Mapped[str]
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
+    digest: Mapped[str]
+    source: Mapped[str] = mapped_column(index=True)
+    errors: Mapped[int] = mapped_column(default=0)
+    expires: Mapped[datetime]
+    created: Mapped[datetime] = mapped_column(default=now, index=True)
+
+
+class MailQuota(Base):
+    """One row coordinates the rolling limits and the daily budget across processes."""
+
+    __tablename__ = "mail_quota"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date]
+    used: Mapped[int]
+
+
+class TurnstileToken(Base):
+    __tablename__ = "turnstile_tokens"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    expires: Mapped[datetime] = mapped_column(index=True)
+
+
+class RebalanceMail(Base):
+    __tablename__ = "rebalance_mail"
+    __table_args__ = (UniqueConstraint("owner", "day", name="one_mail_per_day"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    day: Mapped[date]
+    items: Mapped[list]
+    attempts: Mapped[int] = mapped_column(default=0)
+    due: Mapped[datetime | None] = mapped_column(default=now, index=True)
+    lease: Mapped[str | None]
+    status: Mapped[str] = mapped_column(default="pending")
+
 
 class Identity(Base):
     """An account at a sign-in provider. Nothing but its number there is kept."""
@@ -356,5 +403,7 @@ class DailyLog(Base):
 
 
 url, options = database_settings()
-engine = create_async_engine(url, pool_pre_ping=True, connect_args=options)
+engine = create_async_engine(
+    url, pool_pre_ping=True, connect_args=options, hide_parameters=True
+)
 Session = async_sessionmaker(engine, expire_on_commit=False)

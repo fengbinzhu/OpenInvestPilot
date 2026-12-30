@@ -22,6 +22,7 @@ services:
       <<: *db
       OIP_DB_USER: ${OIP_DB_MIGRATE_USER:-oip_migrate}
   api: *client
+  mail: *client
   queue: *client
   daily: *client
   evolve: *client

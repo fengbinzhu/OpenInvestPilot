@@ -1,0 +1,164 @@
+"""Real account dialogs with the local-only SMTP and verification fixtures."""
+
+import os
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from email import policy
+from email.parser import BytesParser
+
+import httpx
+import pytest
+import test_browser_synthetic as ui
+from test_browser_synthetic import ROOT, expect, stop
+
+browser_page = ui.browser_page
+workspace = ui.workspace
+
+
+@pytest.fixture
+def site(workspace):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "scripts/account_preview.py",
+            "--directory",
+            str(workspace),
+            "--port",
+            str(port),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "OIP_CHILD": "1"},
+    )
+    try:
+        deadline = time.monotonic() + 60
+        with httpx.Client(trust_env=False) as c:
+            while time.monotonic() < deadline:
+                assert process.poll() is None
+                try:
+                    if c.get(url + "/api/health").status_code == 200:
+                        break
+                except httpx.ConnectError:
+                    time.sleep(0.1)
+            else:
+                pytest.fail("Account preview unavailable")
+        yield url, workspace / "mail"
+    finally:
+        stop(process)
+
+
+def code_for(folder, address):
+    for _ in range(100):
+        for path in sorted(folder.glob("*.eml"), reverse=True):
+            msg = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+            if msg["To"] == address:
+                m = re.search(r"\b\d{6}\b", msg.get_body(("plain",)).get_content())
+                if m:
+                    return m[0]
+        time.sleep(0.05)
+    pytest.fail("Local message not received")
+
+
+def test_account_dialogs(site, browser_page):
+    url, mail = site
+    page = browser_page
+    find = page.locator
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.add_init_script(
+        "localStorage.setItem('oip-language','zh-CN');localStorage.setItem('oip-theme','dark')"
+    )
+    page.goto(url + "/#A-Shares/trend")
+    expect(find(".factLine")).to_be_visible()
+    assert not page.evaluate("!!window.turnstile")
+    page.click("#account")
+    expect(find(".challenge")).to_have_attribute("data-theme", "dark")
+    expect(find(".challenge")).to_have_attribute("data-language", "zh-cn")
+    expect(find("#providers")).to_have_count(0)
+    wechat = find('.soonLogins [aria-label^="微信"]')
+    wechat.focus()
+    expect(find("#hint")).to_contain_text("即将开放")
+    page.fill("#pass", "temporary")
+    page.click("#reveal")
+    expect(find("#pass")).to_have_attribute("type", "text")
+    page.keyboard.press("Escape")
+    page.click("#account")
+    expect(find("#pass")).to_have_value("")
+    page.click("#authBack")
+    address = "new+user@example.test"
+    page.fill("#email", address)
+    page.click("#authSubmit")
+    expect(find("#code")).to_have_attribute("autocomplete", "one-time-code")
+    expect(find("#resend")).to_be_disabled()
+    expect(find(".challenge")).to_have_attribute("data-action", "register")
+    page.set_viewport_size({"width": 390, "height": 380})
+    assert find("#modal").evaluate(
+        "d=>d.scrollWidth<=d.clientWidth&&d.scrollHeight>d.clientHeight"
+    )
+    find("#authSubmit").scroll_into_view_if_needed()
+    expect(find("#authSubmit")).to_be_in_viewport()
+    code = code_for(mail, address)
+    password = secrets.token_hex(12)
+    page.fill("#username", "first_user")
+    page.fill("#pass", password)
+    page.fill("#code", "000000" if code != "000000" else "111111")
+    page.click("#authSubmit")
+    expect(find("#codeError")).to_contain_text("验证码")
+    expect(find("#code")).to_be_focused()
+    expect(find("#username")).to_have_value("first_user")
+    assert find("#pass").input_value() == password
+    page.fill("#code", code)
+    page.click("#authSubmit")
+    expect(find("#modal")).not_to_be_visible()
+    expect(page).to_have_url(url + "/#A-Shares/trend")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.click("#account")
+    expect(find("#mailSwitch")).to_have_attribute("aria-checked", "false")
+    page.click("#mailSwitch")
+    expect(find("#mailSwitch")).to_have_attribute("aria-checked", "true")
+    page.click("#removeEmail")
+    page.fill("#pass", password)
+    page.click("#authSubmit")
+    expect(find("#mailSwitch")).to_have_attribute("aria-checked", "false")
+    page.click("#mailSwitch")
+    new = "replacement@example.test"
+    page.fill("#email", new)
+    page.click("#authSubmit")
+    expect(find("#code")).to_be_visible()
+    page.fill("#code", code_for(mail, new))
+    page.click("#authSubmit")
+    expect(find(".mailbox")).to_contain_text(new)
+    page.click('[onclick="logout()"]')
+    page.click("#account")
+    page.click("#forgot")
+    page.fill("#email", "unknown@example.test")
+    page.click("#authSubmit")
+    expect(find("#code")).to_be_visible()
+    expect(find("#modal")).to_contain_text("垃圾邮件")
+    assert find("#modal").evaluate("d=>d.scrollWidth<=d.clientWidth")
+
+
+def test_widget_can_retry_and_providers_are_ordered(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.route(
+        "**/api/auth/providers",
+        lambda r: r.fulfill(json={"github": True, "google": True}),
+    )
+    page.route("**/local-turnstile.js", lambda r: r.abort(), times=1)
+    page.goto(url + "/#Explore")
+    page.click("#account")
+    expect(page.locator("#providers button").first).to_contain_text("Google")
+    expect(page.locator("#providers button")).to_have_count(2)
+    expect(page.locator(".verification")).to_contain_text("could not load")
+    expect(page.locator("#authSubmit")).to_be_enabled()
+    page.get_by_role("button", name="Retry", exact=True).click()
+    expect(page.locator(".challenge")).to_have_attribute("data-action", "login")
+    page.click("#authBack")
+    expect(page.locator(".challenge")).to_have_attribute("data-action", "send_code")

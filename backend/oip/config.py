@@ -1,5 +1,8 @@
 import os
+import re
+from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -39,6 +42,97 @@ def secret():
             "Set OIP_SECRET_KEY to a random secret of at least 32 characters"
         )
     return key.encode()
+
+
+def mail_enabled():
+    return bool(os.getenv("OIP_MAIL_HOST", "").strip())
+
+
+def email_address(value):
+    """A single ASCII mailbox, without display names, comments or header folding."""
+    if not value.isascii() or "\r" in value or "\n" in value:
+        raise ValueError("Invalid email")
+    value = value.strip().lower()
+    local, _, host = value.partition("@")
+    atom = r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+"
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if (
+        len(value) > 254
+        or len(local) > 64
+        or not re.fullmatch(rf"{atom}(\.{atom})*", local)
+        or not re.fullmatch(rf"{label}(\.{label})+", host)
+    ):
+        raise ValueError("Invalid email")
+    return value
+
+
+def local_host(host):
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return host.lower() == "localhost"
+
+
+def validate_mail():
+    if not mail_enabled():
+        return
+    required = ["OIP_MAIL_FROM", "OIP_PUBLIC_URL"]
+    if os.getenv("OIP_MAIL_USER") or os.getenv("OIP_MAIL_PASSWORD"):
+        required += ["OIP_MAIL_USER", "OIP_MAIL_PASSWORD"]
+    if missing := [key for key in required if not os.getenv(key)]:
+        raise ValueError("Missing " + ", ".join(missing))
+    try:
+        email_address(os.environ["OIP_MAIL_FROM"])
+    except ValueError:
+        raise ValueError("Invalid OIP_MAIL_FROM") from None
+    for key, default, maximum in (
+        ("OIP_MAIL_PORT", "587", 65535),
+        ("OIP_MAIL_DAILY", "500", 2**31 - 1),
+    ):
+        try:
+            if not 1 <= int(os.getenv(key, default)) <= maximum:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"Invalid {key}") from None
+    mode = os.getenv("OIP_MAIL_SECURITY", "starttls")
+    if mode not in {"starttls", "ssl", "none"} or (
+        mode == "none"
+        and os.getenv("OIP_ENV") == "production"
+        and not local_host(os.environ["OIP_MAIL_HOST"])
+    ):
+        raise ValueError("Invalid OIP_MAIL_SECURITY")
+    try:
+        value = os.environ["OIP_PUBLIC_URL"]
+        site = urlsplit(value)
+        if (
+            not site.hostname
+            or site.username is not None
+            or site.port == 0
+            or site.path.strip("/")
+            or site.query
+            or site.fragment
+            or re.search(r"[\s\\]", value)
+            or not (
+                site.scheme == "https"
+                or site.scheme == "http"
+                and (local_host(site.hostname) or os.getenv("OIP_ENV") != "production")
+            )
+        ):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Invalid OIP_PUBLIC_URL") from None
+
+
+def validate_turnstile():
+    site = os.getenv("OIP_TURNSTILE_SITE") or ""
+    key = os.getenv("OIP_TURNSTILE_SECRET") or ""
+    if bool(site) != bool(key):
+        raise ValueError("Set OIP_TURNSTILE_SITE and OIP_TURNSTILE_SECRET together")
+    # Cloudflare documents three families of dummy keys for local tests.
+    if os.getenv("OIP_ENV") == "production" and any(
+        re.fullmatch(r"[123]x0{20,31}(AA|AB|BB|FF)", value) for value in (site, key)
+    ):
+        raise ValueError("Turnstile test keys are forbidden in production")
 
 
 def benchmark_code():

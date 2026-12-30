@@ -6,7 +6,7 @@
 
 - 检查 `dc ps -a`、/api/health 与 /api/daily。health 的 503 表示数据库或行情就绪条件不满足。asof 是最后有效日，pending 为首个待补日，空库首次盘后前可为空。服务健康不保证日期已推进。
 - 先核实行情交付、基准交易日、成分股名单和价格字段。补齐缺口后执行 `dc exec -T daily python -m oip.daily run`。指定日期用 `--date YYYY-MM-DD`。历史回放用 `python -m oip.daily replay --from YYYY-MM-DD --to YYYY-MM-DD`，在新的独立环境启动，不回拨已发布的有效日。重复运行同一天不重复入账。
-- `dc logs --tail 100 api daily evolve queue worker` 查看近期事件。应用日志按时间、级别、模块、任务编号输出，目录 OIP_LOG_DIR，默认每文件 10 MiB，保留五份轮转。可用 `dc exec -T worker tail -n 80 /logs/worker.log` 查询计算错误。原始异常可能含敏感内容，只给授权维护人员查看。数据库 daily_logs 按日记录步骤、耗时和失败状态。
+- `dc logs --tail 100 api daily evolve queue worker mail` 查看近期事件。应用日志按时间、级别、模块、任务编号输出，目录 OIP_LOG_DIR，默认每文件 10 MiB，保留五份轮转。可用 `dc exec -T worker tail -n 80 /logs/worker.log` 查询计算错误。原始异常可能含敏感内容，只给授权维护人员查看。数据库 daily_logs 按日记录步骤、耗时和失败状态。
 - queue 停止时等待任务保留。重启后运行中任务超过截止时间会失败，可重新提交。evolve 单独维护 120 秒租约，崩溃后等待租约到期并从已保存的轮次继续。若任务堆积，查看 worker 心跳、卷权限、磁盘和超时。单槽交接期间不要手工删除锁或请求文件。MySQL 断开后先检查数据库健康，恢复后用一次测试回测验证。nginx 502 时检查 API 健康，重新创建 API 后重启 nginx 刷新内部地址。
 - 命令行更新官方策略使用部署指南的只读 /import 命令。输入变化产生新版本，模拟账户继续绑定原版本。管理员从工作室进入官方详情，修改资料、隐藏标志、代码公开状态、样本外起点和标准区间，随后重算盘后结果。核准前样本外起点保持空白。
 
@@ -25,7 +25,7 @@ transfer migrate_sqlite_to_mysql
 transfer verify_migration
 ```
 
-脚本从 Alembic 获取当前版本，检查两边的版本、表和字段。按外键顺序插入，自引用二次回填。对所有业务表逐行计算按主键排序的 SHA-256 和行数，覆盖会话、版本、`comments` 历史数据、回收站、论坛、附件元数据、钱包、卖出凭证、待清理记录和通知。另查源码指纹、自进化成功轮次的程序、结果文件、附件大小和目录摘要。逐笔核对回测末点、独立指标文件与数据库净值，并检查每条盘后结算记录的当日净值。已清除的策略不依赖原文件恢复卖出凭证。校验失败时按相对路径或记录编号定位，结果文件无法解析或缺字段时也会列出相对路径。每次最多列出 10 项，其余只显示数量。彻底删除策略时，关联的历史记录也会从 `comments` 表清除。确认 pending_removals 中的清理任务符合预期。
+脚本从 Alembic 获取当前版本，检查两边的版本、表和字段。按外键顺序插入，自引用二次回填。对所有业务表逐行计算按主键排序的 SHA-256 和行数，覆盖已验证邮箱、验证码摘要、限额、已用人机令牌摘要、换仓邮件队列、会话、版本、`comments` 历史数据、回收站、论坛、附件元数据、钱包、卖出凭证、待清理记录和通知。另查源码指纹、自进化成功轮次的程序、结果文件、附件大小和目录摘要。逐笔核对回测末点、独立指标文件与数据库净值，并检查每条盘后结算记录的当日净值。已清除的策略不依赖原文件恢复卖出凭证。校验失败时按相对路径或记录编号定位，结果文件无法解析或缺字段时也会列出相对路径。每次最多列出 10 项，其余只显示数量。彻底删除策略时，关联的历史记录也会从 `comments` 表清除。确认 pending_removals 中的清理任务符合预期。
 
 失败就保持停写和原入口。先查版本、缺失文件和空间。文件系统与数据库不能跨卷原子提交，复制或磁盘故障后可能留下部分文件，改用新的空卷重试。通过后再启动全部服务。
 
@@ -34,6 +34,12 @@ transfer verify_migration
 论坛帖子和回复只能附图片，每条最多 4 张。`/api/media` 接受 JPEG、PNG、WebP 和 GIF，单张上限 5 MiB。HTTP 和 HTTPS 的 nginx 配置均允许 6 MiB 请求体，超过 5 MiB 且不超过 6 MiB 时由 API 返回 413，更大请求由 nginx 返回 413。音视频上传返回 415，未发布的音视频附到帖子或回复时返回 400。
 
 图片和已发布的音视频文件保存在策略目录的 `media` 子目录，随目录迁移备份。历史音视频支持分段读取和删除。总限额 `OIP_MEDIA_TOTAL_MB` 默认 5120 MiB，每用户滚动 24 小时 100 MiB。达到上限后已有附件仍可查看。上传满 24 小时仍未发帖的附件在后续上传时回收。每个连接下载首个 MiB 后，nginx 将下载速度限制为每秒 1 MiB。
+
+## 邮件与账号
+
+- `mail` 定期清理过期记录。验证码 10 分钟失效，发码记录保留至一小时限额窗口结束后清理。所有发码请求统一占用每日额度，包括不投递的找回请求，防止从限额判断邮箱是否注册。安全提醒、试发和换仓邮件共用额度，按 UTC 日重置。达到上限后，换仓邮件推迟到次日。改密码、更换或移除邮箱仍可完成，当次安全提醒会跳过并记录警告。
+- 换仓邮件在结算事务中写入 `rebalance_mail`。检查 `status`、`attempts` 和 `due`。待发、待重试、已送交 SMTP、跳过和失败分别为 `pending`、`retry`、`sent`、`skipped`、`failed`。临时错误依次等待 1、5、30、120 分钟，总共最多尝试 5 次。永久失败不重试。中断后等待 3 分钟租约过期，重发沿用原 Message-ID。SMTP 已接收而进程尚未写回时，收件端可能看到重复投递。
+- 收不到邮件时检查服务健康、配置、日限额、发信服务商退信记录和垃圾邮件。用[试发命令](deploy.md)检查收件。人机验证服务不可用时见[临时关闭方法](sign-in.md)。日志中不要记录密码、验证码、完整退订链接或密钥。
 
 ## 备份与恢复
 
@@ -52,12 +58,12 @@ python scripts/backup_key.py /srv/oip/keys/backup.key
 先安排维护窗口并停写，保留数据库服务。以下备份命令未挂密钥或文件可写时会失败。`--no-encrypt` 是明确选择明文 ZIP 的例外，仅限隔离测试。生产不得使用。
 
 ```bash
-dc stop nginx api daily evolve queue worker
+dc stop nginx api daily evolve queue worker mail
 dc run --rm --no-deps -T -v /srv/oip/keys/backup.key:/run/secrets/oip-backup.key:ro -v /srv/oip/backup:/backup api python scripts/backup.py /backup
 dc up -d --wait
 ```
 
-恢复前用相同版本的代码与新项目。新卷必须先建表但不能 seed。下面以自带库为例，将文件名改为实际输出。外部库要同时改用另一个空库及受限配置，禁止沿用原业务库地址。恢复程序先完整验证密文、目录和归档摘要，再写目标并复核。错误密钥、截断或篡改均不能进入写入阶段。旧的可信明文 ZIP 须显式加 `--allow-plaintext`。跨版本时先在原版本的隔离环境恢复，再按升级流程迁移。
+恢复演练隔离 SMTP，避免向原用户投递。恢复前用相同版本的代码与新项目。新卷必须先建表但不能 seed。下面以自带库为例，将文件名改为实际输出。外部库要同时改用另一个空库及受限配置，禁止沿用原业务库地址。恢复程序先完整验证密文、目录和归档摘要，再写目标并复核。错误密钥、截断或篡改均不能进入写入阶段。旧的可信明文 ZIP 须显式加 `--allow-plaintext`。跨版本时先在原版本的隔离环境恢复，再按升级流程迁移。
 
 ```bash
 fresh() { docker compose -p oip-restore --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
@@ -71,4 +77,4 @@ fresh run --rm --no-deps -T -v /srv/oip/import:/source:ro -e OIP_SOURCE_URL=sqli
 
 ## 密钥轮换
 
-通知用户重新登录，停止 API，使用密码管理器或 openssl rand -hex 32 生成新 OIP_SECRET_KEY，原子替换受限 env 文件并重新创建所有 API 实例，随后重启 nginx。验证旧 Cookie 返回 401，新登录可用。旧签名无法再校验，不要回滚到旧密钥。单独轮换数据库密码必须先在 MySQL 内更新对应账号，不能只改 env。证书轮换后检查 nginx 配置并重新加载。
+通知用户重新登录，停止 API 和 mail，使用密码管理器或 openssl rand -hex 32 生成新 OIP_SECRET_KEY，原子替换受限 env 文件并重新创建所有 API 和 mail 实例，随后重启 nginx。验证旧 Cookie 返回 401，新登录可用。旧验证码及退订链接也会失效，不要回滚到旧密钥。单独轮换数据库密码必须先在 MySQL 内更新对应账号，不能只改 env。证书轮换后检查 nginx 配置并重新加载。
