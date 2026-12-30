@@ -2,7 +2,8 @@
 
 from sqlalchemy import select
 
-from oip.db import Alert, Follow, Paper, Project, User, Version
+from oip.config import mail_enabled
+from oip.db import Alert, Follow, Paper, Project, RebalanceMail, User, Version
 from oip.metrics import present
 
 SHOWN = 6
@@ -32,9 +33,10 @@ def changes(signal):
     }
 
 
-async def rebalanced(db, day, closes, links):
+async def rebalanced(db, day, closes, links, *, replay=False):
     """Tell followers and paper accounts about the orders for the next session."""
-    general, own = [], {}
+    general, own, names, digests = [], {}, {}, {}
+    email = mail_enabled() and not replay
     for account, version, k in links:
         close = closes.get(k)
         if not close or close.day != day:
@@ -42,13 +44,14 @@ async def rebalanced(db, day, closes, links):
         found = changes(close.signal)
         if not found["items"]:
             continue
-        project, revision = (
+        project, name, revision = (
             await db.execute(
-                select(Project.id, Version.revision)
+                select(Project.id, Project.name, Version.revision)
                 .join(Version, Version.strategy_id == Project.id)
                 .where(Version.id == version)
             )
         ).one()
+        names[project] = name
         if not account:
             general.append((project, found))
             continue
@@ -63,11 +66,23 @@ async def rebalanced(db, day, closes, links):
             }
             own.setdefault((paper.owner, project), []).append((row, found))
 
-    async def send(readers, project, data):
+    async def send(readers, project, data, totals):
         key = f"rebalance:{project}:{day}"
-        for owner in (await db.scalars(readers.where(User.alerts))).all():
-            await add(db, owner, key, "rebalance", project, data)
+        for owner, alerts, subscription in await db.execute(readers):
+            if alerts:
+                await add(db, owner, key, "rebalance", project, data)
+            if email and subscription:
+                digests.setdefault(owner, {}).setdefault(
+                    project,
+                    {
+                        "id": project,
+                        "name": names[project],
+                        "buys": totals["buys"],
+                        "sells": totals["sells"],
+                    },
+                )
 
+    readers = select(User.id, User.alerts, User.mail_subscription)
     # Accounts come first: their holdings are the user's own, a follow is general.
     # There is one notice per strategy and day, so it names every investment in it.
     for (owner, project), found in own.items():
@@ -78,15 +93,26 @@ async def rebalanced(db, day, closes, links):
             "count": len(found),
             "papers": [row for row, _ in found[:SHOWN]],
         }
-        await send(select(User.id).where(User.id == owner), project, data)
+        totals = {
+            side: sum(row[side] for row, _ in found) for side in ("buys", "sells")
+        }
+        await send(readers.where(User.id == owner), project, data, totals)
     for project, found in general:
-        followers = (
-            select(User.id)
-            .join(Follow, Follow.user_id == User.id)
-            .where(Follow.strategy_id == project)
+        followers = readers.join(Follow, Follow.user_id == User.id).where(
+            Follow.strategy_id == project
         )
         data = {"day": day.isoformat(), "account": False, **found}
-        await send(followers, project, data)
+        await send(followers, project, data, found)
+
+    if digests:
+        queued = set(
+            await db.scalars(
+                select(RebalanceMail.owner).where(RebalanceMail.day == day)
+            )
+        )
+        for owner, items in digests.items():
+            if owner not in queued:
+                db.add(RebalanceMail(owner=owner, day=day, items=list(items.values())))
 
 
 async def evolved(db, job, version, state, status):

@@ -16,11 +16,23 @@ from oip.config import (
     secret,
     slippage,
     tolerance,
+    validate_mail,
+    validate_turnstile,
 )
 from oip.data import symbol
 
 
 def validate(role):
+    if os.getenv("OIP_ENV", "development") not in {"production", "development", "test"}:
+        raise ValueError("Invalid OIP_ENV")
+    if role in {"api", "mail"}:
+        validate_mail()
+        if not os.getenv("OIP_SECRET_KEY"):
+            raise ValueError("Missing OIP_SECRET_KEY")
+        secret()
+    if role == "mail":
+        database_settings()
+        return
     for key in ("OIP_DATA_DIR", "OIP_CACHE_DIR", "OIP_STRATEGY_DIR"):
         if not os.getenv(key):
             raise ValueError(f"Missing {key}")
@@ -28,16 +40,12 @@ def validate(role):
         raise ValueError("OIP_DATA_DIR is unavailable")
     database_settings()
     if role == "api":
-        if not os.getenv("OIP_SECRET_KEY"):
-            raise ValueError("Missing OIP_SECRET_KEY")
-        secret()
+        validate_turnstile()
         if (
             os.getenv("OIP_ENV") == "production"
             and os.getenv("OIP_COOKIE_SECURE") != "1"
         ):
             raise ValueError("Production requires OIP_COOKIE_SECURE=1")
-    if os.getenv("OIP_ENV", "development") not in {"production", "development", "test"}:
-        raise ValueError("Invalid OIP_ENV")
     for key in ("OIP_COOKIE_SECURE", "OIP_REPLAY"):
         if os.getenv(key, "0") not in {"0", "1"}:
             raise ValueError(f"Invalid {key}")
@@ -123,6 +131,14 @@ def validate(role):
         raise ValueError("Invalid OIP_COLUMNS or OIP_GENERATOR_CMD JSON") from None
 
 
+def access_path(record):
+    # Access logs need the path, never OAuth codes or signed unsubscribe links.
+    if isinstance(record.args, tuple) and len(record.args) == 5:
+        client, method, path, version, status = record.args
+        record.args = client, method, path.partition("?")[0], version, status
+    return True
+
+
 def setup(role):
     validate(role)
     handlers = [logging.StreamHandler()]
@@ -154,6 +170,7 @@ def setup(role):
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+    logging.getLogger("uvicorn.access").addFilter(access_path)
     # Otherwise every chat message writes the address of the AI service to the log.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger(__name__).info("Starting %s", role)
@@ -173,7 +190,9 @@ if __name__ == "__main__":
             > max(
                 60,
                 float(os.getenv("OIP_WATCH_SECONDS", "60")) * 2 + 20,
-                float(os.getenv("OIP_TIMEOUT", "900")) + 30,
+                float(os.getenv("OIP_TIMEOUT", "900")) + 30
+                if sys.argv[1] != "mail"
+                else 0,
                 generation_timeout() + 30 if sys.argv[1] == "queue" else 0,
             )
         )

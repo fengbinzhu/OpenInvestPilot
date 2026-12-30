@@ -1,12 +1,15 @@
+import copy
 import mimetypes
 import re
 
 from connexion import AsyncApp
+from connexion.exceptions import BadRequestProblem
+from connexion.validators import VALIDATOR_MAP, JSONRequestBodyValidator
 from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
-from oip.api import chat, media, social
+from oip.api import accounts, chat, media, social
 from oip.config import ROOT
 from oip.runtime import setup
 
@@ -16,9 +19,29 @@ mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("font/woff2", ".woff2")
 HASHED_FONT = re.compile(r"/web/fonts/[a-z0-9-]+-[0-9a-f]{12}\.woff2")
 # Every way in shares the limit on attempts, each path with its own count.
-AUTH = re.compile(r"POST/api/auth/(register|login|\w+/start)|GET/api/auth/\w+/callback")
+AUTH = re.compile(
+    r"POST/api/(auth/(register|login|code|reset|\w+/start)|me/email(/code|/remove)?)"
+    r"|GET/api/auth/\w+/callback"
+)
+UNSUBSCRIBE = "/api/mail/unsubscribe"
 assets = StaticFiles(directory=ROOT / "web")
-api = AsyncApp(__name__)
+
+
+class AccountValidator(JSONRequestBodyValidator):
+    def _validate(self, body):
+        if not self._schema.get("x-sensitive"):
+            return super()._validate(body)
+        # Connexion normally echoes the failing value both in the log and in the 400.
+        if not self._validator.is_valid(body):
+            raise BadRequestProblem(detail="Invalid form input")
+
+
+bodies = copy.copy(VALIDATOR_MAP["body"])
+bodies["*/*json"] = AccountValidator
+api = AsyncApp(__name__, validator_map={"body": bodies})
+api.add_url_rule(
+    UNSUBSCRIBE, "unsubscribe", accounts.unsubscribe, methods=["GET", "POST"]
+)
 # Outside the specification, because its validator would buffer whole uploads.
 api.add_url_rule("/api/media", "upload", media.upload, methods=["POST"])
 api.add_url_rule("/api/media/{id}", "media", media.read, methods=["GET"])
@@ -74,9 +97,13 @@ async def app(scope, receive, send):
                 return await JSONResponse(
                     {"detail": "Too many attempts"}, 429, headers={"Retry-After": "60"}
                 )(scope, receive, send)
-        if scope["method"] in ("POST", "PATCH") and (
-            headers.get(b"x-oip") != b"browser"
-            or headers.get(b"sec-fetch-site", b"same-origin") == b"cross-site"
+        if (
+            scope["method"] in ("POST", "PATCH")
+            and not (scope["method"] == "POST" and scope["path"] == UNSUBSCRIBE)
+            and (
+                headers.get(b"x-oip") != b"browser"
+                or headers.get(b"sec-fetch-site", b"same-origin") == b"cross-site"
+            )
         ):
             return await JSONResponse({"detail": "Invalid request origin"}, 403)(
                 scope, receive, send

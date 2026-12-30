@@ -7,10 +7,7 @@ import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 
-from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import delete, func, or_, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
@@ -32,7 +29,6 @@ from oip.metrics import present, range_metrics
 from oip.projects import create
 from oip.strategy import check_params
 
-hasher = PasswordHasher()
 lifetime = 86400
 
 
@@ -82,33 +78,6 @@ async def grant(session, account, response):
 async def issue(session, account, status):
     response = JSONResponse(profile(account), status_code=status)
     return await grant(session, account, response)
-
-
-async def register(body, **kwargs):
-    hashed = await asyncio.to_thread(hasher.hash, body["password"])
-    account = User(username=body["username"].lower(), password_hash=hashed)
-    try:
-        async with Session.begin() as session:
-            session.add(account)
-            return await issue(session, account, 201)
-    except IntegrityError:
-        return {"detail": "Username already taken"}, 409
-
-
-async def login(body, **kwargs):
-    async with Session.begin() as session:
-        account = await session.scalar(
-            select(User).where(User.username == body["username"].lower())
-        )
-        if account and account.password_hash:
-            try:
-                await asyncio.to_thread(
-                    hasher.verify, account.password_hash, body["password"]
-                )
-                return await issue(session, account, 200)
-            except VerifyMismatchError:
-                pass
-    return {"detail": "Invalid username or password"}, 401
 
 
 async def logout(user, token_info, **kwargs):

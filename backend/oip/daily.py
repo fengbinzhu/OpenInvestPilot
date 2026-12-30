@@ -116,7 +116,9 @@ class Batch:
                 self.fail(k, exc)
 
 
-async def publish(day, closes, links, logs, only_accounts, notify=False):
+async def publish(
+    day, closes, links, logs, only_accounts, notify=False, *, replay=False
+):
     async with Session.begin() as db:
         for close in closes.values():
             if not await db.get(Close, close.id):
@@ -143,7 +145,7 @@ async def publish(day, closes, links, logs, only_accounts, notify=False):
         if not only_accounts:
             await db.merge(DailyState(id=1, asof=day, pending=None))
             if notify:
-                await rebalanced(db, day, closes, links)
+                await rebalanced(db, day, closes, links, replay=replay)
         logs.append(log(day, "publish", perf_counter() - logs.timer))
         db.add_all(logs)
 
@@ -161,7 +163,9 @@ class Steps(list):
         self.append(log(day, self.step, perf_counter() - self.timer))
 
 
-async def run(day, batch, official, papers, problem, check_time, only_accounts):
+async def run(
+    day, batch, official, papers, problem, check_time, only_accounts, *, replay=False
+):
     logging.getLogger(__name__).info(
         "Processing trading day", extra={"job": day.isoformat()}
     )
@@ -193,7 +197,7 @@ async def run(day, batch, official, papers, problem, check_time, only_accounts):
         logs.finish(day)
         logs.start("publish")
         recent = (date.fromisoformat(batch.end) - day).days < RECENT
-        await publish(day, closes, links, logs, only_accounts, recent)
+        await publish(day, closes, links, logs, only_accounts, recent, replay=replay)
         return True
     except Exception as exc:
         logs.append(
@@ -275,6 +279,7 @@ async def replay(start, end, explicit, only_accounts, watch):
             failures.get(d),
             elapsed,
             only_accounts,
+            replay=start is not None,
         ):
             print(f"{d} pending", flush=True)
             break
