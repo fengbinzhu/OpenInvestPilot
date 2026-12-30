@@ -256,11 +256,10 @@ input:not([type=range]):focus,select:focus,textarea:focus{outline:2px solid var(
 
 input[type=range]{cursor:pointer}
 
-#loginForm label,.editor label{margin-block:14px}
+.editor label{margin-block:14px}
 
 label>:is(input:not([type=checkbox]),select,textarea){display:block;margin-top:6px;width:100%}
 
-#loginForm+div.panel{background:var(--ghost);margin:18px 0 0;padding:16px}
 #modal .panel button{margin-top:8px}
 
 .warning,[role=alert],#error{color:#b46312}
@@ -1067,13 +1066,69 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .kinds .chip:has(:checked) .icon{color:inherit}
 .kinds .chip:has(:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
 #feedbackList>h3{margin:34px 0 14px}
-.providers{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
-#providers button{width:100%;justify-content:flex-start;white-space:nowrap;gap:10px;padding-inline:14px}
-.providers svg{width:17px;height:17px;flex:none}
+/* Password sign-in, email verification and linked accounts */
+#modal:has(.authBox){
+ width:min(420px,92%);max-height:calc(var(--auth-height,100dvh) - 32px);
+ top:var(--auth-top,0px);bottom:calc(100dvh - var(--auth-height,100dvh) - var(--auth-top,0px));
+ overflow:auto;overscroll-behavior:contain
+}
+:is(.authBox,.accountBox)>.bar{margin:0 0 20px;flex-wrap:nowrap}
+#accountTitle{min-width:0}
+.authBox .sb,.emailActions .sb{font-size:var(--fs-sm);color:var(--blue)}
+.authBox .sb:hover,.emailActions .sb:hover{text-decoration:underline}
+.providers{display:grid;gap:8px}
+#providers button{min-height:42px;width:100%;gap:10px}
+.providers svg,.soonLogins svg,.logins svg{width:18px;height:18px;flex:none}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:var(--fs-sm);margin:15px 0}
+.or:before,.or:after{content:"";height:1px;background:var(--line);flex:1}
+#loginForm>div+div:not(.authError),#authSubmit{margin-top:16px}
+#loginForm input{width:100%;display:block;min-width:0}
+#loginForm label{margin-bottom:6px}
+.fieldTitle,.sentTo,.codeLine{display:flex;align-items:center;gap:8px}
+.fieldTitle{margin-bottom:6px}
+#loginForm .fieldTitle label{margin:0}
+.fieldTitle>button,.sentTo>button,.accountBox .rename{flex:none;margin-left:auto}
+.sentTo{font-size:var(--fs-sm);color:var(--muted)}
+.sentTo b{color:var(--ink);font-weight:var(--medium)}
+.codeLine input{letter-spacing:.18em;flex:1}
+.codeLine button{flex:none;min-height:40px;text-align:right}
+#loginForm small{display:block;margin-top:5px;color:var(--muted)}
+.passwordLine{position:relative}
+#loginForm .passwordLine input{padding-right:44px}
+#reveal{position:absolute;right:5px;top:0;bottom:0;margin:auto;color:var(--muted)}
+#authSubmit{width:100%;min-height:44px}
+.authBox .authError{color:var(--red);font-size:var(--fs-sm)}
+.authError:not(:empty){margin-top:6px}
+#loginForm input[aria-invalid]{border-color:var(--red)}
+.authNav,.legalNote{text-align:center;font-size:var(--fs-sm);color:var(--muted);margin:16px 0 0}
+.authNav .sb{margin-left:4px}
+.unsubscribe.panel{width:min(440px,92%);margin:12vh auto;text-align:center}
+.soonLogins{display:flex;justify-content:center;gap:8px;margin-top:12px}
+.soonLogins .tip,.logins .tip{display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
+.soonLogins .tip{width:34px;height:34px}
+.soonLogins svg,.logins svg{opacity:.48}
+.soonLogins .tip:is(:hover,:focus) svg,.logins .on svg{opacity:1}
+.verification{position:relative;min-height:65px;display:flex;align-items:center;justify-content:center;gap:8px}
+.challenge{width:100%;text-align:center;color:var(--muted);font-size:var(--fs-sm)}
+.challenge iframe{display:block}
+.verifyNote{position:absolute;font-size:var(--fs-sm);color:var(--muted)}
 #modal .soon{white-space:nowrap}
-.legalNote{font-size:var(--fs-sm);color:var(--muted);margin:16px 0 0}
 #modal .legalNote button{all:unset;cursor:pointer;text-decoration:underline;color:var(--ink)}
 #modal .legalNote button:focus-visible{outline:2px solid var(--blue)}
+.mailbox,.loginMethods{flex-wrap:wrap}
+.mailbox>div:first-of-type{flex:1;min-width:0}
+.emailActions{display:flex;gap:14px;margin-left:auto;flex-wrap:wrap}
+.loginMethods .tip{margin-left:6px}
+.logins{margin-left:auto;display:flex;gap:2px}
+.logins .tip{margin:0}
+.logins .on{color:var(--blue)}
+@media(max-width:480px){
+ #modal:has(.authBox,.accountBox){padding:20px}
+ #loginForm input{font-size:var(--fs-md)}
+ .accountBox .emailActions:has(:nth-child(2)){width:100%;padding-left:30px}
+ .accountBox .setting{gap:9px}
+ .accountBox .logins{gap:0}
+}
 .setting{display:flex;align-items:center;gap:12px;padding:16px 0;margin:16px 0;border-block:1px solid var(--line)}
 .setting>.icon{width:18px;height:18px;color:var(--muted);flex:none}
 .setting small{display:block}
@@ -1705,16 +1760,7 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
  .marketTabs:has(#tab-runs) .icon{display:none}
  .marketTabs:has(#tab-runs) button[class],.marketTabs:has(#tab-runs) button:not(.on){padding:7px 9px!important;flex:1 0 auto}
 }
-/* Sign-in providers */
 .soon{font-style:normal}
-.providers .soon{padding:1px 7px}
-@media(max-width:480px){
- #providers button{font-size:var(--fs-sm);padding-inline:6px;gap:4px}
- .providers .soon{padding-inline:3px}
-}
-.logins{margin-left:auto;display:flex;gap:2px}
-.logins svg{width:18px;height:18px;opacity:.45}
-.logins .on{color:var(--blue)}.logins .on svg{opacity:1}
 /* Notifications and tasks */
 .bell.busy:before{content:"";position:absolute;inset:2px;border-radius:50%;border:2px solid transparent;border-top-color:var(--blue);animation:turn 1.1s linear infinite}
 @keyframes turn{to{transform:rotate(1turn)}}
