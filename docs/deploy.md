@@ -26,11 +26,11 @@
 | 使用者 | 默认账号 | 专用库权限 |
 | --- | --- | --- |
 | migrate（Alembic 升级、初始模板） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
-| API、queue、daily、evolve 及逻辑导入导出 | oip | SELECT、INSERT、UPDATE、DELETE |
+| API、queue、daily、evolve、mail 及逻辑导入导出 | oip | SELECT、INSERT、UPDATE、DELETE |
 
-自带服务只挂在 internal 网络。五个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
+自带服务只挂在 internal 网络。六个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
 
-**独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，五个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
+**独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，六个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
 
 默认 `OIP_DB_TLS=verify_identity`，同时验证证书链与主机名。系统信任的证书可留空 `OIP_DB_CA_FILE`，私有 CA 填主机上可读的 PEM 文件绝对路径，容器内只读。生产模式拒绝未验证的外部连接，包括 migrate。仅在隔离开发环境可显式设为 `disabled`。外部 MySQL 也应强制加密并限制客户端来源。
 
@@ -95,7 +95,31 @@ dc run --rm --no-deps api python -m oip.admin local_operator --create
 dc exec -T daily python -m oip.daily run
 ```
 
-migrate 自动升级并登记内置模板，正常退出码为 0。自带库有七个常驻服务，外部库有六个，均应 healthy。已有用户授权去掉 `--create`，撤销用 `--revoke`。核对 `/api/health`、`/api/daily` 和 `/api/version` 的有效日、待补日期和提交号，检查 HTTPS 跳转与 Cookie。对照[第三方登录](sign-in.md)及 [AI 对话](ai-chat.md)按需启用服务。
+migrate 自动升级并登记内置模板，正常退出码为 0。自带库有八个常驻服务，外部库有七个，均应 healthy。已有用户授权去掉 `--create`，撤销用 `--revoke`。核对 `/api/health`、`/api/daily` 和 `/api/version` 的有效日、待补日期和提交号，检查 HTTPS 跳转与 Cookie。对照[账号和登录](sign-in.md)及 [AI 对话](ai-chat.md)按需启用服务。
+
+### 邮件和人机验证
+
+未设置 `OIP_MAIL_HOST` 时保留用户名注册。开通前在发信服务商验证发件域名，按服务商提供的记录配置 SPF、DKIM 和 DMARC，检查发件域对齐。先用受控邮箱验证收件、垃圾邮件分类和邮件原文中的认证结果，确认服务商会给[一键退订的两个邮件头](https://www.rfc-editor.org/rfc/rfc8058.html)签 DKIM。参考[邮件发件人指南](https://support.google.com/a/answer/81126?hl=zh-Hans)。
+
+```dotenv
+OIP_PUBLIC_URL=https://openinvestpilot.ai
+OIP_MAIL_HOST=smtp.example.net
+OIP_MAIL_PORT=587
+OIP_MAIL_SECURITY=starttls
+OIP_MAIL_FROM=no-reply@openinvestpilot.ai
+OIP_MAIL_DAILY=500
+```
+
+另在受限配置里同时填写 `OIP_MAIL_USER`、`OIP_MAIL_PASSWORD`，无认证中继可同时留空。API 和 mail 要能出站访问服务商的 SMTP 端口，通常为 587（`starttls`）或 465（`ssl`），两种方式都验证证书和主机名。生产仅允许本机回环地址用 `none`。日限额按 UTC 统计。调整发信配置后重新创建 api、mail 和 daily，再重启 nginx。
+
+```bash
+dc up -d --no-deps --force-recreate api mail daily
+dc restart nginx
+read -r -p '测试收件地址 ' recipient
+dc exec -T mail python -m oip.mail --test "${recipient:?必须填写收件人}" --lang zh
+```
+
+试发命令只确认 SMTP 接收，还需检查实际送达。收件服务商的一键退订要能访问公开 HTTPS 的 `/api/mail/unsubscribe`。仅此 POST 可省略 `X-OIP`。人机验证另在 Cloudflare 登记站点主机名，按[登录设置](sign-in.md)同时填写两项密钥，允许 API 和浏览器出站访问 HTTPS 443。
 
 ### 网页静态资源
 
@@ -126,4 +150,4 @@ dc exec -T daily python -m oip.daily run
 
 daily 默认 watch，行情完整交付后自动处理，生产留空 OIP_ASOF。若改用主机定时任务，停用 watch，按服务器时区执行 `dc run --rm --no-deps daily python -m oip.daily run`，确保 queue 和 worker 在线。
 
-queue、daily、evolve 通过 inbox 交给单槽 worker。worker 以 UID 10001 运行，禁网、只读根目录，只读挂载行情与 inbox，可写缓存、独立日志和 outbox。它不挂载密钥、数据库、策略总目录或 Docker 套接字。不要扩容共用同一交接卷的 worker。API 和 evolve 需要访问获准使用的模型服务。生产出口按主机防火墙策略限制。
+queue、daily、evolve 通过 inbox 交给单槽 worker。worker 以 UID 10001 运行，禁网、只读根目录，只读挂载行情与 inbox，可写缓存、独立日志和 outbox。它不挂载密钥、数据库、策略总目录或 Docker 套接字。不要扩容共用同一交接卷的 worker。API 和 evolve 需要访问获准使用的模型服务。mail 连接 private 和 front，只读挂载自带库 CA 并写独立日志文件。daily 不直接发信。生产出口按主机防火墙策略限制。
