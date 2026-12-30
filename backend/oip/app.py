@@ -13,6 +13,8 @@ from oip.runtime import setup
 setup("api")
 mimetypes.add_type("text/javascript", ".js")  # The Windows registry may disagree
 mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("font/woff2", ".woff2")
+HASHED_FONT = re.compile(r"/web/fonts/[a-z0-9-]+-[0-9a-f]{12}\.woff2")
 # Every way in shares the limit on attempts, each path with its own count.
 AUTH = re.compile(r"POST/api/auth/(register|login|\w+/start)|GET/api/auth/\w+/callback")
 assets = StaticFiles(directory=ROOT / "web")
@@ -30,7 +32,10 @@ api.add_api("api/openapi.yaml", strict_validation=True)
 
 
 async def index(request):
-    return FileResponse(ROOT / "index.html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(
+        ROOT / "index.html",
+        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 api.add_url_rule("/", endpoint="home", view_func=index, methods=["GET"])
@@ -43,7 +48,13 @@ async def app(scope, receive, send):
 
             async def fresh(message):
                 if message["type"] == "http.response.start":
-                    message["headers"].append((b"cache-control", b"no-cache"))
+                    cache = b"no-cache"
+                    if message["status"] in (200, 206, 304) and HASHED_FONT.fullmatch(
+                        scope["path"]
+                    ):
+                        cache = b"public, max-age=31536000, immutable"
+                    message["headers"].append((b"cache-control", cache))
+                    message["headers"].append((b"x-content-type-options", b"nosniff"))
                 await send(message)
 
             path = scope["path"].removeprefix("/web")
@@ -53,7 +64,7 @@ async def app(scope, receive, send):
                 )
             except HTTPException as e:
                 return await JSONResponse({"detail": e.detail}, e.status_code)(
-                    scope, receive, send
+                    scope, receive, fresh
                 )
         if AUTH.fullmatch(scope["method"] + scope["path"].rstrip("/")):
             from oip.api.system import limited

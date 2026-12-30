@@ -47,6 +47,8 @@ function smoothCurve(result,count=160){
 }
 function initScene(){
  const el=$('field'),hero=find('.hero'),ctx=el.getContext('2d'),finale=$('finale'),fctx=finale.getContext('2d');
+ const type=getComputedStyle(document.documentElement);
+ const labelFont=['--medium','--fs-sm','--sans'].map(key=>type.getPropertyValue(key)).join(' ');
  const flat=Array.from({length:160},(_,i)=>({y:.42+.2*Math.sin(i/17)+.16*Math.sin(i/7.3+1)+.16*i/160}));
  let from=flat,to=flat,shift=1,item=-1,t=0,last=0,hold=0,visible=true,mx=-999,my=-999,rings=[],intro=0,endSeen=false;
  const ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
@@ -91,7 +93,7 @@ function initScene(){
    ctx.strokeStyle=`rgba(${accent},.55)`;ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,h);ctx.stroke();
    ctx.fillStyle=`rgba(${accent},.2)`;ctx.beginPath();ctx.arc(x,y,15+3*Math.sin(t*4),0,7);ctx.fill();
    ctx.fillStyle=`rgb(${accent})`;ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill();
-   ctx.font='500 12.5px "Segoe UI",sans-serif';
+   ctx.font=labelFont;
    const label=p.date+'   '+percentShort(p.nav-1),lw=ctx.measureText(label).width+26,lx=Math.max(8,Math.min(w-lw-8,x-lw/2)),ly=y-54;
    ctx.fillStyle=bg;ctx.strokeStyle=`rgba(${ink},.16)`;ctx.beginPath();ctx.roundRect(lx,ly,lw,30,15);ctx.fill();ctx.stroke();
    ctx.fillStyle=text;ctx.fillText(label,lx+13,ly+19.5);
@@ -135,6 +137,8 @@ function initScene(){
  observer.observe(hero);observer.observe(finale);
  function start(){cancelAnimationFrame(frame);if(paused){intro=shift=1}draw();if(!paused)frame=requestAnimationFrame(loop);const b=find('.sceneBtn');b.innerHTML=ic(paused?'play':'pause');b.setAttribute('aria-pressed',String(!paused))}
  scene={start,draw,show};start();
+ // A paused canvas has no next frame to pick up the loaded font.
+ document.fonts.ready.then(()=>{if(el.isConnected)draw()});
  homeMotion();
  const ask=$('askInput'),submit=find('#askForm button');
  api('/daily').then(status=>{

@@ -2,6 +2,7 @@
 !index.html
 !web/
 !web/*
+!web/fonts/*
 !backend/
 !backend/pyproject.toml
 !backend/alembic.ini

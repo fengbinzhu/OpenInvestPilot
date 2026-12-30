@@ -371,6 +371,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const first=curve[0].date, last=curve.at(-1).date;
   const boundary=curve.findIndex(p=>p.date>m.oos_start);
   const spans=m.oos_start&&first<=m.oos_start&&m.oos_start<last;
+  const headroom=spans?8:0; // SVG units above the plot for the OOS label.
   let lo=Infinity,hi=-Infinity;
   for(const p of curve){lo=Math.min(lo,p.nav,p.benchmark);hi=Math.max(hi,p.nav,p.benchmark)}
   const x=i=>72+i*708/Math.max(1,curve.length-1), y=n=>24+H-(n-lo)*H/(hi-lo||1);
@@ -393,9 +394,9 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
       <div class="row legend"><span><i></i>${tr('Strategy','策略')}</span><span class="base"><i></i>${instrument(s.benchmark)}</span><small id="hoverRead"></small></div>
       <div class="row presets">${available.map(r=>`<button data-range="${r}" aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="selectRange('${r}')">${r==='All'?tr('All','全部'):r}</button>`).join('')}</div>
     </div>
-    <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 0 800 ${65+H}" style="width:100%;cursor:crosshair;display:block">
-    ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${24+H-H*r}H780"/><text fill="currentColor" x="0" y="${29+H-H*r}">${(lo+(hi-lo)*r).toFixed(2)}</text>`).join('')}
-    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${Math.min(x(boundary-.5),605)}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
+    <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 ${-headroom} 800 ${65+H+headroom}" style="width:100%;cursor:crosshair;display:block">
+    ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${24+H-H*r}H780"/><text fill="currentColor" x="0" y="${24+H-H*r}" dy=".35em">${(lo+(hi-lo)*r).toFixed(2)}</text>`).join('')}
+    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${x(boundary-.5)}" text-anchor="${boundary>curve.length/2?'end':'start'}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
     ${curve.length===1?`<circle cx="72" cy="${y(curve[0].nav)}" r="4" fill="var(--teal)"/><circle cx="72" cy="${y(curve[0].benchmark)}" r="4" fill="#a277e3"/>`:''}
     <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".16"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient></defs>
     <polygon fill="url(#area)" points="72,${24+H} ${line('nav')} ${x(curve.length-1)},${24+H}"/>
@@ -439,7 +440,14 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const kept=keep?curve.findIndex(p=>p.date===keep):-1;
   selectDay(kept<0?curve.length-1:kept);
   let width=$('dayStrip').clientWidth;
-  new ResizeObserver(([e])=>{const w=Math.round(e.contentRect.width);if(w&&Math.abs(w-width)>20&&e.target.isConnected){width=w;paintStrip()}}).observe($('dayStrip'));
+  new ResizeObserver(([e])=>{
+    const w=e.contentRect.width;
+    if(!w||!e.target.isConnected)return;
+    // The plot and day strip share a width. Convert 12.5 screen px to SVG
+    // units, capped at 24 so labels fit the axes in narrow panels.
+    plot.style.fontSize=Math.min(24,12.5*plot.viewBox.baseVal.width/w)+'px';
+    if(Math.abs(w-width)>20){width=w;paintStrip()}
+  }).observe($('dayStrip'));
 }
 const percentPlain=n=>n==null?'—':(n*100).toFixed(2)+'%';
 const whole=n=>n==null?'—':Math.round(n).toLocaleString('en-US');

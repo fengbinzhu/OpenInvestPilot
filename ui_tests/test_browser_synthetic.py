@@ -179,6 +179,16 @@ def check_colors(element, positive, negative):
     )
 
 
+def check_plot_labels(page):
+    page.wait_for_function(
+        """() => {
+          const label = document.querySelector('#navPlot text');
+          const px = parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().d;
+          return px >= 12 && px <= 13;
+        }"""
+    )
+
+
 def check_directory(page):
     find = page.locator
     row = find("#pilotRows tr[onclick]").first
@@ -201,8 +211,8 @@ def check_directory(page):
           return box.querySelector('path[stroke]').getAttribute('stroke');
         })"""
     ) == ["var(--neg)", "var(--muted)", "var(--pos)"]
-    page.set_viewport_size({"width": 390, "height": 844})
     for lang, positive, negative in (("zh-CN", "red", "green"), ("en", "green", "red")):
+        page.set_viewport_size({"width": 390, "height": 844})
         find("#language").select_option(lang)
         expect(find('#pilotHead [data-metric="max_drawdown"]')).to_contain_text(
             "最大回撤" if lang == "zh-CN" else "Max drawdown"
@@ -241,7 +251,31 @@ def check_directory(page):
         assert find("#area-library .scroll").evaluate(
             "el => el.scrollWidth <= el.clientWidth"
         )
-    page.set_viewport_size({"width": 1440, "height": 950})
+        page.set_viewport_size({"width": 1440, "height": 950})
+        toggle = find('button[onclick^="toggleColumns"]')
+        ranked = find("#pilotRows tr[onclick]").filter(has_text="市场广度与趋势精选")
+        expect(ranked.locator('[data-metric="cumulative"]')).to_have_text("104.221%")
+        expect(ranked.locator('[data-metric="annual_turnover"]')).to_have_text(
+            "3764.584%"
+        )
+        expect(find("#pilotHead th")).to_have_count(13)
+        for count in (10, 13):
+            expect(find("#pilotHead th:visible")).to_have_count(count)
+            expect(find('#pilotHead [data-metric="cost_initial"]')).to_be_visible()
+            page.evaluate("document.fonts.ready")
+            assert find("#pilotHead .basis").evaluate_all(
+                """labels => labels.length === 3 && labels.every(label =>
+                  label.getBoundingClientRect().top >=
+                  label.previousElementSibling.getBoundingClientRect().bottom)"""
+            )
+            assert find("#area-library .scroll").evaluate(
+                "el => el.scrollWidth <= el.clientWidth"
+            )
+            assert ranked.locator(".planname").evaluate(
+                """el => el.scrollWidth <= el.clientWidth &&
+                  el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))"""
+            )
+            toggle.click()
 
 
 def test_workflow(site, browser_page):
@@ -252,18 +286,33 @@ def test_workflow(site, browser_page):
     def visit(route):
         p.goto(url + "/#" + route)
 
-    def high_cost(route):
+    def directory_data(route):
         strategies = route.fetch().json()
         trend = next(item for item in strategies if item["id"] == "trend")
         trend["shared"]["metrics"]["cost_initial"] = 0.12
+        rotation = next(item for item in strategies if item["id"] == "rotation")
+        rotation["name"] = "市场广度与趋势精选"
+        metrics = rotation["shared"]["metrics"]
+        metrics.update(
+            annual_turnover=37.64584,
+            oos_start="2025-03-04",
+            min_oos_observations=5,
+            oos=dict(
+                metrics["full"],
+                start="2025-03-05",
+                end="2025-03-14",
+                observations=8,
+                cumulative=1.04221,
+            ),
+        )
         route.fulfill(json=strategies)
 
-    p.route("**/api/strategies", high_cost)
+    p.route("**/api/strategies", directory_data)
     visit("Explore")
     trend = find("tr[onclick]").filter(has_text="Moving average")
     expect(trend).to_be_visible(timeout=15000)
     check_directory(p)
-    p.unroute("**/api/strategies", high_cost)
+    p.unroute("**/api/strategies", directory_data)
     password = secrets.token_hex(10)
     for create in (True, False):
         find("#account").click()
@@ -279,6 +328,7 @@ def test_workflow(site, browser_page):
             expect(find("#modal")).not_to_be_visible()
     trend.click()
     expect(find(".factLine")).to_be_visible()
+    check_plot_labels(p)
     expect(find('#runOutput [data-range="3Y"]')).to_have_count(0)
     expect(find("#runOutput .presets button")).to_have_count(1)
     expect(find(".signals")).to_contain_text("2025-03-14")
@@ -382,6 +432,7 @@ def test_workflow(site, browser_page):
     expect(find("#runLabel b")).to_have_text("v2")
     find('[data-do="panel:test"]:visible').first.click()
     expect(find("#runOutput .factLine")).to_be_visible()
+    check_plot_labels(p)
     assert "sz.000001" in download(p, "held")[1]
     assert "sz.000001" in download(p, "trades")[1]
     assert len(download(p, "metrics")) > 2
@@ -748,6 +799,9 @@ def test_strategy_posts_and_images(site, browser_page):
     popular = box.get_by_role("button", name="Popular")
     expect(popular).to_have_attribute("aria-pressed", "true")
     mobile(page)
+    # The entrance transform changes the scroll anchor when it ends.
+    find("#app").evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    page.evaluate("document.fonts.ready")
     metrics = find(".topMetrics").element_handle()
     box.evaluate("el => el.scrollIntoView({behavior:'instant',block:'center'})")
     y = page.evaluate("scrollY")
@@ -811,3 +865,45 @@ def test_strategy_posts_and_images(site, browser_page):
     assert upload.value.status == 201 and upload.value.json()["width"] == 1920
     form.locator(".dark").click()
     expect(find("#feedList .shots img")).to_be_visible()
+
+    page.goto(url + "/#Forum")
+    title = find("#feedTitle")
+    expect(title).to_have_text("Forum")
+    expect(title).to_have_css("font-size", "24px")
+    assert title.evaluate(
+        "el => el.getBoundingClientRect().left - el.parentElement.getBoundingClientRect().left >= 20"
+    )
+
+
+def test_local_fonts_and_print(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.emulate_media(reduced_motion="reduce")
+    page.add_init_script(
+        """localStorage.setItem('oip-language', 'zh-CN');
+        window.print = () => window.printed = document.fonts.status;"""
+    )
+    pending = []
+    page.route("**/web/fonts/oip-sans-*.woff2", pending.append)
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page.locator("#heroCard")).to_be_visible()
+    page.evaluate("() => { window.print() }")
+    assert not page.evaluate("window.printed")
+    assert len(pending) == 1
+    pending.pop().continue_()
+    page.wait_for_function("window.printed === 'loaded'")
+    urls = page.evaluate(
+        """performance.getEntriesByType('resource').filter(e => e.name.endsWith('.woff2'))
+           .map(e => e.name.replace(location.origin, ''))"""
+    )
+    assert len(urls) == 4, urls
+    assert all(path.startswith("/web/fonts/") for path in urls)
+    assert page.evaluate("""document.fonts.check('600 42px "OIP Han Serif"', '策略')""")
+    assert page.evaluate("""document.fonts.check('400 14px "OIP Han Sans"', '广场')""")
+    assert "OIP Sans" in page.evaluate(
+        "document.querySelector('#field').getContext('2d').font"
+    )
+    page.locator("#language").select_option("en")
+    page.evaluate("document.fonts.ready")
+    expect(page.locator(".hero h1")).to_have_css("font-weight", "600")
+    assert page.evaluate("""document.fonts.check('600 42px "OIP Serif"', 'Every')""")
