@@ -357,7 +357,7 @@ td small{display:block;font-size:var(--fs-xs)}
 
 #pilotRows .spark{width:95px;height:38px}
 
-#pilotRows .miniCell{min-width:110px}
+#pilotRows .miniCell{min-width:103px} /* 95px sparkline and two 4px insets */
 #pilotRows .fullReturn{display:block;font-size:var(--fs-xs);margin-top:2px}
 #pilotHead .basis{display:block;font-size:var(--fs-xs);font-weight:var(--regular);color:var(--muted);letter-spacing:0}
 .spark .oosZone{fill:var(--muted);opacity:.08}
@@ -568,11 +568,11 @@ to{stroke-dashoffset:0}
 
 #pilotRows .identity .universe{display:block;white-space:normal;overflow-wrap:anywhere}
 
-#pilotRows .sid{width:clamp(285px,23vw,390px);gap:10px}
+#pilotRows .sid{width:294px;gap:4px}
 
 #pilotRows .sid .tile{width:36px;height:36px}
 
-#pilotRows .planname{white-space:normal;overflow-wrap:anywhere}
+#pilotRows .planname{white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
 
 #pilotRows .identity small{font-size:var(--fs-xs)}
 
@@ -582,13 +582,18 @@ to{stroke-dashoffset:0}
 
 #pilotHead th,#pilotRows td{padding-inline:12px}
 
+@media(min-width:601px){
+ #pilotHead button{display:inline-grid;grid-template-columns:auto auto;gap:0 2px}
+ #pilotHead .basis{grid-column:1/-1;text-align:right}
+}
+
 @media(min-width:1251px){
+ #pilotHead th,#pilotRows td{padding-inline:clamp(6px,5vw - 60px,12px)}
+ #pilotRows tr:not(.cohort) td:first-child{width:30%}
+ #pilotRows .sid{width:auto;min-width:294px}
+ #pilotRows td:nth-child(3){width:6.5%;min-width:56px;white-space:normal;text-wrap:balance}
  .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){padding-left:4px}
  .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:last-child){padding-right:4px}
- .directory.expanded #pilotHead button{display:inline-grid;grid-template-columns:auto auto;gap:0 3px}
- .directory.expanded #pilotHead .basis{grid-column:1/-1;text-align:right}
- .directory.expanded #pilotRows .sid{width:clamp(285px,20vw,390px)}
- .directory.expanded #pilotRows td:nth-child(3){white-space:normal}
 }
 
 .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(9),:nth-child(n+12)){display:none}

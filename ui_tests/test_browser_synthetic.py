@@ -253,15 +253,29 @@ def check_directory(page):
         )
         page.set_viewport_size({"width": 1440, "height": 950})
         toggle = find('button[onclick^="toggleColumns"]')
-        toggle.click()
-        page.evaluate("document.fonts.ready")
-        expect(find("#pilotHead th:visible")).to_have_count(
-            find("#pilotHead th").count()
+        ranked = find("#pilotRows tr[onclick]").filter(has_text="市场广度与趋势精选")
+        expect(ranked.locator('[data-metric="cumulative"]')).to_have_text("104.221%")
+        expect(ranked.locator('[data-metric="annual_turnover"]')).to_have_text(
+            "3764.584%"
         )
-        assert find("#area-library .scroll").evaluate(
-            "el => el.scrollWidth <= el.clientWidth"
-        )
-        toggle.click()
+        expect(find("#pilotHead th")).to_have_count(13)
+        for count in (10, 13):
+            expect(find("#pilotHead th:visible")).to_have_count(count)
+            expect(find('#pilotHead [data-metric="cost_initial"]')).to_be_visible()
+            page.evaluate("document.fonts.ready")
+            assert find("#pilotHead .basis").evaluate_all(
+                """labels => labels.length === 3 && labels.every(label =>
+                  label.getBoundingClientRect().top >=
+                  label.previousElementSibling.getBoundingClientRect().bottom)"""
+            )
+            assert find("#area-library .scroll").evaluate(
+                "el => el.scrollWidth <= el.clientWidth"
+            )
+            assert ranked.locator(".planname").evaluate(
+                """el => el.scrollWidth <= el.clientWidth &&
+                  el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))"""
+            )
+            toggle.click()
 
 
 def test_workflow(site, browser_page):
@@ -272,18 +286,33 @@ def test_workflow(site, browser_page):
     def visit(route):
         p.goto(url + "/#" + route)
 
-    def high_cost(route):
+    def directory_data(route):
         strategies = route.fetch().json()
         trend = next(item for item in strategies if item["id"] == "trend")
         trend["shared"]["metrics"]["cost_initial"] = 0.12
+        rotation = next(item for item in strategies if item["id"] == "rotation")
+        rotation["name"] = "市场广度与趋势精选"
+        metrics = rotation["shared"]["metrics"]
+        metrics.update(
+            annual_turnover=37.64584,
+            oos_start="2025-03-04",
+            min_oos_observations=5,
+            oos=dict(
+                metrics["full"],
+                start="2025-03-05",
+                end="2025-03-14",
+                observations=8,
+                cumulative=1.04221,
+            ),
+        )
         route.fulfill(json=strategies)
 
-    p.route("**/api/strategies", high_cost)
+    p.route("**/api/strategies", directory_data)
     visit("Explore")
     trend = find("tr[onclick]").filter(has_text="Moving average")
     expect(trend).to_be_visible(timeout=15000)
     check_directory(p)
-    p.unroute("**/api/strategies", high_cost)
+    p.unroute("**/api/strategies", directory_data)
     password = secrets.token_hex(10)
     for create in (True, False):
         find("#account").click()
