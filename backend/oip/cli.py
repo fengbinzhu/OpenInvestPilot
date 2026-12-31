@@ -6,8 +6,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
-from oip import data
-from oip.config import ROOT, defaults, strategy_dir, tolerance
+from oip.config import ROOT, strategy_dir, tolerance
 from oip.strategy import check_params, fingerprint, validate_strategy
 
 
@@ -24,73 +23,83 @@ def backtest(
     daily=False,
     initial_cash=None,
 ):
-    path = Path(path)
+    from datetime import date
+
+    from oip.data import feeds
+    from oip.engine import run
+    from oip.engine.bundle import STANDARD_CASH
+    from oip.engine.guard import restrict
+
+    if date.fromisoformat(start) > date.fromisoformat(end) or (
+        start == end and not daily
+    ):
+        raise ValueError("Start must precede end")
+    path = Path(path).resolve()
     if digest and fingerprint(path) != digest:
         raise ValueError("Strategy version changed")
-    source, meta, declared = validate_strategy(path)
-    if params is None:
-        params = declared
-    check_params(meta["limits"], params)
-    options, benchmark = defaults(start, end, benchmark, slippage_bps)
-    if initial_cash is not None:
-        options["initial_cash"] = initial_cash
-    cross = meta["kind"] == "cross"
-    frames, bases, context, snapshot = data.load(
-        meta["pool"],
-        start,
-        end,
-        cross,
-        benchmark,
-        options["history_depth"],
-        daily=daily,
-    )
-    profile = path / "profile.json"
-    if not job_id and profile.is_file():
-        oos_start = json.loads(profile.read_text("utf-8")).get("oos_start")
-    from oip.engine import run
-
     digest = fingerprint(path)
     parent = path if job_id else strategy_dir() / "cli" / digest
     if job_id and os.getenv("OIP_OFFLINE") == "1":
         parent = strategy_dir()
-    if not snapshot["synthetic"] and parent.resolve().is_relative_to(ROOT):
+    fixture = feeds.synthetic()
+    if not fixture and parent.resolve().is_relative_to(ROOT):
         raise ValueError("Use an external OIP_STRATEGY_DIR for private results")
-    if parent.resolve().is_relative_to(Path(os.environ["OIP_DATA_DIR"]).resolve()):
+    protected = (
+        [feeds.root()] if fixture else [feeds.cache(m).parent for m in feeds.MARKETS]
+    )
+    if any(parent.resolve().is_relative_to(directory) for directory in protected):
         raise ValueError("Keep result files separate from the market directory")
     folder = parent / "runs" / (job_id or uuid4().hex)
     folder.mkdir(parents=True)
-    snapshot.update(
-        accounting_version="fills-v1",
-        equity_tolerance=tolerance(),
-        pythonhashseed=os.getenv("PYTHONHASHSEED"),
-        engine=options,
-        code_digest=digest,
-    )
+    if os.getenv("OIP_RUN_CHILD") == "1":
+        restrict(path if path.is_dir() else path.parent, folder, fixture)
+    source, meta, declared = validate_strategy(path)
+    if params is None:
+        params = declared
+    check_params(meta["limits"], params)
+    profile = path / "profile.json"
+    if not job_id and profile.is_file():
+        oos_start = json.loads(profile.read_text("utf-8")).get("oos_start")
     output = run(
         source,
+        meta,
         params,
-        frames,
-        bases,
-        context,
-        options,
-        oos_start,
-        folder,
-        meta["pool"] or [benchmark],
+        start,
+        end,
+        cash=initial_cash or STANDARD_CASH,
+        oos_start=oos_start,
         daily=daily,
+        slippage_bps=slippage_bps,
+        expected_benchmark=benchmark or meta["benchmark"],
     )
-    output["snapshot"] = snapshot
+    if fingerprint(path) != digest:
+        raise ValueError("Strategy version changed")
+    snapshot = output["snapshot"]
+    snapshot.update(
+        accounting_version="aqtrader-v1",
+        equity_tolerance=tolerance(),
+        pythonhashseed=os.getenv("PYTHONHASHSEED"),
+        code_digest=digest,
+    )
     output["inputs"] = {
         "start": start,
         "end": end,
         "params": params,
         "digest": digest,
-        "slippage_bps": options["slippage"]["value"] * 10000,
+        "slippage_bps": output["metrics"]["slippage_bps"],
         "oos_start": oos_start,
     }
-    for key, value in output.items():
-        (folder / f"{key}.json").write_text(
-            json.dumps(value, allow_nan=False), encoding="utf-8"
+    import csv
+
+    with (folder / "metrics_df.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["metric", "value"])
+        writer.writerows(
+            (k, v) for k, v in output["metrics"].items() if type(v) in (float, int)
         )
+    for key, value in output.items():
+        with (folder / f"{key}.json").open("w", encoding="utf-8") as handle:
+            json.dump(value, handle, allow_nan=False, separators=(",", ":"))
     return folder, output
 
 

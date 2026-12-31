@@ -12,8 +12,9 @@ from sqlalchemy import select
 
 from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
-from oip.config import benchmark_code, strategy_dir
+from oip.config import strategy_dir
 from oip.db import Close, DailyLog, DailyState, Paper, Session, Shared, Version, engine
+from oip.engine.bundle import STANDARD_CASH
 from oip.market import Market
 from oip.runtime import beat, setup
 from oip.series import Series, prepare
@@ -25,7 +26,7 @@ UPDATE_FAILED = "Daily update failed. Showing the last result."
 def standard_start(version):
     if version.standard_start:
         return version.standard_start.isoformat()
-    start = os.getenv("OIP_STANDARD_START") or "2020-01-01"
+    start = os.getenv("OIP_STANDARD_START") or "2021-01-01"
     if version.kind == "time":
         return os.getenv("OIP_TIME_START") or start
     return start
@@ -44,11 +45,16 @@ async def plans(only_accounts):
         state = await db.get(DailyState, 1) or DailyState(id=1)
     return (
         state,
-        [(v, standard_start(v), 1_000_000.0, None) for _, v in official if v.kind],
+        [
+            (v, standard_start(v), STANDARD_CASH, None)
+            for _, v in official
+            if v.kind and v.engine == "aqtrader"
+        ],
         [
             (v, p.start.isoformat(), float(p.initial_cash), p.id)
             for p, v in accounts
-            if not only_accounts or (not p.close_id and not p.error)
+            if v.engine == "aqtrader"
+            and (not only_accounts or (not p.close_id and not p.error))
         ],
     )
 
@@ -252,7 +258,8 @@ async def replay(start, end, explicit, only_accounts, watch):
     if only_accounts:
         low = end
     fixed = {s for v, _, _, _ in official + papers for s in v.pool}
-    fixed.discard(benchmark_code())
+    if market.synthetic:
+        fixed.discard("sh.000300")
     days, failures = await asyncio.to_thread(market.inspect, low, end, fixed)
     if explicit and end not in market.dates:
         failures[end] = "Missing benchmark session"

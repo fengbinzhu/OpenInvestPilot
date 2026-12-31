@@ -117,12 +117,14 @@ def compute(job):
             )
         if result.returncode:
             log.error(
-                "%s",
-                result.stderr.decode(errors="replace")[-12000:],
+                "Calculation exited with status %d",
+                result.returncode,
                 extra={"job": job["id"]},
             )
             path = output / token / "error.txt"
             error = clean(path.read_text()) if path.is_file() else "EngineError"
+            if result.returncode == 86:
+                error = "Backtest memory limit exceeded"
     except subprocess.TimeoutExpired:
         error = "timeout"
     except Exception:

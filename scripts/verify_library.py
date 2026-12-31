@@ -1,0 +1,207 @@
+"""Opt-in local parity audit. Only print checks, timing and memory, never results."""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import resource
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+CUTS = (
+    "2026-02-13",
+    "2026-02-24",
+    "2026-06-18",
+    "2026-06-30",
+    "2026-09-30",
+    "2026-10-08",
+    "2026-10-30",
+    "2026-11-02",
+)
+START = "2021-01-01"
+END = "2026-12-25"
+
+
+def sources():
+    for market in ("AShare", "AShareETF"):
+        library = Path(os.environ["OIP_LIBRARY_ROOT"]) / market / "strategy/library"
+        for src in sorted(library.glob("*/strategy.py")):
+            yield market, src
+
+
+def digest(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
+
+
+def child(market, source, end, use_reference):
+    from oip.engine import run
+    from oip.engine.bundle import STANDARD_CASH
+    from oip.isolation import constrain
+
+    constrain()
+    reference = json.loads((source.parent / "result/summary.json").read_bytes())
+    metrics = reference["metrics"]
+    initial = metrics["initial_cash"]
+    data = {}
+
+    def observe(capture, result):
+        for stamp, value in result.equity_curve.items():
+            day = stamp.date().isoformat()
+            if day in CUTS:
+                data[day] = [
+                    float(value),
+                    digest(capture.pending[day]),
+                    digest(capture.ledger[day]["signal"]),
+                ]
+
+    result = run(
+        source,
+        {"market": market},
+        {},
+        START,
+        end,
+        cash=initial if use_reference else STANDARD_CASH,
+        daily=True,
+        observer=observe,
+    )
+    m = result["metrics"]
+    return {
+        "same_cash": initial == STANDARD_CASH,
+        "equity": abs(m["final_value"] / metrics["final_equity"] - 1) < 1e-6,
+        "normalized": abs(m["nav"] / (metrics["final_equity"] / initial) - 1) < 1e-6,
+        "benchmark": m["benchmark"] == reference["benchmark"]
+        and math.isclose(
+            m["full"]["benchmark_return"],
+            metrics["benchmark_total_return"],
+            abs_tol=1e-10,
+            rel_tol=1e-10,
+        ),
+        "points": data,
+        "peak_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+    }
+
+
+def calculate(pair, end, reference=False):
+    name, src = pair
+    local = datetime.now(ZoneInfo("Asia/Shanghai"))
+    if local.weekday() < 5 and "18:20" <= local.strftime("%H:%M") < "19:25":
+        raise RuntimeError("Market refresh window")
+    cmd = [
+        sys.executable,
+        "-B",
+        __file__,
+        "--child",
+        name,
+        str(src),
+        end,
+        str(int(reference)),
+    ]
+    # Only the audit parent receives the values needed for the comparisons.
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=dict(os.environ, PYTHONHASHSEED="0", PYTHONDONTWRITEBYTECODE="1"),
+        timeout=300,
+        check=False,
+    )
+    if proc.returncode:
+        raise RuntimeError(f"Audit failed for {src.parent.name} on {end}")
+    return json.loads(proc.stdout)
+
+
+def verify(pair, cuts=True):
+    full = calculate(pair, END)
+    same_cash = full["same_cash"]
+    matched = full if same_cash else calculate(pair, END, True)
+    failures = []
+    for day in CUTS if cuts else ():
+        part = calculate(pair, day)
+        e, *orders = full["points"][day]
+        other, *pending = part["points"][day]
+        if not math.isclose(e, other, rel_tol=1e-12, abs_tol=1e-7) or orders != pending:
+            failures.append(day)
+    return {
+        "name": pair[1].parent.name,
+        "same_cash": same_cash,
+        "equity": matched["equity"],
+        "normalized": full["normalized"],
+        "benchmark": full["benchmark"] and matched["benchmark"],
+        "cuts": len(CUTS) - len(failures) if cuts else None,
+        "failures": failures,
+        "peak_kib": full["peak_kib"],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--child", nargs=4, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--standard", action="store_true", help="Benchmark only the standard runs"
+    )
+    args = parser.parse_args()
+    if args.child:
+        market, source, end, flag = args.child
+        print(json.dumps(child(market, Path(source), end, bool(int(flag)))))
+        return
+    pairs = list(sources())
+    if len(pairs) != 28:
+        raise SystemExit("Expected 28 strategies")
+    start = time.monotonic()
+    failed = peak = 0
+
+    def check(pair):
+        if not args.standard:
+            return verify(pair)
+        row = calculate(pair, END)
+        row.pop("points")
+        return dict(row, name=pair[1].parent.name)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        work = [pool.submit(check, p) for p in pairs]
+        while work:
+            rss = 0
+            for path in Path("/proc/self/task").glob("*/children"):
+                try:
+                    for pid in path.read_text().split():
+                        row = Path(f"/proc/{pid}/statm").read_text().split()
+                        rss += int(row[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+                except (OSError, IndexError):
+                    continue
+            peak = max(peak, rss)
+            for task in work.copy():
+                if not task.done():
+                    continue
+                row = task.result()
+                print(json.dumps(row), flush=True)
+                failed += int(
+                    not (
+                        row["normalized"]
+                        and row["benchmark"]
+                        and (row["equity"] or (args.standard and not row["same_cash"]))
+                        and not row.get("failures")
+                    )
+                )
+                work.remove(task)
+            time.sleep(0.04)
+    print(
+        json.dumps(
+            {
+                "seconds": round(time.monotonic() - start, 2),
+                "failed": failed,
+                "peak_combined_kib": peak,
+            }
+        )
+    )
+    if failed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

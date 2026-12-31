@@ -75,7 +75,7 @@ function universe(v){
   const snap=(v.shared||v.latest)?.snapshot;
   if(v.pool.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
   if(v.kind==='cross')return tr('CSI 300 · daily membership','沪深 300 · 当日成分股');
-  return instrument(snap?.benchmark||v.benchmark||'sh.000300');
+  return instrument(snap?.benchmark||v.benchmark||'—');
 }
 function symbolList(names){
   const codes=Object.keys(names||{});
@@ -377,7 +377,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const x=i=>72+i*708/Math.max(1,curve.length-1), y=n=>24+H-(n-lo)*H/(hi-lo||1);
   const line=k=>curve.map((p,i)=>x(i)+','+y(p[k])).join(' ');
   const costs=[['trades',tr('Trades','成交笔数'),m.trades],['total_fees',tr('Fees','累计费用'),whole(m.total_fees)],['total_slippage',tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',whole(m.total_slippage)],['initial_cash',tr('Initial cash','初始资金'),whole(m.initial_cash)],['final_value',tr('Final value','期末价值'),whole(m.final_value)],['nav',tr('Final NAV','期末净值'),m.nav.toFixed(4)]];
-  if(m.accounting_version==='fills-v1')costs.unshift(['annual_turnover',tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],['annual_trades',tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],['total_cost',tr('Total cost','成本合计'),whole(m.total_cost)],['cost_initial',tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],['cost_average',tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
+  if(['fills-v1','aqtrader-v1'].includes(m.accounting_version))costs.unshift(['annual_turnover',tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],['annual_trades',tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],['total_cost',tr('Total cost','成本合计'),whole(m.total_cost)],['cost_initial',tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],['cost_average',tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
   const kind=id.startsWith('/papers')?tr('Paper trading','模拟交易'):id.startsWith('/')?tr('Shared backtest','共享历史回测'):tr('Personal backtest','个人历史回测');
   const facts=[kind,(s.synthetic?tr('Synthetic data','合成数据'):tr('Historical daily bars','历史日线行情'))+' · '+tr('Benchmark ','基准 ')+instrument(s.benchmark),m.oos_start?tr('OOS boundary ','样本外分界 ')+m.oos_start:''].filter(Boolean).join('\n');
   const labels=performanceFields();

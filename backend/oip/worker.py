@@ -16,7 +16,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
 from oip.errors import clean, public_error
-from oip.isolation import constrain, environment
+from oip.isolation import compute_slot, constrain, environment
 from oip.runtime import beat, setup
 
 
@@ -79,11 +79,13 @@ async def compute(args, timeout, job):
         await asyncio.to_thread(dispatch, args, timeout)
         return
     with TemporaryDirectory(prefix="oip-job-") as cwd:
-        err, returncode = await launch(args, timeout, cwd)
+        _, returncode = await launch(args, timeout, cwd)
     if returncode:
         logging.getLogger(__name__).error(
-            "%s", err.decode(errors="replace")[-12000:], extra={"job": job}
+            "Engine exited with status %d", returncode, extra={"job": job}
         )
+        if returncode == 86:
+            raise ValueError("Backtest memory limit exceeded")
         error = Path(args["path"]) / "runs" / args["job_id"] / "error.txt"
         raise ValueError(
             clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
@@ -91,6 +93,10 @@ async def compute(args, timeout, job):
 
 
 async def execute(job, version, timeout):
+    if version.engine != "aqtrader":
+        from oip.engine.bundle import LEGACY
+
+        raise ValueError(LEGACY)
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
     args.pop("request_id", None)
@@ -290,8 +296,9 @@ def child():
 
     args = json.load(sys.stdin)
     try:
-        backtest(**args)
-    except Exception as exc:
+        with compute_slot():
+            backtest(**args)
+    except Exception as exc:  # noqa: BLE001 - never forward arbitrary exceptions
         folder = (
             strategy_dir()
             / ("." if os.getenv("OIP_OFFLINE") == "1" else args["path"])
@@ -300,7 +307,7 @@ def child():
         )
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "error.txt").write_text(public_error(exc), encoding="utf-8")
-        raise
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":
@@ -309,7 +316,8 @@ if __name__ == "__main__":
         from oip.cli import run_cli
 
         try:
-            run_cli(sys.argv[2:])
+            with compute_slot():
+                run_cli(sys.argv[2:])
         except Exception as exc:  # noqa: BLE001 - sanitize the CLI boundary
             raise SystemExit(public_error(exc)) from None
     elif "--child" in sys.argv:

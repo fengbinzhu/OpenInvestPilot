@@ -1,6 +1,59 @@
 """Local guardrails only. An untrusted process still needs a separate OS boundary."""
 
 import os
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from filelock import FileLock, Timeout
+
+
+@contextmanager
+def compute_slot():
+    """A shared host can have both a queue worker and the daily service."""
+    root = Path(os.environ["OIP_CACHE_DIR"])
+    root.mkdir(parents=True, exist_ok=True)
+    while True:
+        for index in range(2):
+            lock = FileLock(str(root / f".compute-{index}.lock"))
+            try:
+                lock.acquire(timeout=0)
+            except Timeout:
+                continue
+            try:
+                yield
+            finally:
+                lock.release()
+            return
+        time.sleep(0.1)
+
+
+def linux_memory():
+    import resource
+    import threading
+
+    mb = int(os.getenv("OIP_CHILD_MEMORY_MB", "4608"))
+    if mb <= 0:
+        raise ValueError("Invalid OIP_CHILD_MEMORY_MB")
+    limit = mb * 1024**2
+    # Reserve additional virtual address space for read-only file mappings.
+    virtual = limit + min(limit // 2, 2304 * 1024**2)
+    resource.setrlimit(resource.RLIMIT_AS, (virtual, virtual))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    stat = os.open("/proc/self/statm", os.O_RDONLY | os.O_CLOEXEC)
+    page = os.sysconf("SC_PAGE_SIZE")
+
+    def monitor():
+        while True:
+            try:
+                if int(os.pread(stat, 160, 0).split()[1]) * page > limit:
+                    os._exit(86)
+            except MemoryError:
+                os._exit(86)
+            time.sleep(0.05)
+
+    threading.Thread(target=monitor, daemon=True).start()
 
 
 def environment():
@@ -20,10 +73,11 @@ def environment():
         "OIP_STRATEGY_DIR",
         "OIP_CACHE_DIR",
         "OIP_DATA_DIR",
-        "OIP_BENCHMARK",
+        "OIP_ENGINE_DIR",
+        "OIP_ENV",
+        "XDG_CACHE_HOME",
         "OIP_OFFLINE",
         "OIP_COLUMNS",
-        "OIP_SLIPPAGE_BPS",
         "OIP_EQUITY_TOLERANCE",
         "OIP_CHILD_MEMORY_MB",
     }
@@ -35,6 +89,14 @@ def environment():
             if os.getenv(k)
         },
         "PYTHONUTF8": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "RAYON_NUM_THREADS": "2",
+        "NUMEXPR_NUM_THREADS": "1",
+        "OIP_RUN_CHILD": "1",
         "OIP_CHILD": "1",
         "PYTHONHASHSEED": "0",
         "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
@@ -42,6 +104,8 @@ def environment():
 
 
 def constrain():
+    if sys.platform == "linux":
+        return linux_memory()
     if os.name != "nt":
         return
     import ctypes as c

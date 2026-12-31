@@ -10,7 +10,15 @@ MESSAGES = {
     "No instrument data in requested period",
     "Strategy version changed",
     "Insufficient instrument history in requested period",
-    "Settled terminal equity differs from AKQuant beyond OIP_EQUITY_TOLERANCE",
+    "Settled equity differs from aqtrader beyond OIP_EQUITY_TOLERANCE",
+    "Position valuation differs from aqtrader equity",
+    "Next trading session missing from calendar",
+    "Market data changed during backtest. Retry later.",
+    "Market manifest or calendar unavailable",
+    "Strategy benchmark unavailable or changed",
+    "Backtest memory limit exceeded",
+    "aqtrader unavailable. Assemble the engine and set OIP_ENGINE_DIR.",
+    "旧引擎，不能再运行",
 }
 PUBLIC = re.compile(
     r"(?:Line [0-9]{1,7}: )?(?:Value|Runtime|Index|Key|Type|Arithmetic|Attribute|ZeroDivision|Memory|Strategy|Engine|Assertion|Name|Overflow|Syntax)Error"

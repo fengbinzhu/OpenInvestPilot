@@ -14,12 +14,11 @@ from oip.config import (
     database_settings,
     generation_timeout,
     secret,
-    slippage,
     tolerance,
     validate_mail,
     validate_turnstile,
 )
-from oip.data import symbol
+from oip.engine.bundle import engine_hash
 
 
 def validate(role):
@@ -70,7 +69,6 @@ def validate(role):
         "OIP_EVOLVE_DAILY",
         "OIP_CHILD_MEMORY_MB",
         "OIP_EQUITY_TOLERANCE",
-        "OIP_SLIPPAGE_BPS",
         "OIP_USD_CNY",
     ):
         try:
@@ -85,7 +83,6 @@ def validate(role):
                         "OIP_COST_THRESHOLD",
                         "OIP_SIGNAL_THRESHOLD",
                         "OIP_EQUITY_TOLERANCE",
-                        "OIP_SLIPPAGE_BPS",
                     }
                 )
             ):
@@ -113,9 +110,8 @@ def validate(role):
     if os.getenv("OIP_EVOLVE_EFFORT") not in {None, "", "low", "medium", "high"}:
         raise ValueError("Invalid OIP_EVOLVE_EFFORT")
     tolerance()
-    slippage()
+    engine_hash()
     generation_timeout()
-    symbol(os.getenv("OIP_BENCHMARK", "sh.000300"))
     try:
         if not isinstance(json.loads(os.getenv("OIP_COLUMNS") or "{}"), dict):
             raise TypeError

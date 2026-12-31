@@ -33,3 +33,16 @@ runtime-logs/
 /data-*/
 /strategies/
 /cache/
+*.so
+*.npy
+*.npz
+*.parquet
+*.pyd
+*.dll
+/engine/
+/AShare*/
+/aqfactor/
+/aqtrader/
+**/result/
+**/library/*/strategy.py
+preview-account.txt

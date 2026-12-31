@@ -1145,7 +1145,13 @@ components:
         standard_start: {type: string, format: date, nullable: true}
         standard_end: {type: string, format: date, nullable: true}
         official: {type: boolean}
-        benchmark: {type: string}
+        engine: {type: string}
+        market: {type: string, nullable: true}
+        universe: {type: string, nullable: true}
+        runnable: {type: boolean}
+        disabled_reason: {type: string, nullable: true}
+        locked: {type: boolean}
+        benchmark: {type: string, nullable: true}
         synthetic: {type: boolean}
         pool: {type: array, items: {type: string}}
         params: {type: object}
@@ -1179,6 +1185,10 @@ components:
         missing_symbols: {type: array, items: {type: string}}
         empty_symbols: {type: array, items: {type: string}}
         engine: {type: object}
+        engine_hash: {type: string}
+        strategy_hash: {type: string}
+        data_dates: {type: object}
+        market: {type: string}
         pythonhashseed: {type: string, nullable: true}
         file_count: {type: integer}
         start: {type: string, format: date}

@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
-from oip.config import benchmark_code, defaults, secret, slippage, strategy_dir
+from oip.config import secret, strategy_dir
 from oip.db import (
     Close,
     DeviceSession,
@@ -25,6 +25,7 @@ from oip.db import (
     Version,
     now,
 )
+from oip.engine.bundle import LEGACY, options
 from oip.metrics import present, range_metrics
 from oip.projects import create
 from oip.strategy import check_params
@@ -251,7 +252,12 @@ def entry(user, project, version, synthetic, public, latest, following):
         "standard_end": version.standard_end.isoformat()
         if version.standard_end
         else None,
-        "benchmark": benchmark_code(),
+        "benchmark": version.benchmark,
+        "engine": version.engine,
+        "market": version.market,
+        "universe": version.universe,
+        "runnable": version.engine == "aqtrader",
+        "disabled_reason": LEGACY if version.engine != "aqtrader" else None,
         "synthetic": synthetic,
         "version_id": version.id,
         "revision": version.revision,
@@ -355,6 +361,8 @@ async def copy_strategy(id, user, **kwargs):
         if not pair:
             return missing
         project, version = pair
+        if version.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
         clone = await create(
             session,
             strategy_dir() / version.code_ref,
@@ -379,6 +387,8 @@ async def submit(body, user, **kwargs):
         if not pair:
             return missing
         version = pair[1]
+        if version.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
         try:
             if date.fromisoformat(body["start"]) >= date.fromisoformat(body["end"]):
                 raise ValueError("Start must precede end")
@@ -388,21 +398,22 @@ async def submit(body, user, **kwargs):
         inputs = {k: body[k] for k in ("start", "end", "params")}
         if "request_id" in body:
             inputs["request_id"] = body["request_id"]
-        inputs["slippage_bps"] = slippage()
         inputs["oos_start"] = (
             version.oos_start.isoformat() if version.oos_start else None
         )
-        inputs["benchmark"] = benchmark_code()
-        options, benchmark = defaults(
-            inputs["start"], inputs["end"], inputs["benchmark"], inputs["slippage_bps"]
-        )
+        inputs["benchmark"] = version.benchmark
+        try:
+            settings = options(version.market, inputs["start"], inputs["end"])
+        except ValueError as exc:
+            return {"detail": str(exc)}, 503
         job = Job(
             owner=user,
             version_id=version.id,
             inputs=inputs,
             snapshot={
-                "engine": options,
-                "benchmark": benchmark,
+                "engine": settings,
+                "benchmark": version.benchmark,
+                "market": version.market,
                 "code_digest": version.digest,
             },
         )

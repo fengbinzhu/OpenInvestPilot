@@ -177,9 +177,13 @@ def align(found, start):
     first, items, moves, bases = days[0], [], [], []
     for item, (points, trades, curve) in zip(found, data):
         part = [points[d] for d in days]
+        # Comparison starts at the common close. Strip the pre-window opening
+        # marker so both chart and statistics use this same denominator.
+        if "opening_nav" in part[0]:
+            part[0] = {k: v for k, v in part[0].items() if k != "opening_nav"}
         metrics = item["metrics"]
         # Runs from before the accounting change do not record slippage on each fill.
-        exact = metrics.get("accounting_version") == "fills-v1"
+        exact = metrics.get("accounting_version") in ("fills-v1", "aqtrader-v1")
         within = [
             t
             for t in trades
@@ -203,6 +207,8 @@ def align(found, start):
                 "start": curve[0]["date"],
                 "end": curve[-1]["date"],
                 "nav": [round(n, 6) for n in nav],
+                "benchmark": item["snapshot"]["benchmark"],
+                "base": [round(n, 6) for n in bases[-1]],
                 "metrics": {
                     **full["full"],
                     "trades": len(within),
@@ -232,9 +238,9 @@ def align(found, start):
         "end": days[-1],
         "oos_start": boundary,
         "synthetic": any(x["snapshot"].get("synthetic") for x in found),
-        "benchmark": found[0]["snapshot"]["benchmark"],
+        "benchmark": None if checks["benchmark"] else found[0]["snapshot"]["benchmark"],
         "dates": days,
-        "base": [round(n, 6) for n in bases[0]],
+        "base": [] if checks["benchmark"] else [round(n, 6) for n in bases[0]],
         "items": items,
         "correlation": [[related(a, b) for b in moves] for a in moves],
         "differs": [k for k, different in checks.items() if different],

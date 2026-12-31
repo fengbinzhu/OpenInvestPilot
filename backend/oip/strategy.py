@@ -1,4 +1,4 @@
-"""Validate trusted AKQuant source without executing it in the API process."""
+"""Validate aqtrader source without executing it in the API process."""
 
 import ast
 import hashlib
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from oip.data import symbol
 from oip.editing import check_code
+from oip.engine.identity import identity
 
 
 def check_params(limits, params):
@@ -55,8 +56,7 @@ def validate_strategy(path, *, version_file=None, params_file=None):
     path = Path(path)
     code = path if path.is_file() else path / "strategy.py"
     try:
-        kind, _ = check_code(code.read_bytes().decode("utf-8"))
-        cross = kind == "cross"
+        text = code.read_bytes().decode("utf-8")
         meta = {}
         if path.is_dir():
             version_file = path / "version.json"
@@ -65,6 +65,9 @@ def validate_strategy(path, *, version_file=None, params_file=None):
             meta = json.loads(version_file.read_text("utf-8"))
             if not isinstance(meta, dict):
                 raise ValueError("Expected a version object")
+        kind, _ = check_code(text, market=meta.get("market", "AShare"))
+        meta.update(identity(text, meta))
+        cross = kind == "cross"
         if meta.get("kind", kind) != kind:
             raise ValueError("Strategy callback and kind disagree")
         pool = meta.get("pool", [])

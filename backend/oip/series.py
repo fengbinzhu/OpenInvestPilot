@@ -10,7 +10,9 @@ from uuid import uuid4
 
 from filelock import FileLock
 
-from oip.config import defaults, strategy_dir, tolerance
+from oip.config import strategy_dir, tolerance
+from oip.engine import fees
+from oip.engine.bundle import LEGACY, engine_hash, options
 from oip.errors import clean
 from oip.isolation import environment
 from oip.metrics import present, range_metrics, summarize
@@ -21,10 +23,22 @@ def key(*values):
 
 
 def prepare(version, start, cash, end, stamp):
-    options, benchmark = defaults(start, end)
-    options["initial_cash"] = float(cash)
+    if version.engine != "aqtrader":
+        raise ValueError(LEGACY)
+    settings = options(version.market, start, end, cash)
     digest = key(
-        "fills-v1", tolerance(), version.id, version.digest, options, benchmark, stamp
+        "aqtrader-v1",
+        engine_hash(),
+        tolerance(),
+        version.id,
+        version.digest,
+        version.market,
+        version.universe,
+        version.pool,
+        version.rebalance_frequency,
+        settings,
+        version.benchmark,
+        stamp,
     )
     root = strategy_dir() / version.code_ref
     runs = root / "runs"
@@ -43,6 +57,7 @@ def prepare(version, start, cash, end, stamp):
                 "initial_cash": float(cash),
                 "digest": version.digest,
                 "params": version.params,
+                "benchmark": version.benchmark,
             }
             if os.getenv("OIP_DISPATCH") == "offline":
                 from oip.spool import dispatch
@@ -59,6 +74,8 @@ def prepare(version, start, cash, end, stamp):
                         input=json.dumps(args).encode(),
                         stdout=subprocess.DEVNULL,
                     )
+                if done.returncode == 86:
+                    raise ValueError("Backtest memory limit exceeded")
                 if done.returncode:
                     error = runs / tmp / "error.txt"
                     raise ValueError(
@@ -91,15 +108,15 @@ class Series:
         trades = [x for x in self.trades if x["date"] <= stamp]
         ledger = self.ledger[stamp]
         engine = dict(self.snapshot["engine"], end_time=stamp)
-        fees = {k: engine[k] for k in ("commission_rate", "stamp_tax_rate")}
         metrics = summarize(
             curve,
             trades,
             engine["initial_cash"],
-            fees,
+            fees(engine),
             engine["slippage"]["value"] * 10000,
             boundary,
         )
+        metrics["benchmark"] = self.snapshot["benchmark"]
         snapshot = dict(self.snapshot, end=stamp, engine=engine)
         names = snapshot.pop("names")
         signal = dict(

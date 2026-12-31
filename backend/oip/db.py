@@ -146,6 +146,11 @@ class Version(Base):
     pool: Mapped[list]
     params: Mapped[dict]
     limits: Mapped[dict]
+    engine: Mapped[str] = mapped_column(default="aqtrader", server_default="akquant")
+    market: Mapped[str | None]
+    universe: Mapped[str | None]
+    benchmark: Mapped[str | None]
+    locked: Mapped[bool] = mapped_column(default=False, server_default="0")
     restricted: Mapped[bool] = mapped_column(default=False, server_default="0")
     placeholder: Mapped[bool] = mapped_column(default=False, server_default="0")
     note: Mapped[str | None] = mapped_column(Text)

@@ -80,6 +80,18 @@ ALLOWED = {
     "numpy": frozenset(
         [
             "abs",
+            "isfinite",
+            "linalg.solve",
+            "vstack",
+            "full",
+            "asarray",
+            "float64",
+            "errstate",
+            "diag",
+            "any",
+            "all",
+            "eye",
+            "flatnonzero",
             "arange",
             "argsort",
             "array",
@@ -120,7 +132,14 @@ ALLOWED = {
     ),
     "pandas": {"DataFrame", "Series", "concat"},
     "math": {"sqrt", "log", "log1p", "exp", "isfinite", "isnan", "pi", "e", "nan"},
-    "akquant": {"Strategy", "Bar"},
+    "aqtrader": {
+        "Strategy",
+        "FactorSpec",
+        "combine_rank",
+        "combine_zscore",
+        "combine_weighted",
+    },
+    "__future__": {"annotations"},
     "typing": {
         "Any",
         "Dict",
@@ -153,7 +172,7 @@ def parse(source):
 
 def imports(tree):
     """Map each imported name to its module, or to None for an allowed member."""
-    names = {"np": "numpy", "pd": "pandas", "aq": "akquant", "math": "math"}
+    names = {"np": "numpy", "pd": "pandas", "aq": "aqtrader", "math": "math"}
     seen = set()
     for node in tree.body:
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -205,7 +224,7 @@ def check_layout(tree):
             fail(node.lineno, "Move this statement into a function or the class")
     bases = set()
     for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module == "akquant":
+        if isinstance(node, ast.ImportFrom) and node.module == "aqtrader":
             bases.update(
                 item.asname or item.name
                 for item in node.names
@@ -215,7 +234,7 @@ def check_layout(tree):
             bases.update(
                 (item.asname or item.name) + ".Strategy"
                 for item in node.names
-                if item.name == "akquant"
+                if item.name == "aqtrader"
             )
     if (
         not strategy
@@ -224,19 +243,27 @@ def check_layout(tree):
     ):
         fail(
             strategy.lineno if strategy else 1,
-            "One class must inherit akquant.Strategy",
+            "One class must inherit aqtrader.Strategy",
         )
     methods = {n.name: n for n in strategy.body if isinstance(n, ast.FunctionDef)}
-    cross = "on_cross_section" in methods
-    callback = methods.get("on_cross_section" if cross else "on_bar")
-    if not callback:
+    signatures = {"on_rebalance": 2, "on_cross_section": 3, "on_bars": 4, "on_bar": 2}
+    callbacks = [methods[k] for k in signatures if k in methods]
+    if not callbacks:
         fail(
             strategy.lineno,
-            "Implement on_bar(bar) or on_cross_section(trading_date, timestamp)",
+            "Implement on_bar, on_bars, on_rebalance or on_cross_section",
         )
-    if len(callback.args.args + callback.args.posonlyargs) != (3 if cross else 2):
-        fail(callback.lineno, f"Invalid signature for {callback.name}")
-    return strategy, callback
+    for callback in callbacks:
+        args = callback.args
+        if (
+            len(args.args + args.posonlyargs) != signatures[callback.name]
+            or args.vararg
+            or args.kwarg
+            or args.kwonlyargs
+            or callback.decorator_list
+        ):
+            fail(callback.lineno, f"Invalid signature for {callback.name}")
+    return strategy, callbacks[0]
 
 
 def check_lookup(call, name, line, source):
@@ -263,7 +290,7 @@ def check_lookup(call, name, line, source):
     fail(attr.lineno, f"{name} requires one public string literal, no concatenation")
 
 
-def check_code(text):
+def check_code(text, *, market="AShare"):
     """Return the strategy kind and the line of its callback."""
     source = text.removeprefix("\ufeff")
     tree = parse(source)
@@ -314,5 +341,8 @@ def check_code(text):
             fail(line, f"Forbidden name {name}")
         if name in LOOKUPS:
             check_lookup(parents[node], name, line, source)
-    kind = "cross" if callback.name == "on_cross_section" else "time"
+    from oip.expressions import validate_access
+
+    validate_access(tree, strategy, parents, source, market)
+    kind = "cross" if callback.name != "on_bar" else "time"
     return kind, callback.lineno

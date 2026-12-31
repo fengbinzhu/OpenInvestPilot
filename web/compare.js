@@ -241,7 +241,8 @@ function paintCompareChart(){
   const box=$('compareChart'),v=compareView,d=v.data;
   if(!box||!d)return;
   const falls=a=>{let top=a[0];return a.map(n=>(n/(top=Math.max(top,n))-1)*100)},gains=a=>a.map(n=>(n-1)*100),shape=v.mode==='nav'?gains:falls;
-  const lines=[...d.items.map(i=>({key:i.key,color:`var(--c${v.slots.get(i.key)+1})`,label:v.slots.get(i.key)+1,y:shape(i.nav)})),{key:'',color:'var(--benchmark)',label:'',y:shape(d.base)}];
+  const bases=[...new Map(d.items.map(i=>[i.benchmark,i])).values()];
+  const lines=[...d.items.map(i=>({key:i.key,color:`var(--c${v.slots.get(i.key)+1})`,label:v.slots.get(i.key)+1,y:shape(i.nav)})),...bases.map(i=>({key:'',color:bases.length===1?'var(--benchmark)':`var(--c${v.slots.get(i.key)+1})`,label:i.benchmark,y:shape(i.base)}))];
   const all=lines.flatMap(l=>l.y);
   let lo=Math.min(0,...all),hi=Math.max(0,...all);
   if(hi-lo<.04)hi=lo+.04;
@@ -263,7 +264,7 @@ function paintCompareChart(){
     <path class="at" stroke="var(--ink)" stroke-dasharray="3 4"/>
     <text x="${left}" y="${H+40}">${d.start}</text><text x="${W-right}" y="${H+40}" text-anchor="end">${d.end}</text></svg>`;
   const svg=box.querySelector('svg:not(.icon)'),read=box.querySelector('.walletRead');
-  const show=i=>{read.innerHTML=`<span>${d.dates[i]}</span>`+lines.map(l=>`<span>${l.key?slotMark(l.key):`<i class="dash"></i>${instrument(d.benchmark)} `}<b>${(l.y[i]>0?'+':'')+l.y[i].toFixed(2)}%</b></span>`).join('')+(d.synthetic?`<b class="warning">${tr('Synthetic data','合成数据')}</b>`:'')};
+  const show=i=>{read.innerHTML=`<span>${d.dates[i]}</span>`+lines.map(l=>`<span>${l.key?slotMark(l.key):`<i class="dash"></i>${instrument(l.label)} `}<b>${(l.y[i]>0?'+':'')+l.y[i].toFixed(2)}%</b></span>`).join('')+(d.synthetic?`<b class="warning">${tr('Synthetic data','合成数据')}</b>`:'')};
   show(n-1);
   svg.onpointermove=e=>{const r=svg.getBoundingClientRect(),i=Math.round(Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*W-left)/(W-left-right)))*(n-1));svg.querySelector('.at').setAttribute('d',`M${x(i)} 12V${16+H}`);show(i)};
   svg.onpointerleave=()=>{svg.querySelector('.at').removeAttribute('d');show(n-1)};

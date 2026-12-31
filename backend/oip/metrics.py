@@ -57,6 +57,15 @@ def range_metrics(curve, start):
 
 def period(points):
     """First point is the opening valuation. Do not carry a pre-period peak."""
+    if points and "opening_nav" in points[0]:
+        points = [
+            {
+                "date": points[0]["date"],
+                "nav": points[0]["opening_nav"],
+                "benchmark": 1.0,
+            },
+            *points,
+        ]
     if len(points) < 2:
         return None
     first, last = points[0], points[-1]
@@ -102,7 +111,7 @@ def period(points):
 
 def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
     full = period(curve)
-    if len(curve) == 1:
+    if len(curve) == 1 and "opening_nav" not in curve[0]:
         full = {
             "start": curve[0]["date"],
             "end": curve[0]["date"],
@@ -122,7 +131,7 @@ def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
     volume = sum(abs(t.get("quantity", 0) * t.get("price", 0)) for t in trades)
     scale = YEAR / len(curve)
     return {
-        "accounting_version": "fills-v1",
+        "accounting_version": "aqtrader-v1",
         "annual_turnover": volume * scale / (2 * average),
         "annual_trades": len(trades) * scale,
         "total_cost": cost,
