@@ -4,11 +4,13 @@ import ctypes
 import errno
 import json
 import os
+import runpy
 import signal
 import socket
 import subprocess
 import sys
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -237,6 +239,32 @@ def test_worker_blocks_syscalls_before_validation(tmp_path, mode):
         ),
         True,
     )
+
+
+def test_audit_uses_worker_environment(monkeypatch, tmp_path):
+    from oip.config import ROOT
+    from oip.isolation import environment
+
+    audit = runpy.run_path(str(ROOT / "scripts/verify_library.py"))
+
+    class Morning:
+        @staticmethod
+        def now(zone):
+            return datetime(2025, 3, 3, 9, tzinfo=zone)
+
+    def capture(cmd, **kwargs):
+        assert kwargs["env"] == environment()
+        assert "OIP_PARENT_ONLY" not in kwargs["env"]
+        assert kwargs["env"]["OIP_RUN_CHILD"] == "1"
+        return subprocess.CompletedProcess(cmd, 0, stdout=b'{"isolated": true}')
+
+    monkeypatch.setenv("OIP_PARENT_ONLY", "synthetic")
+    calculate = audit["calculate"]
+    monkeypatch.setitem(calculate.__globals__, "datetime", Morning)
+    monkeypatch.setattr(subprocess, "run", capture)
+    assert calculate(("AShare", tmp_path / "strategy.py"), "2025-02-28") == {
+        "isolated": True
+    }
 
 
 if __name__ == "__main__":

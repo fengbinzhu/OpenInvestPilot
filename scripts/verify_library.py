@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from oip.isolation import environment
+
 CUTS = (
     "2026-02-13",
     "2026-02-24",
@@ -148,7 +150,7 @@ def calculate(pair, end, reference=False):
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env=dict(os.environ, PYTHONHASHSEED="0", PYTHONDONTWRITEBYTECODE="1"),
+        env=environment(),
         timeout=300,
         check=False,
     )
