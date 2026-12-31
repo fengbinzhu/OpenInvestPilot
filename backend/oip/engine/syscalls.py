@@ -2,6 +2,8 @@
 
 import ctypes as c
 import errno
+import fcntl
+import os
 
 UNAVAILABLE = "Worker syscall isolation unavailable"
 # libseccomp ABI. An unlisted syscall receives EPERM, including new socket,
@@ -38,7 +40,6 @@ SYSCALLS = [
     "readlinkat",
     "getdents64",
     "getcwd",
-    "fcntl",
     "flock",
     "dup",
     "dup2",
@@ -144,11 +145,11 @@ def filter_process():
             raise ValueError(UNAVAILABLE)
         try:
 
-            def rule(name, action=ALLOW, check=None):
+            def rule(name, *checks, action=ALLOW):
                 number = lib.seccomp_syscall_resolve_name(name.encode("ascii"))
-                args = c.byref(check) if check is not None else None
+                args = (Comparison * len(checks))(*checks) if checks else None
                 if number < 0 or lib.seccomp_rule_add_array(
-                    ctx, action, number, int(check is not None), args
+                    ctx, action, number, len(checks), args
                 ):
                     raise ValueError(UNAVAILABLE)
 
@@ -156,10 +157,29 @@ def filter_process():
                 raise ValueError(UNAVAILABLE)
             for name in SYSCALLS:
                 rule(name)
+            # File locking and descriptor flags are useful. Signal ownership,
+            # file notifications and enabling asynchronous I/O signals are not.
+            for command in (
+                fcntl.F_DUPFD,
+                fcntl.F_DUPFD_CLOEXEC,
+                fcntl.F_GETFD,
+                fcntl.F_SETFD,
+                fcntl.F_GETFL,
+                fcntl.F_GETLK,
+                fcntl.F_SETLK,
+                fcntl.F_SETLKW,
+                fcntl.F_GETPIPE_SZ,
+            ):
+                rule("fcntl", Comparison(1, MASKED_EQ, 0xFFFFFFFF, command))
+            rule(
+                "fcntl",
+                Comparison(1, MASKED_EQ, 0xFFFFFFFF, fcntl.F_SETFL),
+                Comparison(2, MASKED_EQ, os.O_ASYNC, 0),
+            )
             # glibc can retry pthread_create with the inspectable clone ABI.
             # Only new threads in the same thread group may be created.
-            rule("clone3", ERROR | errno.ENOSYS)
-            rule("clone", check=Comparison(0, MASKED_EQ, THREAD, THREAD))
+            rule("clone3", action=ERROR | errno.ENOSYS)
+            rule("clone", Comparison(0, MASKED_EQ, THREAD, THREAD))
             if lib.seccomp_load(ctx):
                 raise ValueError(UNAVAILABLE)
         finally:

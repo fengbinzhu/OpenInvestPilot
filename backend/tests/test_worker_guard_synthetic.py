@@ -99,6 +99,8 @@ def test_numerical_operations_remain_available():
 
 def protected_probe():
     """Launch the real child entry point, intercepting the very first validator."""
+    import fcntl
+
     from oip import cli, worker
     from oip.engine import syscalls
 
@@ -163,6 +165,12 @@ def protected_probe():
         denied("unix_connect", lambda: uclient.connect(file))
         denied("udp_connect", lambda: dclient.connect(remote))
         denied("udp_send", lambda: dclient.sendto(b"", remote))
+        flags = fcntl.fcntl(udp, fcntl.F_GETFL)
+        fcntl.fcntl(udp, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        denied(
+            "async_flag", lambda: fcntl.fcntl(udp, fcntl.F_SETFL, flags | os.O_ASYNC)
+        )
+        denied("async_owner", lambda: fcntl.fcntl(udp, fcntl.F_SETOWN, os.getpid()))
         denied("signal", lambda: os.kill(parent, 0))
         # SIGURG is ignored by default and the parent here is the test harness.
         denied("send_signal", lambda: os.kill(parent, signal.SIGURG))
@@ -222,6 +230,8 @@ def test_worker_blocks_syscalls_before_validation(tmp_path, mode):
             "udp_send",
             "signal",
             "send_signal",
+            "async_flag",
+            "async_owner",
             "ptrace",
             "exec",
         ),
