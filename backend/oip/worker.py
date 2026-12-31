@@ -76,9 +76,15 @@ async def claim(timeout):
 async def compute(args, timeout, job):
     """Run one backtest in isolation. The files appear in runs/<job_id>."""
     if os.getenv("OIP_DISPATCH") == "offline":
+        from threading import Event
+
         from oip.spool import dispatch
 
-        await asyncio.to_thread(dispatch, args, timeout)
+        cancelled = Event()
+        try:
+            await asyncio.to_thread(dispatch, args, timeout, cancelled)
+        finally:
+            cancelled.set()
         return
     with TemporaryDirectory(prefix="oip-job-") as cwd:
         _, returncode = await launch(args, timeout, cwd)
@@ -102,7 +108,7 @@ async def execute(job, version, timeout):
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
     if version.locked:
-        args["params"] = version.params
+        args.update(params=version.params, locked=True)
     args.pop("request_id", None)
     args.setdefault("slippage_bps", None)
     args.setdefault(
@@ -154,8 +160,7 @@ async def watched(job, work):
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=0.5)
-            # The offline worker finishes what it started. Leaving would block its line.
-            if task.done() or os.getenv("OIP_DISPATCH") == "offline":
+            if task.done():
                 continue
             async with Session() as db:
                 status = await db.scalar(select(Job.status).where(Job.id == job.id))

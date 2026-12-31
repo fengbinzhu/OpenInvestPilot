@@ -58,6 +58,7 @@ def prepare(version, start, cash, end, stamp):
                 "initial_cash": float(cash),
                 "digest": version.digest,
                 "params": version.params,
+                "locked": version.locked,
                 "benchmark": version.benchmark,
             }
             if os.getenv("OIP_DISPATCH") == "offline":

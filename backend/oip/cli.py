@@ -22,6 +22,7 @@ def backtest(
     oos_start=None,
     daily=False,
     initial_cash=None,
+    locked=False,
 ):
     from datetime import date
 
@@ -84,7 +85,7 @@ def backtest(
     output["inputs"] = {
         "start": start,
         "end": end,
-        "params": params,
+        "params": {} if locked else params,
         "digest": digest,
         "slippage_bps": output["metrics"]["slippage_bps"],
         "oos_start": oos_start,
