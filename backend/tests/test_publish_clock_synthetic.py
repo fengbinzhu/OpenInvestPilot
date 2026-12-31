@@ -8,6 +8,9 @@ import pytest
 from oip import calendar_clock as clock
 from oip import daily
 from oip.api.portfolios import daily_status
+from oip.api.system import health
+from oip.api.wallet import profit_history
+from oip.data import feeds
 from oip.db import DailyLog, DailyState, Session
 from oip.engine.bundle import MARKETS
 from oip.market import Market
@@ -56,7 +59,7 @@ def set_clock(monkeypatch, day, time="19:30"):
     )
 
 
-async def test_late_and_out_of_order(pair, monkeypatch):
+async def test_late_and_out_of_order(pair, monkeypatch, tmp_path):
     set_clock(monkeypatch, 3, "19:29:59")
     assert clock.poll_delay() == 1
     assert await daily.process(watch=True) == 0
@@ -81,8 +84,37 @@ async def test_late_and_out_of_order(pair, monkeypatch):
         False,
     )
 
-    set_clock(monkeypatch, 7)
+    # Exercise both the missing-file and the partial-write intervals.
+    marker = tmp_path / "AShareETF/data/cache/meta/manifest.json"
+    marker.rename(marker.with_suffix(".staged"))
+    for fragment in (None, "{"):
+        if fragment is not None:
+            marker.write_text(fragment)
+        assert await daily.process(watch=True) == 0
+        report = await daily_status()
+        assert report["asof"] == stamp(3) and report["pending"] == stamp(4)
+        assert report["first"] is None and report["available"] is None
+        assert report["data_dates"] == {"AShare": stamp(7), "AShareETF": None}
+        probe, status = await health()
+        assert status == 503 and probe["database"] and not probe["market"]
+        assert probe["asof"] == stamp(3) and probe["pending"] == stamp(4)
+        with pytest.raises(ValueError, match="Market manifest"):
+            feeds.read_feeds()
+        with pytest.raises(ValueError, match="Market manifest"):
+            Market()
+        assert profit_history(100, [], {}) == {"items": [], "sessions": []}
+
     pair("AShareETF", 5)
+    calendar = tmp_path / "AShareETF/data/raw/trade_calendar.csv"
+    original = calendar.read_bytes()
+    calendar.write_text("date\n2025-03-")
+    assert await daily.process(watch=True) == 0
+    waiting = await daily_status()
+    assert waiting["asof"] == stamp(3) and waiting["pending"] == stamp(4)
+    assert waiting["available"] is None
+    calendar.write_bytes(original)
+
+    set_clock(monkeypatch, 7)
     assert await daily.process(watch=True) == 2
     partial = await daily_status()
     assert partial["asof"] == stamp(5) and partial["pending"] == stamp(6)

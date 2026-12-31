@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select
 
 from oip.api.handlers import digest
 from oip.db import AuthAttempt, DailyState, Session, now
-from oip.market import current_market
+from oip.market import publication_status
 
 
 async def limited(route, client):
@@ -38,7 +38,7 @@ async def health():
     try:
         async with Session() as db:
             state = await db.get(DailyState, 1)
-        market = await asyncio.to_thread(current_market)
+        market = await asyncio.to_thread(publication_status)
         asof = state.asof.isoformat() if state and state.asof else None
         ok = bool(
             market.last and (not asof or (asof in market.dates and asof <= market.last))

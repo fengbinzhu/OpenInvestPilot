@@ -17,7 +17,7 @@ from oip.editing import check_code
 from oip.engine.bundle import LEGACY, MARKETS, rules
 from oip.engine.identity import identity
 from oip.generate import placeholder
-from oip.market import current_market
+from oip.market import current_market, publication_status
 from oip.permissions import protected, readable
 from oip.projects import create, revision
 from oip.strategy import heading
@@ -285,7 +285,7 @@ async def progress(db, job):
 
 
 async def studio(user):
-    market = await asyncio.to_thread(current_market)
+    market = await asyncio.to_thread(publication_status)
     async with Session() as db:
         jobs = await db.scalars(
             select(Job)

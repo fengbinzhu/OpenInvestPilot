@@ -27,7 +27,7 @@ def cache(market):
 
 def column(path, name):
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        return [row[name].strip() for row in csv.DictReader(handle)]
+        return [(row[name] or "").strip() for row in csv.DictReader(handle)]
 
 
 def calendar_path(market):
@@ -47,7 +47,7 @@ def manifest(market):
     return cache(market) / "meta/manifest.json"
 
 
-def read_feeds():
+def read_feeds(*, allow_missing=False):
     """Hash both markers, including same-day corrections. Never expose source paths."""
     result = {}
     for market in MARKETS:
@@ -60,6 +60,9 @@ def read_feeds():
                 raw + str(seq).encode() + calendar_path(market).read_bytes()
             )
         except (OSError, KeyError, ValueError, TypeError):
+            if allow_missing:
+                result[market] = {"last_date": None, "sha256": None}
+                continue
             raise ValueError("Market manifest or calendar unavailable") from None
         result[market] = {"last_date": day, "sha256": identity.hexdigest()}
     return result

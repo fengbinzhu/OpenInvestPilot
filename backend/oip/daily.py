@@ -344,7 +344,7 @@ async def process(
 
 async def replay(start, end, explicit, only_accounts, watch):
     before = perf_counter()
-    market = await asyncio.to_thread(Market)
+    market = await asyncio.to_thread(Market, publication=True)
     if watch:
         end = due(market)
         if not end:

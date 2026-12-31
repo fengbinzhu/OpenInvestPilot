@@ -29,7 +29,7 @@ from oip.db import (
     Version,
 )
 from oip.engine.bundle import LEGACY
-from oip.market import current_market
+from oip.market import current_market, publication_status
 from oip.metrics import present
 from oip.permissions import protected
 from oip.series import Series, payload
@@ -43,7 +43,7 @@ async def daily_status(user=None):
     async with Session() as db:
         state = await db.get(DailyState, 1) or DailyState()
         admin = bool(user and (await db.get(User, user)).is_admin)
-    market = await asyncio.to_thread(current_market)
+    market = await asyncio.to_thread(publication_status)
     return {
         "asof": iso(state.asof),
         "pending": iso(state.pending),

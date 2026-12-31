@@ -6,6 +6,7 @@ import json
 import math
 import os
 from datetime import date
+from functools import cached_property
 from pathlib import Path
 
 from oip.data import Constituents, constituents, feeds, symbol
@@ -49,6 +50,16 @@ def current_market():
         market = Market()
         _cached = stamps, market
     return market
+
+
+def publication_status():
+    """Preserve the published pointers during an incomplete market update."""
+    try:
+        return current_market()
+    except (OSError, KeyError, ValueError, csv.Error):
+        if feeds.synthetic():
+            raise
+        return Market(publication=True)
 
 
 class FixtureMarket:
@@ -175,18 +186,25 @@ class Market:
 
     synthetic = False
 
-    def __new__(cls):
+    def __new__(cls, *, publication=False):
         if feeds.synthetic():
             return FixtureMarket()
         return super().__new__(cls)
 
-    def __init__(self):
+    def __init__(self, *, publication=False):
         self.root = feeds.root()
-        self.markers = feeds.read_feeds()
-        self.calendars = {name: set(feeds.calendar(name)) for name in MARKETS}
+        self.markers = feeds.read_feeds(allow_missing=publication)
+        self.calendars = {}
+        for name in MARKETS:
+            try:
+                self.calendars[name] = set(feeds.calendar(name))
+            except (OSError, KeyError, ValueError, csv.Error):
+                if not publication:
+                    raise
+                self.calendars[name] = set()
         self.calendar = sorted(set.union(*self.calendars.values()))
         self.cap = os.getenv("OIP_ASOF") or None
-        cutoff = min(m["last_date"] for m in self.markers.values())
+        cutoff = min(m["last_date"] or "" for m in self.markers.values())
         if self.cap:
             cutoff = min(cutoff, self.cap)
         self.dates = {
@@ -194,14 +212,20 @@ class Market:
         }
         self.first = min(self.dates, default=None)
         self.last = max(self.dates, default=None)
-        self.pools = {
+
+    @cached_property
+    def pools(self):
+        return {
             m: {
                 s.lower()
                 for s in feeds.column(feeds.cache(m) / "meta/symbol.csv", "symbol")
             }
             for m in MARKETS
         }
-        self.pool = self.pools["AShare"]
+
+    @property
+    def pool(self):
+        return self.pools["AShare"]
 
     def inspect(self, low, high, required=()):
         days = [d for d in self.calendar if low <= d <= high]

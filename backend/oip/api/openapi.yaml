@@ -446,7 +446,7 @@ paths:
                   available: {type: string, format: date, nullable: true}
                   publish_time: {type: string, example: '19:30'}
                   timezone: {type: string, example: Asia/Shanghai}
-                  data_dates: {type: object, additionalProperties: {type: string, format: date}}
+                  data_dates: {type: object, additionalProperties: {type: string, format: date, nullable: true}}
                   admin: {type: boolean}
                   ai: {type: boolean}
                   synthetic: {type: boolean}

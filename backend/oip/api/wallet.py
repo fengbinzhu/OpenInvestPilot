@@ -27,7 +27,7 @@ from oip.db import (
     Wallet,
     now,
 )
-from oip.market import current_market
+from oip.market import publication_status
 from oip.series import read
 
 START = 1_000_000_00
@@ -305,7 +305,7 @@ def profit_history(initial, rows, data, day=None):
         prior, previous = total, profits
     if day:
         return missing
-    return {"items": items, "sessions": sorted(current_market().dates)}
+    return {"items": items, "sessions": sorted(publication_status().dates)}
 
 
 def final_sales(paper, series):
