@@ -11,7 +11,7 @@
 | `/pan1/web/OpenInvestPilot` | 公开仓库，构建上下文由白名单限制 |
 | `/pan1/web/service.env` | 受限服务配置，权限 600，不写入版本库 |
 | `/pan1/web/engine/<内容哈希>` | 挂载选定版本到同名哈希目录。只读，缺少或损坏时拒绝启动 |
-| `/pan1/{AShare,AShareETF}/data/cache`、两份 `data/raw/trade_calendar.csv`、`AShare/data/raw/stock_basic.csv` 和 `AShareETF/data/raw/etf_basic.csv` | 六个独立的只读挂载。容器启动前须准备这些文件，暂无名称时可提供只有 `symbol,name` 表头的文件。禁止把整个数据根或采集代码交给计算进程 |
+| `/pan1/{AShare,AShareETF}/data/cache`、两份 `data/raw/trade_calendar.csv`、`AShare/data/raw/stock_basic.csv` 和 `AShareETF/data/raw/etf_basic.csv` | 六个独立的只读挂载。缺少名称文件时，可在 `/pan1/web` 内准备只有 `symbol,name` 表头的 CSV，按需用 `OIP_STOCK_BASIC_CSV` 或 `OIP_ETF_BASIC_CSV` 指定主机路径。不要在行情目录创建文件。禁止把整个数据根或采集代码交给计算进程 |
 | `/pan1/{AShare,AShareETF}/strategy/library` | 只有一次性 `migrate` 服务以只读方式取得。其他服务没有原始库挂载 |
 | `/pan1/web/stacks/<项目名>/database` | 自带 MySQL 的专用数据目录 |
 | 同项目下 `strategies` | 版本文件、各版本 `runs` 结果、`media` 上传和自我进化中间文件，须与数据库一起备份 |

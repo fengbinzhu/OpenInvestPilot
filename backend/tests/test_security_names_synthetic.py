@@ -169,3 +169,28 @@ async def test_shared_cache_follows_basic_files(tables, monkeypatch):
     )
     assert json.loads(current.body) == {"names": {CODE: "更新"}}
     assert len(calls) == 2
+
+
+def test_compose_mounts_exact_name_files_read_only():
+    import yaml
+    from oip.config import ROOT
+
+    services = yaml.safe_load((ROOT / "deploy/docker-compose.yml").read_text())[
+        "services"
+    ]
+    required = {"migrate", "api", "queue", "daily", "evolve", "worker"}
+    assert required <= services.keys()
+    for name, service in services.items():
+        mounts = [m for m in service.get("volumes", []) if isinstance(m, dict)]
+        names = {m["target"]: m for m in mounts if m["target"].endswith("_basic.csv")}
+        assert len(names) == (2 if name in required else 0)
+        if name in required:
+            for market, filename in securities.FILES.items():
+                relative = f"{market}/data/raw/{filename}"
+                mount = names[f"/market/{relative}"]
+                assert mount["type"] == "bind" and mount["read_only"]
+                assert not mount["bind"]["create_host_path"]
+                assert f"/pan1/{relative}" in mount["source"]
+            assert not any(
+                m["target"].endswith(("/data/raw", "/data/src")) for m in mounts
+            )

@@ -3,7 +3,7 @@
 ## 前提
 
 - 使用 Linux x86_64、CPython 3.13、glibc 2.34 或更高版本，libseccomp.so.2，以及支持 Landlock 和 seccomp 线程同步的内核。现有原生扩展对应 CPython 3.13。Windows 本机无法直接执行回测，可用 SSH 连接服务器，再用本机浏览器访问转发端口。
-- 两个市场的缓存和日历、原始引擎、配置与官方库来自受控目录。不要把它们复制进公开仓库。不要修改共享 Python 环境。以下目录示例沿用服务器上的 `/pan1/web`。
+- 两个市场的缓存、日历和证券名称表，原始引擎、配置与官方库来自受控目录。不要把它们复制进公开仓库。不要修改共享 Python 环境。以下目录示例沿用服务器上的 `/pan1/web`。
 - 预计使用 NumPy 2.5.5 和 pandas 3.1.2，另需 Plotly。依赖由 [pyproject.toml](../backend/pyproject.toml) 管理。无需在共享环境安装 aqfactor 或重新编译 Rust。
 
 ## 独立环境

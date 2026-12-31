@@ -40,7 +40,7 @@
 
 ## 行情与别名
 
-`OIP_DATA_DIR` 指向两个市场的父目录。数据源仅为各市场的 `data/cache` 及 `data/raw/trade_calendar.csv`。从清单的字段分组确定默认别名。周线字段加 `wk_`，集合中有歧义的裸名不按遍历先后选择。
+`OIP_DATA_DIR` 指向两个市场的父目录。计算使用各市场的 `data/cache` 及 `data/raw/trade_calendar.csv`。展示名称只读取 `AShare/data/raw/stock_basic.csv` 和 `AShareETF/data/raw/etf_basic.csv` 的 `symbol`、`name` 两列。名称变化不触发重算，旧结果也能补齐名称。从清单的字段分组确定默认别名。周线字段加 `wk_`，集合中有歧义的裸名不按遍历先后选择。
 
 | 别名 | 解析规则 |
 | --- | --- |

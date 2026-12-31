@@ -5,7 +5,7 @@
 ## 盘后、健康与日志
 
 - 检查 `dc ps -a`、/api/health 与 /api/daily。health 的 503 表示数据库或行情就绪条件不满足。asof 是最后有效日，pending 为首个待补日，空库首次盘后前可为空。服务健康不保证日期已推进。
-- 交易日上海时间 19:30 后先核对两个市场的清单日期、日历和交付状态。补齐缺口后执行 `dc exec -T daily python -m oip.daily run`。指定日期用 `--date YYYY-MM-DD`。历史回放用 `python -m oip.daily replay --from YYYY-MM-DD --to YYYY-MM-DD`，在新的独立环境启动，不回拨已发布的有效日。重复运行同一天不重复入账。
+- 交易日上海时间 19:30 后先核对两个市场的清单日期、日历和交付状态。晚到的数据由 watch 自动按序补发，跨午夜或遇上休市日仍会轮询。只有确认最近可用交易日已过发布时间后，才可手动执行 `dc exec -T daily python -m oip.daily run`。指定日期用 `--date YYYY-MM-DD`。历史回放用 `python -m oip.daily replay --from YYYY-MM-DD --to YYYY-MM-DD`，在新的独立环境启动，不回拨已发布的有效日。重复运行同一天不重复入账。
 - `dc logs --tail 100 api daily evolve queue worker mail` 查看近期事件。应用日志按时间、级别、模块、任务编号输出，目录 OIP_LOG_DIR，默认每文件 10 MiB，保留五份轮转。可用 `dc exec -T worker tail -n 80 /logs/worker.log` 查询计算错误。原始异常可能含敏感内容，只给授权维护人员查看。数据库 daily_logs 按日记录步骤、耗时和失败状态。
 - queue 停止时等待任务保留。重启后运行中任务超过截止时间会失败，可重新提交。evolve 单独维护 120 秒租约，崩溃后等待租约到期并从已保存的轮次继续。若任务堆积，查看 worker 心跳、卷权限、磁盘和超时。单槽交接期间不要手工删除锁或请求文件。MySQL 断开后先检查数据库健康，恢复后用一次测试回测验证。nginx 502 时检查 API 健康，重新创建 API 后重启 nginx 刷新内部地址。
 - 官方目录由一次性 migrate 服务从两份只读 library 登记。输入变化产生新版本，模拟账户继续绑定原版本。管理员从工作室进入官方详情，修改资料、隐藏标志、样本外起点和标准区间，无法公开锁定源码，随后重算盘后结果。核准前样本外起点保持空白。

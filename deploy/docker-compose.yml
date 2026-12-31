@@ -28,7 +28,7 @@ x-stock-dates: &stock-dates
   bind: {create_host_path: false}
 x-stock-names: &stock-names
   type: bind
-  source: /pan1/AShare/data/raw/stock_basic.csv
+  source: ${OIP_STOCK_BASIC_CSV:-/pan1/AShare/data/raw/stock_basic.csv}
   target: /market/AShare/data/raw/stock_basic.csv
   read_only: true
   bind: {create_host_path: false}
@@ -46,7 +46,7 @@ x-etf-dates: &etf-dates
   bind: {create_host_path: false}
 x-etf-names: &etf-names
   type: bind
-  source: /pan1/AShareETF/data/raw/etf_basic.csv
+  source: ${OIP_ETF_BASIC_CSV:-/pan1/AShareETF/data/raw/etf_basic.csv}
   target: /market/AShareETF/data/raw/etf_basic.csv
   read_only: true
   bind: {create_host_path: false}
