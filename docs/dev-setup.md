@@ -67,11 +67,12 @@ ruff format --check backend scripts ui_tests
 python -m pytest ui_tests -q
 python scripts/accounting_synthetic.py
 python scripts/e2e.py --sqlite "$W/runtime/isolated-e2e"
+python scripts/e2e.py --sqlite "$W/runtime/mock-e2e" --mock-ai
 python scripts/verify_library.py --standard
 python scripts/verify_library.py
 ```
 
-端到端目录每次选一个不存在的路径。后端和浏览器测试默认创建一次性数据库与合成行情。`OIP_TEST_DATABASE_URL` 只能指向专用、可清空的测试库，禁止用于业务库。真实行情测试须同时提供 `OIP_ENGINE_DIR`、`OIP_DATA_DIR`、`OIP_LIBRARY_ROOT`。其余计算测试也要使用组装好的原生引擎。没有行情时，只有显式生成并带 `SYNTHETIC` 标志的开发目录才使用合成数据。生产模式拒绝此入口。
+端到端目录每次选一个不存在的路径。`--mock-ai` 在回环地址启动临时流式模拟服务，用公开示例验证对话、全部进化轮次和通知。它只适用于合成 SQLite 验收，不读取外部模型凭据。后端和浏览器测试默认创建一次性数据库与合成行情。`OIP_TEST_DATABASE_URL` 只能指向专用、可清空的测试库，禁止用于业务库。真实行情测试须同时提供 `OIP_ENGINE_DIR`、`OIP_DATA_DIR`、`OIP_LIBRARY_ROOT`。其余计算测试也要使用组装好的原生引擎。没有行情时，只有显式生成并带 `SYNTHETIC` 标志的开发目录才使用合成数据。生产模式拒绝此入口。
 
 测试工具可独立执行 `python -m oip.data.synthetic`、`python scripts/seed_official.py --fixtures`，但必须先把 `OIP_DATA_DIR` 切换到工作区下全新的合成专用目录，并切换数据库与策略目录。不要将生成器指向真实行情根目录。字体更新按[字体构建说明](../web/fonts/README.md)校验来源包。
 

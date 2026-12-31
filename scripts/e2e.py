@@ -7,9 +7,11 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import httpx
@@ -106,7 +108,7 @@ def forum(a, b):
     print("Forum post, reply, upload and attachment access passed", flush=True)
 
 
-def exercise(base, admin, advance, test_ai=False):
+def exercise(base, admin, advance, test_ai=False, *, require_all_rounds=False):
     opts = {
         "base_url": base,
         "headers": {"X-OIP": "browser"},
@@ -248,6 +250,11 @@ def exercise(base, admin, advance, test_ai=False):
                 api(a, "strategies/" + draft["id"])["version_id"] == saved["version_id"]
             )
             evolved = finish_evolution(a, evolution(a, saved["version_id"]))
+            if require_all_rounds:
+                assert all(
+                    row["score"] is not None and not row["error"]
+                    for row in evolved["items"]
+                )
             print(
                 "Chat, evolution and notifications passed, rounds:",
                 evolved["rounds"],
@@ -310,7 +317,42 @@ def compose(file):
     ]
 
 
-def local(root, port):
+def mock_ai_service(stack):
+    """Loopback SSE responses from an independent public template. No request logs."""
+    template = (
+        Path(__file__).resolve().parents[1] / "backend/examples/trend/strategy.py"
+    ).read_text(encoding="utf-8")
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path != "/v1/chat/completions" or not data.get("stream"):
+                self.send_error(400)
+                return
+            self.server.calls += 1
+            units = 100 * (2 + self.server.calls)
+            code = template.replace("quantity=100", f"quantity={units}")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for text in ("Adjust the test size.\n", "```python\n", code, "\n```"):
+                result = {"choices": [{"delta": {"content": text}}]}
+                self.wfile.write(f"data: {json.dumps(result)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    server = stack.enter_context(HTTPServer(("127.0.0.1", 0), Handler))
+    server.calls = 0
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    stack.callback(thread.join)
+    stack.callback(server.shutdown)
+    return server
+
+
+def local(root, port, mock_ai=False):
     from oip.data.synthetic import generate
 
     root = root.resolve()
@@ -350,14 +392,41 @@ def local(root, port):
     run("scripts/seed_official.py", "--fixtures")
     run("-m", "oip.daily", "run", "--date", FIRST)
     with ExitStack() as stack:
-        for module in [["oip.worker"], ["uvicorn", "oip.app:app", "--port", str(port)]]:
+        modules = [
+            ["oip.worker"],
+            [
+                "uvicorn",
+                "oip.app:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--no-access-log",
+            ],
+        ]
+        if mock_ai:
+            server = mock_ai_service(stack)
+            env.update(
+                OIP_AI_MODEL="synthetic",
+                OIP_AI_KEY=secrets.token_hex(32),
+                OIP_AI_URL=f"http://127.0.0.1:{server.server_port}/v1",
+                NO_PROXY="127.0.0.1",
+                no_proxy="127.0.0.1",
+            )
+            modules.append(["oip.evolve"])
+        for module in modules:
             proc = stack.enter_context(subprocess.Popen([PY, "-m", *module], env=env))
             stack.callback(proc.terminate)
         exercise(
             f"http://127.0.0.1:{port}",
             lambda name: run("-m", "oip.admin", name),
             lambda: run("-m", "oip.daily", "run", "--date", NEXT),
+            test_ai=mock_ai,
+            require_all_rounds=mock_ai,
         )
+        if mock_ai:
+            assert server.calls > 1
+            print("Loopback AI requests", server.calls, flush=True)
 
 
 def guest_ready(port):
@@ -375,9 +444,14 @@ def main():
     group.add_argument("--sqlite", type=Path)
     group.add_argument("--compose-env", type=Path)
     p.add_argument("--port", type=int, default=8785)
+    p.add_argument(
+        "--mock-ai", action="store_true", help="Test chat and evolution on loopback"
+    )
     args = p.parse_args()
     if args.sqlite:
-        return local(args.sqlite, args.port)
+        return local(args.sqlite, args.port, mock_ai=args.mock_ai)
+    if args.mock_ai:
+        p.error("--mock-ai requires --sqlite")
     env = dotenv_values(args.compose_env)
     if (
         not (Path(env["OIP_DATA_DIR"]) / "SYNTHETIC").is_file()

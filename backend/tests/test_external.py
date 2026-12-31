@@ -50,9 +50,37 @@ def test_external_defaults(name, external_market, tmp_path):
     )
     assert result.returncode == 0
     (output,) = (tmp_path / "output").rglob("metrics_df.csv")
-    numbers = pd.read_csv(output, index_col=0)["value"]
+    exported = pd.read_csv(output, index_col=0)
+    assert not exported.empty
     metrics = json.loads((output.parent / "metrics.json").read_bytes())
     expected = reference["metrics"]
+    # Every numeric entry and its position must survive the CSV round trip.
+    frame = pd.DataFrame(
+        [(k, v) for k, v in metrics.items() if type(v) in (float, int)],
+        columns=["metric", "value"],
+    ).set_index("metric")
+    try:
+        pd.testing.assert_frame_equal(
+            exported, frame, check_exact=False, rtol=1e-10, atol=1e-10
+        )
+    except AssertionError:
+        pytest.fail("External numeric export mismatch", pytrace=False)
+    full = metrics["full"]
+    reference_fields = {
+        "total_return": full["cumulative"],
+        "annualized_return": full["annualized"],
+        "n_days": full["observations"],
+        "n_trades": metrics["trades"],
+        "volatility": full["volatility"],
+        "max_drawdown": -full["max_drawdown"],
+        "sharpe_ratio": full["sharpe"],
+        "calmar_ratio": full["calmar"],
+        "alpha": full["alpha"],
+        "beta": full["beta"],
+        "total_commission": metrics["total_fees"]
+        * expected["initial_cash"]
+        / STANDARD_CASH,
+    }
 
     def same(a, b):
         return math.isclose(a, b, abs_tol=1e-10, rel_tol=1e-10)
@@ -67,12 +95,7 @@ def test_external_defaults(name, external_market, tmp_path):
             metrics["final_value"] / STANDARD_CASH,
             expected["final_equity"] / expected["initial_cash"],
         )
-        or len(numbers) == 0
-        or not all(
-            same(value, numbers.get(k, math.nan))
-            for k, value in metrics.items()
-            if type(value) in (float, int)
-        )
+        or not all(same(value, expected[k]) for k, value in reference_fields.items())
     ):
         pytest.fail("External metrics or numeric export mismatch", pytrace=False)
 
