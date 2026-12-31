@@ -57,13 +57,16 @@ function toolsFor(v){
   return `${isPublic(v)?`<button class="ib ${v.following?'on':''}" aria-pressed="${!!v.following}" title="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" aria-label="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`:''}
     ${v.runnable?`<button class="dark" onclick="trialAction(openPaper)">${ic('play')}${tr('Simulated investment','模拟投资')}</button>`:''}`;
 }
+function nextRebalance(day){
+  return day?`<small class="nextRebalance">${tr('Next rebalance ','下次调仓 ')}${esc(day)}</small>`:'';
+}
 function paperForm(v){
   const end=feed.asof||feed.available||'';
   const metrics=v.shared?.metrics||v.latest?.metrics||v.history?.find(item=>item.version_id===v.version_id)?.metrics;
   const drawdown=metrics?.full?.max_drawdown;
   return `
     <form class="panel runform" id="paperForm" ${Number.isFinite(drawdown)?`data-drawdown="${drawdown}"`:''} hidden>
-    <strong>${tr('Simulated investment','模拟投资')} · v${v.revision} ${tip('info',proportionalHint())}<small id="paperCash"></small></strong>
+    <strong>${tr('Simulated investment','模拟投资')} · v${v.revision} ${tip('info',proportionalHint())}<small id="paperCash"></small>${nextRebalance(v.next_rebalance)}</strong>
     ${feed.can_replay?`<label>${tr('Replay start · leave empty to start next session','回放起始日 · 留空从下一交易日开始')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts on the next trading day after you invest','从投入后的下一交易日开始')}
     <label>${tr('Amount','投入金额')} · USD<input type="number" required name="amount" min="1000" step="0.01" value="100000"><span id="paperShares" class="paperShares"></span></label>
     <div class="paperPreview" id="paperPreview" aria-live="polite"></div>
@@ -119,7 +122,7 @@ function myAccounts(w,papers,list){
     const color=hash(p.strategy_id)%colors.length;
     const type=p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'));
     const outside=p.amount==null?tip('info',tr('From before the account existed and not part of it. Values are in yuan.','账户上线前创建，未计入账户，金额为人民币。'),'warn'):'';
-    const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${p.asof?'':'disabled'}>${esc(p.name)}</button><small>${type}${outside}${p.frozen?tip('lock',tr('Strategy withdrawn by its author','策略已被作者撤回'),'warn'):p.error&&p.asof?tip('alert',tr('The last update failed, so this is the previous result. It is tried again with the next daily update.','最近一次更新计算失败，这里是上一次的结果，下次盘后更新会重试。'),'warn'):''}v${p.revision} · ${p.closed&&!p.asof?p.closed:(p.start||tr('Next session','下一交易日'))+' → '+(p.closed||p.asof||'…')}</small></div></div>`;
+    const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${p.asof?'':'disabled'}>${esc(p.name)}</button><small>${type}${outside}${p.frozen?tip('lock',tr('Strategy withdrawn by its author','策略已被作者撤回'),'warn'):p.error&&p.asof?tip('alert',tr('The last update failed, so this is the previous result. It is tried again with the next daily update.','最近一次更新计算失败，这里是上一次的结果，下次盘后更新会重试。'),'warn'):''}v${p.revision} · ${p.closed&&!p.asof?p.closed:(p.start||tr('Next session','下一交易日'))+' → '+(p.closed||p.asof||'…')}</small>${nextRebalance(p.next_rebalance)}</div></div>`;
     if(!p.asof)return `<article class="rowItem waiting">${id}<div class="cell wide">${p.closed?tr('Cancelled before it started','开始前已取消'):esc(p.error||(computing(p)?tr('Computing…','回放计算中…'):tr('Waiting for settlement','等待盘后结算')))}${p.amount==null?'':' · '+usd(p.amount,0)}</div>${p.closed||p.amount==null?'':`<div class="cell go">${iconButton('close',tr('Cancel and return the money','取消并退回资金'),`redeemPaper('${p.id}','',${p.amount})`)}</div>`}</article>`;
     const cash=p.amount==null?n=>whole(n):n=>usd(n,0),put=p.amount??p.initial_cash,value=p.amount==null?p.metrics.final_value??p.initial_cash*p.metrics.nav:p.value;
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip')){pilot='${p.id}';render()}">${id}
@@ -158,7 +161,7 @@ async function livePage(serial,quiet){
       const p=accounts.find(a=>a.id===pilot);
       const m=result.metrics;
       $('app').innerHTML=asOf()+`<section class="live detail"><div class="detailTop">${iconButton('back',tr('My Pilot','返回我的领航员'),"go('My Pilot')")}<div class="sid">${tile(hash(p.strategy_id)%colors.length)}
-       <div><h2 class="strategyName">${esc(p.name)}</h2><small>${p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'))} v${p.revision}</small></div></div>
+       <div><h2 class="strategyName">${esc(p.name)}</h2><small>${p.replay?tip('loop',tr('Replay: simulated over past dates','回放：用历史日期模拟')):tip('pulse',tr('Updated after each close','每个交易日盘后更新'))} v${p.revision}</small>${nextRebalance(p.next_rebalance)}</div></div>
        <div class="row accountValue">${p.amount==null?`<span><small>${tr('Value','市值')}</small><b>${whole(m.final_value)}</b></span><span><small>${tr('Cash','可用现金')}</small><b>${whole(result.cash)}</b></span>`:`<span><small>${tr('Invested','投入')}</small><b>${usd(p.amount,0)}</b></span><span><small>${p.closed?tr('Returned','收回'):tr('Value','市值')}</small><b>${usd(p.value,0)}</b></span><span><small>${tr('P/L','盈亏')} ${tip('info',tr('Amounts below are in yuan, the currency the shares trade in.','下方明细以人民币计，即股票的成交货币。'))}</small><b class="${signed(p.value-p.amount)}">${gain(p.value-p.amount,0)}</b></span>`}</div>
        <div class="row actions">${iconButton('compass',tr('View strategy','查看策略'),`showPilot('${esc(p.strategy_id)}')`)}${p.closed||p.amount==null?'':`<button onclick="redeemPaper('${p.id}','${p.asof}',${p.value},${p.returns})">${ic('reply')}${tr('Sell all','全部卖出')}</button>`}</div></div>
        ${p.closed?`<p class="muted">${tr('Closed on ','已于 ')}${p.closed}${tr('',' 结束')}</p>`:p.frozen?frozenTag(p):signalPanel(result.signal)}<div id="comparison" class="scroll"></div><div id="runOutput"></div></section>`;

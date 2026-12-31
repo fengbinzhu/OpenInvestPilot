@@ -2,8 +2,8 @@
 
 import os
 import re
-from bisect import bisect_right
-from datetime import datetime, time, timedelta
+from bisect import bisect_left, bisect_right
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 ZONE = ZoneInfo("Asia/Shanghai")
@@ -52,3 +52,53 @@ def next_investment(market, published):
     if day:
         return day, False
     return (anchor + timedelta(days=1)).isoformat(), True
+
+
+def periodic(frequency):
+    # Nd schedules use daily overlapping tranches in the engine.
+    return (frequency or "").lower().partition(":")[0] in {
+        "weekly",
+        "monthly",
+        "quarterly",
+    }
+
+
+def next_rebalance(market, frequency, start, *, venue=None, after=None):
+    """First scheduled signal from the investment start, excluding settled days."""
+    if not start or not periodic(frequency):
+        return None
+    from oip.engine.bundle import load
+
+    load()
+    from aqtrader.strategy.schedule import RebalanceSchedule
+
+    try:
+        rule = RebalanceSchedule.parse(frequency)
+    except ValueError:
+        return None  # Older display profiles can have a free-form frequency.
+    if market.synthetic:
+        sessions = market.calendar
+    elif venue:
+        sessions = sorted(market.calendars.get(venue, ()))
+    else:
+        sessions = sorted(set.intersection(*market.calendars.values()))
+    begin = bisect_left(sessions, start.isoformat())
+    i = max(begin, bisect_right(sessions, after.isoformat()) if after else 0)
+    if not market.synthetic:
+        i = max(i, bisect_left(sessions, local_now().date().isoformat()))
+    for index in range(i, len(sessions)):
+        today = date.fromisoformat(sessions[index])
+        following = (
+            date.fromisoformat(sessions[index + 1])
+            if index + 1 < len(sessions)
+            else None
+        )
+        if rule.anchor == "last" and not following:
+            # The final row in a truncated calendar is not proof of a period end.
+            return None
+        previous = date.fromisoformat(sessions[index - 1]) if index > begin else None
+        if rule.should_rebalance(
+            today, day_index=index - begin, prev_dt=previous, next_dt=following
+        ):
+            return sessions[index]
+    return None

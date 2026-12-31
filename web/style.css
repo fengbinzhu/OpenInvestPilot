@@ -1818,6 +1818,8 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 }
 @media(prefers-reduced-motion:reduce){.bell.busy:before{animation:none;border-color:var(--blue)}}
 /* Investment preview */
+.nextRebalance{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+#paperForm .nextRebalance:not([hidden]),.detailTop .nextRebalance{display:block;margin-top:4px}
 .paperPreview{grid-column:1/-1;display:grid;gap:12px}
 .paperPreview .walletFacts{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .paperPreview .bad{display:flex;align-items:center;gap:7px;color:var(--red)}

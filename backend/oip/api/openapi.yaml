@@ -518,7 +518,7 @@ paths:
     get:
       operationId: oip.api.portfolios.accounts
       responses:
-        '200': {description: Current user paper accounts}
+        '200': {description: Current user paper accounts including next_rebalance for empty periodic investments}
         '404': {description: Resource not visible}
     post:
       operationId: oip.api.portfolios.create_account
@@ -537,7 +537,7 @@ paths:
                 start: {type: string, format: date}
                 amount: {type: number, minimum: 0.01, maximum: 999999999, description: US dollars taken from the simulated account}
       responses:
-        '201': {description: Start tracking a pinned version}
+        '201': {description: Start tracking a pinned version with its next_rebalance date if known}
         '409': {description: Not enough available cash or no published close yet}
         '404': {description: Resource not visible}
   /papers/{id}:
@@ -1186,6 +1186,7 @@ components:
         name: {type: string}
         profile_draft: {type: boolean}
         category: {type: string, nullable: true, description: Public investment style from the catalogue}
+        next_rebalance: {type: string, format: date, nullable: true, description: Next scheduled signal for a new investment}
         featured_rank: {type: integer, minimum: 1, maximum: 6, nullable: true, description: Editorial homepage order}
         following: {type: boolean}
         shared: {type: object, nullable: true}

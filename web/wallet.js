@@ -28,7 +28,7 @@ function walletArea(w,papers,labels,paperRow){
     <div class="marketTabs walletTabs">${Object.entries(tabs).map(([k,[icon,label]])=>`<button data-wallet="${k}" onclick="walletTab('${k}')">${ic(icon)}<span>${label}</span></button>`).join('')}</div>
     <div data-pane="plans">${running.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),...labels,'')}${running.map(paperRow).join('')}</div>`:emptyPortfolio(tr('Pick a strategy and decide how much to invest.','选一个策略，决定投入多少资金。'))}
       ${closed.length?`<details class="fold"><summary>${ic('check')}<b>${tr('Closed','已结束')}</b><span>${closed.length}</span>${ic('down')}</summary><div class="rows">${closed.map(paperRow).join('')}</div></details>`:''}</div>
-    <div data-pane="held">${heldTable(w)}</div><div data-pane="profit">${profitPane(w)}</div><div data-pane="log" id="walletLog"></div>`;
+    <div data-pane="held">${heldTable(w,running)}</div><div data-pane="profit">${profitPane(w)}</div><div data-pane="log" id="walletLog"></div>`;
 }
 function bindWallet(){
   if(!$('walletChart'))return;
@@ -43,8 +43,12 @@ function walletTab(k){
   if(k==='log'&&!walletView.items.length)walletLog();
 }
 const plain=(head,rows)=>`<div class="scroll"><table class="directory walletTable"><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
-function heldTable(w){
-  if(!w.positions.length)return `<p class="none">${tr('No positions','空仓')}</p>`;
+function heldTable(w,running=[]){
+  if(!w.positions.length){
+    const coming=running.filter(p=>p.next_rebalance);
+    const hints=coming.map(p=>`<div>${coming.length>1?esc(p.name)+' · ':''}${nextRebalance(p.next_rebalance)}</div>`).join('');
+    return `<div class="none">${tr('No positions','空仓')}${hints}</div>`;
+  }
   const yuan=tip('info',quoteHint()+'\n'+proportionalHint()),most=w.positions[0].weight||1;
   return plain([tr('Instrument','标的'),tr('Quantity','数量'),tr('Average cost','成本价')+' '+yuan,tr('Close','收盘价')+' '+yuan,tr('Market value','市值')+' USD',tr('Unrealized P/L','浮动盈亏'),tr('Of total assets','占总资产')],
     w.positions.map(p=>[instrument(p.symbol,{[p.symbol]:p.name})+(p.strategies>1?` <small>${p.strategies} ${tr('strategies','个策略')}</small>`:''),displayQuantity(p.quantity),p.average.toFixed(2),p.price.toFixed(2),usd(p.value,0),gainCell(p.pnl,p.cost),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`]));
@@ -144,6 +148,8 @@ async function openPaper(){
 // What the amount means for the account, before anything is bought.
 function paintInvestment(form,w){
   const amount=+form.elements.amount.value,start=form.elements.start?.value,left=w.cash-amount,box=$('paperPreview');
+  const upcoming=form.querySelector('.nextRebalance');
+  if(upcoming)upcoming.hidden=!!start;
   const fault=!(amount>=w.minimum)?tr('At least ','至少投入 ')+usd(w.minimum,0):left<-.004?tr('More than the available cash','超过可用现金'):'';
   form.querySelector('button.dark').disabled=!!fault;
   if(fault){box.innerHTML=`<p class="bad">${ic('alert')}${fault}</p>`;return}

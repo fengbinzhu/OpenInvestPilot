@@ -11,12 +11,14 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
+from oip.calendar_clock import next_investment, next_rebalance, periodic
 from oip.catalog import CATALOG, FEATURED
 from oip.config import secret, slippage, strategy_dir
 from oip.data import feeds
 from oip.data.securities import snapshot_names
 from oip.db import (
     Close,
+    DailyState,
     DeviceSession,
     Follow,
     Job,
@@ -30,6 +32,7 @@ from oip.db import (
     uid,
 )
 from oip.engine.bundle import LEGACY, options
+from oip.market import publication_status
 from oip.metrics import present, range_metrics
 from oip.permissions import ai_allowed, guest_scope, protected, readable
 from oip.projects import create
@@ -244,6 +247,14 @@ async def describe_all(session, user, pairs):
             .all()
         )
     synthetic = (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file()
+    rules = {
+        (v.market, v.rebalance_frequency)
+        for _, v in pairs
+        if v.engine == "aqtrader" and periodic(v.rebalance_frequency)
+    }
+    schedule = {}
+    if rules and (state := await session.get(DailyState, 1)) and state.asof:
+        schedule = await asyncio.to_thread(investment_dates, rules, state.asof)
     items = []
     for project, version in pairs:
         public = latest = None
@@ -262,10 +273,27 @@ async def describe_all(session, user, pairs):
             if job.status == "succeeded":
                 latest["metrics"] = personal_metrics(results[job.id])
         following = shown and project.id in follows
-        items.append(
-            entry(user, project, version, synthetic, public, latest, following, viewer)
+        item = entry(
+            user, project, version, synthetic, public, latest, following, viewer
         )
+        item["next_rebalance"] = schedule.get(
+            (version.market, version.rebalance_frequency)
+        )
+        items.append(item)
     return items
+
+
+def investment_dates(rules, published):
+    market = publication_status()
+    start, pending = next_investment(market, published)
+    if pending:
+        return {}
+    return {
+        (venue, frequency): next_rebalance(
+            market, frequency, date.fromisoformat(start), venue=venue
+        )
+        for venue, frequency in rules
+    }
 
 
 def entry(user, project, version, synthetic, public, latest, following, viewer):

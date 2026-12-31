@@ -46,8 +46,13 @@ def test_guest_dates_paper_and_exports(site, browser_page, workspace):
     page = browser_page
     find = page.locator
     key = lock(workspace)
+    with sqlite3.connect(workspace / "synthetic.db") as conn:
+        conn.execute(
+            "UPDATE strategy_versions SET rebalance_frequency='weekly:last' WHERE strategy_id='trend'"
+        )
     page.goto(url + "/#A-Shares/trend")
     expect(find(".signals")).to_be_visible()
+    expect(find("#paperForm .nextRebalance")).to_have_text("Next rebalance 2025-03-21")
     expect(find('[aria-label="Make private copy"]')).to_have_count(0)
     shown = page.evaluate("""() => {
         const div=document.createElement('div');
@@ -100,6 +105,7 @@ def test_guest_dates_paper_and_exports(site, browser_page, workspace):
     page.set_viewport_size({"width": 390, "height": 844})
     find('[onclick="trialAction(openPaper)"]').click()
     expect(find("#paperPreview")).to_be_visible()
+    expect(find("#paperForm .nextRebalance")).to_have_text("下次调仓 2025-03-21")
     expect(
         find('#paperForm [data-tip*="按比例模拟，可能出现不足一手的数量"]')
     ).to_have_count(1)
@@ -108,6 +114,11 @@ def test_guest_dates_paper_and_exports(site, browser_page, workspace):
     expect(find("[data-wallet=profit]")).to_be_visible()
     paper = page.request.get(url + "/api/papers").json()[0]
     assert paper["amount"] == 1000 and paper["start"] == "2025-03-17"
+    assert paper["next_rebalance"] == "2025-03-21"
+    expect(find(".rowItem.waiting .nextRebalance")).to_have_text("下次调仓 2025-03-21")
+    find("[data-wallet=held]").click()
+    expect(find("[data-pane=held] .nextRebalance")).to_have_text("下次调仓 2025-03-21")
+    mobile(page)
     assert page.request.get(url + "/api/me").json()["guest"]
 
     # Withdrawn legacy projects no longer have a Studio link. Keep the owner's

@@ -16,7 +16,7 @@ from oip import participation
 from oip.api.chat import configured
 from oip.api.handlers import describe, execution, missing, visible
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
-from oip.calendar_clock import next_investment, publish_time
+from oip.calendar_clock import next_investment, next_rebalance, periodic, publish_time
 from oip.db import (
     Close,
     DailyState,
@@ -183,7 +183,7 @@ async def profile(id, user, body, **kwargs):
         return await describe(db, user, project, version)
 
 
-def summary(p, project, version, close, fx):
+def summary(p, project, version, close, fx, market=None):
     item = {
         **execution(version),
         "id": p.id,
@@ -214,6 +214,21 @@ def summary(p, project, version, close, fx):
                 participation.signal(close.signal, factor), close.snapshot.get("market")
             ),
         )
+    item["next_rebalance"] = None
+    if (
+        market
+        and version.engine == "aqtrader"
+        and not p.pending_start
+        and not (p.closed or p.frozen or p.error)
+        and (not close or not any(i["current_weight"] for i in close.signal["items"]))
+    ):
+        item["next_rebalance"] = next_rebalance(
+            market,
+            version.rebalance_frequency,
+            p.start,
+            venue=version.market,
+            after=close.day if close else None,
+        )
     return item
 
 
@@ -229,7 +244,11 @@ async def accounts(user):
             .where(Paper.owner == user)
             .order_by(Paper.start, Paper.id)
         )
-        return [summary(*row, wallet.rate) for row in (await db.execute(query)).all()]
+        rows = (await db.execute(query)).all()
+        market = None
+        if any(periodic(row[2].rebalance_frequency) for row in rows):
+            market = await asyncio.to_thread(publication_status)
+        return [summary(*row, wallet.rate, market) for row in rows]
 
 
 async def create_account(user, body, **kwargs):
@@ -300,7 +319,7 @@ async def create_account(user, body, **kwargs):
             return {"detail": "Not enough available cash"}, 409
         db.add(account)
         await db.flush()
-        return summary(account, *pair, None, wallet.rate), 201
+        return summary(account, *pair, None, wallet.rate, market), 201
 
 
 async def account(id, user, day=None, start=None):
