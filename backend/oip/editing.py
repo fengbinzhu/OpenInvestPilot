@@ -141,12 +141,36 @@ def check_dispatch(method, call, modules, shadowed):
             }
         return False
 
+    for arg in [*call.args, *(kw.value for kw in call.keywords)]:
+        for value in ast.walk(arg):
+            if (
+                isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and (
+                    value.value in BLOCKED | LOOKUPS
+                    or value.value.startswith(RUNTIME_PREFIXES)
+                )
+            ):
+                fail(value.lineno, "Forbidden table method")
     selectors = list(call.args[:1])
+    named = method.attr in {"agg", "aggregate"} and (
+        not call.args
+        or (isinstance(call.args[0], ast.Constant) and call.args[0].value is None)
+    )
     for kw in call.keywords:
-        if kw.arg in {"func", "arg", "function"} or (
-            not call.args and method.attr in {"agg", "aggregate"}
-        ):
-            selectors.append(kw.value)
+        if kw.arg is None:
+            fail(kw.value.lineno, "Use explicit table arguments")
+        if kw.arg in {"func", "arg", "function"} or named:
+            # Named aggregation may specify a column followed by a reduction.
+            if (
+                named
+                and isinstance(kw.value, ast.Tuple)
+                and len(kw.value.elts) == 2
+                and isinstance(kw.value.elts[0], ast.Constant)
+            ):
+                selectors.append(kw.value.elts[1])
+            else:
+                selectors.append(kw.value)
     if not selectors or not all(permitted(selector) for selector in selectors):
         fail(method.lineno, "Use an explicit numerical transformation")
 

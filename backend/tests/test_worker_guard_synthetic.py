@@ -81,6 +81,10 @@ def test_no_indirect_table_method(method):
         f"getattr(bar, '{method}')",
         f"dispatch = bar.{method}",
         f"bar.{method}(*bar.values)",
+        f"bar.{method}(None, outcome=('price', 'to_csv'))",
+        f"bar.{method}('sum', **bar.options)",
+        f"bar.{method}(lambda x: x, 'to_pickle')",
+        f"bar.{method}('sum', method='query')",
     ):
         with pytest.raises(ValueError):
             validate(statement)
@@ -88,6 +92,7 @@ def test_no_indirect_table_method(method):
 
 def test_numerical_operations_remain_available():
     validate("bar.agg(['min','max'])")
+    validate("bar.agg(average=('price','mean'))")
     validate("bar.map(lambda x: x + 1)")
     validate("getattr(bar, 'close', 0)")
 
@@ -102,6 +107,17 @@ def protected_probe():
 
     if sys.argv[1] == "missing":
         syscalls._library = unavailable
+    elif sys.argv[1] in {"tsync", "load"}:
+        library = syscalls._library()
+
+        def denied_by_kernel(*args):
+            return -errno.EPERM
+
+        if sys.argv[1] == "tsync":
+            library.seccomp_attr_set = denied_by_kernel
+        else:
+            library.seccomp_load = denied_by_kernel
+        syscalls._library = lambda: library
 
     # Private test endpoints, deliberately unrelated to any live application.
     file = str(Path.cwd() / "local.sock")
@@ -163,7 +179,7 @@ def protected_probe():
     worker.child()
 
 
-@pytest.mark.parametrize("mode", ["normal", "missing"])
+@pytest.mark.parametrize("mode", ["normal", "missing", "tsync", "load"])
 def test_worker_blocks_syscalls_before_validation(tmp_path, mode):
     from oip.engine.syscalls import UNAVAILABLE
     from oip.isolation import environment
@@ -188,7 +204,7 @@ def test_worker_blocks_syscalls_before_validation(tmp_path, mode):
         check=False,
         timeout=40,
     )
-    if mode == "missing":
+    if mode != "normal":
         assert proc.returncode == 1 and not proc.stdout
         assert (source / "runs/guard/error.txt").read_text() == UNAVAILABLE
         return
