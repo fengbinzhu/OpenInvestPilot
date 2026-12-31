@@ -70,7 +70,14 @@ python scripts/e2e.py --sqlite "$W/runtime/isolated-e2e"
 python scripts/e2e.py --sqlite "$W/runtime/mock-e2e" --mock-ai
 python scripts/verify_library.py --standard
 python scripts/verify_library.py
+# 参考文件早于新证券上市时，再运行同一套对照，另存两份检查结果
+python scripts/verify_library.py --standard --reference-symbols
+python scripts/verify_library.py --reference-symbols
 ```
+
+默认审计使用当前证券列表。若行情库在参考期后追加证券，即使新列在历史期内全为空，截面排序也可能变化。`--reference-symbols` 仅对审计生效。它在工作区临时目录生成两份元数据文件，把参考日后才首次出现有效收盘价的连续尾列从证券列表中排除。全部截止日共用这一列表，保留原顺序。报价、交易日历和证券名称仍从原文件只读获取。结束时报告两市各自排除的列数，并清理临时目录。
+
+这项对照不能还原被修订的历史报价，也不能代替原始行情快照。两次都保留原有误差标准，任一项不一致均返回非零状态。若两次结论不同，分别报告，并核对参考文件生成时的行情版本。网站回测、当日发布和模拟账户始终使用所配置的完整行情。
 
 端到端目录每次选一个不存在的路径。`--mock-ai` 在回环地址启动临时流式模拟服务，用公开示例验证对话、全部进化轮次和通知。它只适用于合成 SQLite 验收，不读取外部模型凭据。后端和浏览器测试默认创建一次性数据库与合成行情。`OIP_TEST_DATABASE_URL` 只能指向专用、可清空的测试库，禁止用于业务库。真实行情测试须同时提供 `OIP_ENGINE_DIR`、`OIP_DATA_DIR`、`OIP_LIBRARY_ROOT`。其余计算测试也要使用组装好的原生引擎。没有行情时，只有显式生成并带 `SYNTHETIC` 标志的开发目录才使用合成数据。生产模式拒绝此入口。
 

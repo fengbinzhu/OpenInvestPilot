@@ -10,8 +10,10 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 from oip.isolation import environment
@@ -99,7 +101,10 @@ def child(market, source, end, use_reference):
                     digest(capture.ledger[day]["signal"]),
                 ]
 
-    restrict(source.parent, None, False)
+    view = os.environ.pop("OIP_AUDIT_VIEW", None)
+    restrict(source.parent, None, False, audit_root=Path(view) if view else None)
+    if view:
+        os.environ["OIP_DATA_DIR"] = view
     meta = identity(source.read_text("utf-8"), {"market": market})
     result = run(
         source,
@@ -130,7 +135,7 @@ def child(market, source, end, use_reference):
     }
 
 
-def calculate(pair, end, reference=False):
+def calculate(pair, end, reference=False, *, view=None):
     name, src = pair
     local = datetime.now(ZoneInfo("Asia/Shanghai"))
     if local.weekday() < 5 and "18:20" <= local.strftime("%H:%M") < "19:25":
@@ -146,11 +151,14 @@ def calculate(pair, end, reference=False):
         str(int(reference)),
     ]
     # Only the audit parent receives the values needed for the comparisons.
+    env = environment()
+    if view:
+        env["OIP_AUDIT_VIEW"] = str(view)
     proc = subprocess.run(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env=environment(),
+        env=env,
         timeout=300,
         check=False,
     )
@@ -159,13 +167,13 @@ def calculate(pair, end, reference=False):
     return json.loads(proc.stdout)
 
 
-def verify(pair, cuts=True):
-    full = calculate(pair, END)
+def verify(pair, cuts=True, *, view=None):
+    full = calculate(pair, END, view=view)
     same_cash = full["same_cash"]
-    matched = full if same_cash else calculate(pair, END, True)
+    matched = full if same_cash else calculate(pair, END, True, view=view)
     failures = []
     for day in CUTS if cuts else ():
-        part = calculate(pair, day)
+        part = calculate(pair, day, view=view)
         e, *orders = full["points"][day]
         other, *pending = part["points"][day]
         if e != other or orders != pending:
@@ -190,21 +198,40 @@ def main():
     parser.add_argument(
         "--standard", action="store_true", help="Benchmark only the standard runs"
     )
+    parser.add_argument(
+        "--reference-symbols",
+        action="store_true",
+        help="Use the reference end-date symbol list for the whole audit, including cuts",
+    )
     args = parser.parse_args()
     if args.child:
         market, source, end, flag = args.child
         print(json.dumps(child(market, Path(source), end, bool(int(flag)))))
         return
+    with ExitStack() as stack:
+        audit(args, stack)
+
+
+def audit(args, stack):
+    from oip.data import feeds
+
     pairs = list(sources())
     if len(pairs) != 28:
         raise SystemExit("Expected 28 strategies")
     start = time.monotonic()
+    initial = feeds.read_feeds()
+    view = removed = None
+    if args.reference_symbols:
+        from oip.data.reference import reference_view
+
+        view = Path(stack.enter_context(TemporaryDirectory(prefix="oip-reference-")))
+        removed = reference_view(view, END)
     failed = peak = standard_equity = reference_cash_differs = 0
 
     def check(pair):
         if not args.standard:
-            return verify(pair)
-        row = calculate(pair, END)
+            return verify(pair, view=view)
+        row = calculate(pair, END, view=view)
         row.pop("points")
         return dict(row, name=pair[1].parent.name)
 
@@ -238,9 +265,12 @@ def main():
                 )
                 work.remove(task)
             time.sleep(0.04)
+    if feeds.read_feeds() != initial:
+        raise SystemExit("Market data changed during audit. Retry with stable inputs.")
     print(
         json.dumps(
             {
+                "excluded_after_reference": removed,
                 "seconds": round(time.monotonic() - start, 2),
                 "failed": failed,
                 "standard_equity_matches": standard_equity,

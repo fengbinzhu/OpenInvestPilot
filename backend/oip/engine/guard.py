@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-def restrict(source, output, synthetic):
+def restrict(source, output, synthetic, *, audit_root=None):
     if sys.platform != "linux":
         raise RuntimeError("aqtrader workers require Linux file isolation")
     from oip.data.feeds import cache, calendar_path, root
@@ -80,6 +80,14 @@ def restrict(source, output, synthetic):
                 allow(cache(name))
                 allow(calendar_path(name))
                 allow(basic_path(name))
+                # A reference audit may project only the append-only symbol axis.
+                # Do not grant the temporary directory or its siblings access.
+                if audit_root is not None:
+                    for file in ("symbol.csv", "manifest.json"):
+                        item = audit_root / name / "data/cache/meta" / file
+                        if not item.is_file() or item.is_symlink():
+                            raise ValueError("Invalid reference metadata")
+                        allow(item, read_file)
         if output is not None:
             allow(output, write)
         if libc.prctl(38, 1, 0, 0, 0) or libc.syscall(enforce, fd, 0):
