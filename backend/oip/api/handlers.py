@@ -274,6 +274,7 @@ def entry(user, project, version, synthetic, public, latest, following, viewer):
     listing = CATALOG.get(project.id) if project.official else None
     return {
         "en": listing.localized(project.name, version.summary) if listing else None,
+        "category": listing.category if listing else None,
         "id": project.id,
         "name": project.name,
         "official": project.official,

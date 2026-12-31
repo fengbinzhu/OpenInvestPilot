@@ -90,6 +90,20 @@ def inspect_library():
         return [directory.name for directory, _ in stage_library(Path(tmp))]
 
 
+def refresh_listing(version, listing):
+    # The installed profile records the defaults at import. Preserve edits to
+    # either field independently and never replace a completed profile.
+    if not version.profile_draft:
+        return
+    original = strategy_dir() / version.code_ref / "profile.json"
+    if original.is_file():
+        defaults = json.loads(original.read_text("utf-8"))
+        if version.summary == defaults.get("summary"):
+            version.summary = listing.summary
+        if version.tags == defaults.get("tags"):
+            version.tags = listing.tags
+
+
 async def seed_library():
     from sqlalchemy import select, update
 
@@ -132,6 +146,7 @@ async def seed_library():
                     project, version = await create(
                         db, directory, meta["name"], meta["pool"], {}, {}
                     )
+                    refresh_listing(version, CATALOG[directory.name])
                     project.code_public = False
                     project.withdrawn = False
                     version.locked = True

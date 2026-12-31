@@ -74,7 +74,7 @@ function strategyQuote(id){
   const v=forum.catalog.find(x=>x.id===id);
   if(!v)return '';
   const m=v.shared?.metrics?.full;
-  return `<a class="quote" href="#A-Shares/${esc(id)}" style="--c:${colors[glyph(v)]}"><span class="sid">${tile(glyph(v))}<span><b class="strategyName">${esc(v.name)}</b><small>${sourceName(v)} · ${v.kind==='cross'?tr('Cross section','截面选股'):tr('Timing','择时')}</small></span>
+  return `<a class="quote" href="#A-Shares/${esc(id)}" style="--c:${colors[glyph(v)]}"><span class="sid">${tile(glyph(v))}<span><b class="strategyName">${esc(v.name)}</b><small>${sourceName(v)} · ${cardCategory(v)}</small></span>
     ${m?.annualized==null?'':`<span class="end"><b class="${signed(m.annualized)}">${percentShort(m.annualized)}</b><small>${tr('Annualized','年化收益')}</small></span>`}</span>${curveOf(v)}</a>`;
 }
 function bars(peaks){

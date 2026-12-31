@@ -1185,6 +1185,7 @@ components:
         source_id: {type: string, nullable: true}
         name: {type: string}
         profile_draft: {type: boolean}
+        category: {type: string, nullable: true, description: Public investment style from the catalogue}
         following: {type: boolean}
         shared: {type: object, nullable: true}
         community: {type: boolean}

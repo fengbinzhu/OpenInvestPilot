@@ -36,8 +36,13 @@ function browseMarket(){
  go('Explore');
 }
 const glyph=v=>hash(v.id)%colors.length;
+function cardCategory(v){
+ const labels={'Timing':tr('Market timing','择时'),'Rotation':tr('Rotation','轮动'),'择时':tr('Market timing','择时'),'轮动':tr('Rotation','轮动'),'资产配置':tr('Asset allocation','资产配置'),'多因子选股':tr('Multi-factor stock selection','多因子选股')};
+ const tag=v.tags?.find(t=>Object.hasOwn(labels,t));
+ return esc(v.category||labels[tag]||v.tags?.[0]||(v.market==='AShareETF'?'ETF':tr('A-shares','A股')));
+}
 function identity(v){
- return tile(glyph(v))+'<div class="identity"><h3 class="strategyName">'+esc(v.name)+'</h3><small>'+sourceName(v)+' · '+(v.kind==='cross'?tr('Cross section','截面选股'):tr('Timing','择时'))+'</small></div>';
+ return tile(glyph(v))+'<div class="identity"><h3 class="strategyName">'+esc(v.name)+'</h3><small>'+sourceName(v)+' · '+cardCategory(v)+'</small></div>';
 }
 function followStar(v){
  const label=v.following?tr('Unfollow','取消关注'):tr('Follow','关注');

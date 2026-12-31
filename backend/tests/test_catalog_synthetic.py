@@ -1,5 +1,7 @@
 """The catalogue importer works on disposable sources, never editing the originals."""
 
+from dataclasses import replace
+
 from oip.catalog import CATALOG
 from oip.db import Project, Session, Version
 from oip.library import inspect_library, seed_library
@@ -29,6 +31,19 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         old = await db.scalar(select(Version).where(Version.strategy_id == "trend"))
         old.engine = "akquant"
         old_id = old.id
+    changed = "sector_vol_managed"
+    edited = "global_slope_r2"
+    with monkeypatch.context() as old:
+        old.setitem(
+            CATALOG,
+            changed,
+            replace(CATALOG[changed], summary="Old text", category="Old tag"),
+        )
+        assert await seed_library() == 28
+    async with Session.begin() as db:
+        entry = await db.scalar(select(Version).where(Version.strategy_id == edited))
+        entry.summary = "Custom text"
+        entry.tags = ["Custom tag"]
     assert await seed_library() == await seed_library() == 28
     async with Session() as db:
         items = list(
@@ -40,6 +55,11 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         assert all(not p.code_public and not p.hidden for p in items)
         versions = list(await db.scalars(select(Version).where(Version.locked)))
         assert len(versions) == 28
+        by_id = {v.strategy_id: v for v in versions}
+        assert by_id[changed].summary == CATALOG[changed].summary
+        assert by_id[changed].tags == CATALOG[changed].tags
+        assert by_id[edited].summary == "Custom text"
+        assert by_id[edited].tags == ["Custom tag"]
         assert all(
             v.oos_start is None and v.profile_draft and v.restricted for v in versions
         )
@@ -80,3 +100,34 @@ def test_labels():
         assert item.localized(item.name, item.summary)["name"] == item.english
         assert item.localized("Custom", "Text")["summary"] == "Text"
         assert len(item.tags) == 2
+
+
+def test_categories_and_bilingual_descriptions():
+    for key, item in CATALOG.items():
+        if item.market == "AShare":
+            expected = ("多因子选股", "Multi-factor stock selection")
+        elif key == "single_broad_timing_510500":
+            expected = ("择时", "Market timing")
+        elif key in {"global_dual_momentum", "global_slope_r2", "sector_vol_managed"}:
+            expected = ("轮动", "Rotation")
+        else:
+            expected = ("资产配置", "Asset allocation")
+        en = item.localized(item.name, item.summary)
+        assert (
+            (item.category, en["category"]) == expected == (item.tags[1], en["tags"][1])
+        )
+    sector = CATALOG["sector_vol_managed"]
+    assert all(word in sector.summary for word in ("拥挤", "承接", "国债 ETF"))
+    assert "相对强势" not in sector.summary
+    assert (
+        "government bond ETF" in sector.translation and "crowded" in sector.translation
+    )
+    timing = CATALOG["single_broad_timing_510500"]
+    assert all(
+        word in timing.summary
+        for word in ("全市场股票 ETF", "资金流向", "广度", "现金")
+    )
+    assert all(
+        word in timing.translation for word in ("money flows", "equity ETFs", "cash")
+    )
+    assert all("%" not in v.summary + v.translation for v in (sector, timing))

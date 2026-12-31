@@ -207,7 +207,7 @@ function paintDemo(item){
 }
 function featureCard({v,m},graph){
  const num=(icon,label,value,cls='')=>`<span><small>${ic(icon)}${label}</small><b class="${cls}">${value}</b></span>`;
- return `<article class="card" onclick="showPilot('${v.id}')"><div class="spread"><div class="sid">${tile(glyph(v))}<div class="identity"><h3><button class="planname strategyName">${esc(v.name)}</button></h3><small>${sourceName(v)} · ${v.kind==='cross'?tr('Cross section','截面选股'):tr('Timing','择时')}</small></div></div>${followStar(v)}</div>
+ return `<article class="card" onclick="showPilot('${v.id}')"><div class="spread"><div class="sid">${tile(glyph(v))}<div class="identity"><h3><button class="planname strategyName">${esc(v.name)}</button></h3><small>${sourceName(v)} · ${cardCategory(v)}</small></div></div>${followStar(v)}</div>
   <span class="thumb">${graph}</span><div class="nums">${num('trend',tr('Annualized','年化收益'),m?.annualized==null?'—':percentShort(m.annualized),signed(m?.annualized))}${num('desc',tr('Drawdown','最大回撤'),m?.max_drawdown==null?'—':percentShort(m.max_drawdown))}${num('shield',tr('Sharpe','夏普'),m?.sharpe?.toFixed(2)??'—')}<span class="go">${ic('arrow')}</span></div></article>`;
 }
 
