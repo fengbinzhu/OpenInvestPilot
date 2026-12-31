@@ -11,7 +11,8 @@ def restrict(source, output, synthetic):
     if sys.platform != "linux":
         raise RuntimeError("aqtrader workers require Linux file isolation")
     from oip.data.feeds import cache, calendar_path, root
-    from oip.engine.bundle import MARKETS, selected
+    from oip.engine.bundle import MARKETS, load, selected
+    from oip.engine.syscalls import filter_process
 
     if platform.machine() != "x86_64":
         raise RuntimeError("Use the tested x86_64 worker")
@@ -77,8 +78,13 @@ def restrict(source, output, synthetic):
             for name in MARKETS:
                 allow(cache(name))
                 allow(calendar_path(name))
-        allow(output, write)
+        if output is not None:
+            allow(output, write)
         if libc.prctl(38, 1, 0, 0, 0) or libc.syscall(enforce, fd, 0):
             raise RuntimeError("Cannot enforce file isolation")
     finally:
         os.close(fd)
+    # Only trusted code has executed to this point. No strategy import (including
+    # module-level statements) is allowed until both restrictions have succeeded.
+    load()
+    filter_process()

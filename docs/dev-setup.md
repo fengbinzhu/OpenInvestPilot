@@ -2,7 +2,7 @@
 
 ## 前提
 
-- 使用 Linux x86_64、CPython 3.13、glibc 2.34 或更高版本，以及支持 Landlock 的内核。现有原生扩展对应 CPython 3.13。Windows 本机无法直接执行回测，可用 SSH 连接服务器，再用本机浏览器访问转发端口。
+- 使用 Linux x86_64、CPython 3.13、glibc 2.34 或更高版本，libseccomp.so.2，以及支持 Landlock 和 seccomp 线程同步的内核。现有原生扩展对应 CPython 3.13。Windows 本机无法直接执行回测，可用 SSH 连接服务器，再用本机浏览器访问转发端口。
 - 两个市场的缓存和日历、原始引擎、配置与官方库来自受控目录。不要把它们复制进公开仓库。不要修改共享 Python 环境。以下目录示例沿用服务器上的 `/pan1/web`。
 - 预计使用 NumPy 2.5.5 和 pandas 3.1.2，另需 Plotly。依赖由 [pyproject.toml](../backend/pyproject.toml) 管理。无需在共享环境安装 aqfactor 或重新编译 Rust。
 
@@ -76,4 +76,4 @@ python scripts/verify_library.py
 
 测试工具可独立执行 `python -m oip.data.synthetic`、`python scripts/seed_official.py --fixtures`，但必须先把 `OIP_DATA_DIR` 切换到工作区下全新的合成专用目录，并切换数据库与策略目录。不要将生成器指向真实行情根目录。字体更新按[字体构建说明](../web/fonts/README.md)校验来源包。
 
-在 14 GiB、无交换空间的服务器上，计算最多同时两项。交易日上海时间 18:25 至 19:25 给行情更新留出资源，暂停全量回测和全量回归。
+在 14 GiB、无交换空间的服务器上，计算最多同时两项。交易日上海时间 18:20 至 19:25 给行情更新留出资源，暂停全量回测和全量回归。

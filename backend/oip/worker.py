@@ -300,6 +300,7 @@ async def serve():
 
 
 def child():
+    os.environ["OIP_RUN_CHILD"] = "1"
     constrain()
     from oip.cli import backtest
 
@@ -321,6 +322,7 @@ def child():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--cli"]:
+        os.environ["OIP_RUN_CHILD"] = "1"
         constrain()
         from oip.cli import run_cli
 

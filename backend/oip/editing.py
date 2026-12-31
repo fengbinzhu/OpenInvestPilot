@@ -14,6 +14,7 @@ BLOCKED = {
     "open",
     "exec",
     "eval",
+    "query",
     "compile",
     "os",
     "sys",
@@ -73,6 +74,81 @@ BLOCKED = {
     "to_xml",
 }
 LOOKUPS = {"getattr", "hasattr"}
+# CPython frame, generator, coroutine, traceback and code object namespaces.
+RUNTIME_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
+DISPATCH = {"apply", "agg", "aggregate", "transform", "pipe", "map"}
+REDUCTIONS = {
+    "abs",
+    "all",
+    "any",
+    "count",
+    "cummax",
+    "cummin",
+    "cumprod",
+    "cumsum",
+    "first",
+    "last",
+    "max",
+    "mean",
+    "median",
+    "min",
+    "nunique",
+    "prod",
+    "rank",
+    "size",
+    "std",
+    "sum",
+    "var",
+}
+CALLABLES = {
+    "abs",
+    "all",
+    "any",
+    "bool",
+    "float",
+    "int",
+    "len",
+    "max",
+    "min",
+    "round",
+    "str",
+    "sum",
+}
+
+
+def check_dispatch(method, call, modules, shadowed):
+    """A pandas callable argument can also dispatch a method by string name."""
+    if not isinstance(call, ast.Call) or call.func is not method:
+        fail(method.lineno, "Use table transformations directly")
+
+    def permitted(node):
+        if isinstance(node, ast.Constant):
+            return not isinstance(node.value, str) or node.value in REDUCTIONS
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return all(permitted(item) for item in node.elts)
+        if isinstance(node, ast.Dict):
+            return all(k is not None for k in node.keys) and all(
+                permitted(item) for item in node.values
+            )
+        if isinstance(node, ast.Lambda):
+            return True
+        if isinstance(node, ast.Name):
+            return node.id in CALLABLES and node.id not in shadowed
+        if isinstance(node, ast.Attribute):
+            return isinstance(node.value, ast.Name) and modules.get(node.value.id) in {
+                "math",
+                "numpy",
+            }
+        return False
+
+    selectors = list(call.args[:1])
+    for kw in call.keywords:
+        if kw.arg in {"func", "arg", "function"} or (
+            not call.args and method.attr in {"agg", "aggregate"}
+        ):
+            selectors.append(kw.value)
+    if not selectors or not all(permitted(selector) for selector in selectors):
+        fail(method.lineno, "Use an explicit numerical transformation")
 
 
 # Exact leaf paths only. In particular, never grant a whole submodule.
@@ -284,7 +360,8 @@ def check_lookup(call, name, line, source):
         if (
             sum(t.type == tokenize.STRING for t in tokens) == 1
             and not attr.value.startswith("_")
-            and attr.value not in BLOCKED | LOOKUPS
+            and not attr.value.startswith(RUNTIME_PREFIXES)
+            and attr.value not in BLOCKED | LOOKUPS | DISPATCH
         ):
             return
     fail(attr.lineno, f"{name} requires one public string literal, no concatenation")
@@ -310,6 +387,17 @@ def check_code(text, *, market="AShare"):
         and on_self(node)
         and not node.attr.startswith("__")
     } | {n.name for n in strategy.body if isinstance(n, ast.FunctionDef)}
+    shadowed = set(modules)
+    for binding in ast.walk(tree):
+        if isinstance(binding, ast.Name) and isinstance(binding.ctx, ast.Store):
+            shadowed.add(binding.id)
+        elif isinstance(binding, ast.arg):
+            shadowed.add(binding.arg)
+        elif isinstance(
+            binding,
+            (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler),
+        ):
+            shadowed.add(binding.name)
     for node in ast.walk(tree):
         line = getattr(node, "lineno", 0)
         if (
@@ -335,8 +423,14 @@ def check_code(text, *, market="AShare"):
             private = node.attr.startswith("_") and not (
                 on_self(node) and node.attr in own and not node.attr.startswith("__")
             )
-            if private or node.attr in BLOCKED | LOOKUPS:
+            if (
+                private
+                or node.attr in BLOCKED | LOOKUPS
+                or node.attr.startswith(RUNTIME_PREFIXES)
+            ):
                 fail(line, f"Forbidden attribute {node.attr}")
+            if node.attr in DISPATCH:
+                check_dispatch(node, parents[node], modules, shadowed)
         if not isinstance(node, ast.Name):
             continue
         name = node.id

@@ -18,6 +18,7 @@ MESSAGES = {
     "End date includes an unpublished trading day",
     "Strategy benchmark unavailable or changed",
     "Backtest memory limit exceeded",
+    "Worker syscall isolation unavailable",
     "aqtrader unavailable. Assemble the engine and set OIP_ENGINE_DIR.",
     "旧引擎，不能再运行",
 }

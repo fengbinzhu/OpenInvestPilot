@@ -77,6 +77,7 @@ def check_metrics(output, reference):
 def child(market, source, end, use_reference):
     from oip.engine import run
     from oip.engine.bundle import STANDARD_CASH
+    from oip.engine.guard import restrict
     from oip.engine.identity import identity
     from oip.isolation import constrain
 
@@ -96,6 +97,7 @@ def child(market, source, end, use_reference):
                     digest(capture.ledger[day]["signal"]),
                 ]
 
+    restrict(source.parent, None, False)
     meta = identity(source.read_text("utf-8"), {"market": market})
     result = run(
         source,
