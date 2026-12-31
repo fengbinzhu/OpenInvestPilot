@@ -15,6 +15,7 @@ MESSAGES = {
     "Next trading session missing from calendar",
     "Market data changed during backtest. Retry later.",
     "Market manifest or calendar unavailable",
+    "End date includes an unpublished trading day",
     "Strategy benchmark unavailable or changed",
     "Backtest memory limit exceeded",
     "aqtrader unavailable. Assemble the engine and set OIP_ENGINE_DIR.",

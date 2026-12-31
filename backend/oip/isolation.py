@@ -75,6 +75,7 @@ def environment():
         "OIP_DATA_DIR",
         "OIP_ENGINE_DIR",
         "OIP_ENV",
+        "OIP_ASOF",
         "XDG_CACHE_HOME",
         "OIP_OFFLINE",
         "OIP_COLUMNS",

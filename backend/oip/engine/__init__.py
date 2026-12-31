@@ -87,6 +87,7 @@ def run(
                 elif meta.get("universe"):
                     kwargs["universe"] = meta["universe"]
                 dates = feeds.calendar(market)
+                feeds.check_end(market, end, markers, dates)
                 capture = Capture(feeds.Adjustments(market), daily)
                 stamp = feeds.stamp(markers)
                 snap = {

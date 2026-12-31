@@ -134,7 +134,11 @@ async function api(path,body,method='POST'){
   const data=r.ok?await r.json():await r.json().catch(()=>({}));
   if(r.status===401)sessionLost();
   if(r.status===202)loadAlerts();  // A task was queued
-  if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status,data});
+  if(!r.ok){
+    const detail=data.detail==='End date includes an unpublished trading day'
+      ?tr(data.detail,'结束日期含未更新的交易日，请选择更早的日期。'):data.detail;
+    throw Object.assign(new Error(detail||('HTTP '+r.status)),{status:r.status,data});
+  }
   if(path.startsWith('/strategies')){
     for(const entry of Array.isArray(data)?data:[data]){
       if(!entry?.en)continue;

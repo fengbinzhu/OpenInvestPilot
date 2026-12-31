@@ -44,6 +44,24 @@ def test_calendar_sorted_and_two_feed_stamps(tmp_path, monkeypatch):
     assert after["AShareETF"] != before["AShareETF"]
 
 
+def test_reject_unfinished_rows_and_allow_weekends(monkeypatch):
+    from oip.data.feeds import UNPUBLISHED, check_end
+
+    markers = {
+        "AShare": {"last_date": "2026-10-30"},
+        "AShareETF": {"last_date": "2026-11-02"},
+    }
+    days = ["2026-10-30", "2026-11-02", "2026-11-03"]
+    monkeypatch.delenv("OIP_ASOF", raising=False)
+    check_end("AShare", "2026-11-01", markers, days)
+    check_end("AShareETF", "2026-11-02", markers, days)
+    with pytest.raises(ValueError, match=UNPUBLISHED):
+        check_end("AShare", "2026-11-02", markers, days)
+    monkeypatch.setenv("OIP_ASOF", "2026-11-01")
+    with pytest.raises(ValueError, match=UNPUBLISHED):
+        check_end("AShareETF", "2026-11-02", markers, days)
+
+
 def test_collisions_are_explicit():
     groups = {
         "dailyK_adjusted/moneyflow": {"fields": ["net_inflow_amount"]},
@@ -156,6 +174,28 @@ def test_memory_limit_in_subprocess():
         timeout=10,
     )
     assert process.returncode == 86
+
+
+def test_resident_memory_watcher_stops_child():
+    if sys.platform != "linux":
+        pytest.skip("Linux resident-set monitor")
+    # Avoid a separate 64 MiB glibc arena for the monitor thread. This
+    # allocation must fit within RLIMIT_AS but exceed the RSS ceiling.
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import time\nfrom oip.isolation import constrain\nconstrain()\n"
+                "block = bytearray(136 * 1024**2)\ntime.sleep(2)"
+            ),
+        ],
+        env={**os.environ, "OIP_CHILD_MEMORY_MB": "128", "MALLOC_ARENA_MAX": "1"},
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    assert proc.returncode == 86
 
 
 def test_landlock_denies_sibling_sources(tmp_path):

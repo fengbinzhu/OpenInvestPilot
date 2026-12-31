@@ -65,6 +65,17 @@ def read_feeds():
     return result
 
 
+UNPUBLISHED = "End date includes an unpublished trading day"
+
+
+def check_end(market, end, markers=None, dates=None):
+    """A price file can already contain tomorrow's unfinished row."""
+    last = (markers or read_feeds())[market]["last_date"]
+    last = min(last, os.getenv("OIP_ASOF") or last)
+    if end > last and any(last < day <= end for day in (dates or calendar(market))):
+        raise ValueError(UNPUBLISHED)
+
+
 def stamp(markers):
     return hashlib.sha256(json.dumps(markers, sort_keys=True).encode()).hexdigest()
 

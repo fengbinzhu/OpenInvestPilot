@@ -451,6 +451,13 @@ async def submit(body, user, **kwargs):
                 check_params(version.limits, body["params"])
         except ValueError as exc:
             return {"detail": str(exc)}, 400
+        if not feeds.synthetic():
+            try:
+                await asyncio.to_thread(feeds.check_end, version.market, body["end"])
+            except (ValueError, OSError, KeyError) as exc:
+                if isinstance(exc, ValueError) and str(exc) == feeds.UNPUBLISHED:
+                    return {"detail": feeds.UNPUBLISHED}, 400
+                return {"detail": "Market manifest or calendar unavailable"}, 503
         inputs = {k: body[k] for k in ("start", "end", "params")}
         if "request_id" in body:
             inputs["request_id"] = body["request_id"]
