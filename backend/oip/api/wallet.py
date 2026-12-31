@@ -184,7 +184,7 @@ def extract(close, paper=None):
         "rates": sale_rates(close),
         "realized": {k: v[2] for k, v in book.items()},
         "trades": trades,
-        "names": snapshot_names(read(ref, "snapshot"), trades),
+        "names": snapshot_names(read(ref, "snapshot"), trades, through=last),
     }
     if participation.proportional(close):
         for position in result["positions"]:

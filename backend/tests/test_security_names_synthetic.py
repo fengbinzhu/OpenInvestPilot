@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from oip import series
 from oip.alerts import changes, mail_labels
-from oip.api import handlers, wallet
+from oip.api import handlers, portfolios, wallet
 from oip.data import securities
 from oip.metrics import present
 
@@ -127,3 +127,45 @@ def test_signal_and_digest_names(tables):
     assert mail_labels([changes(signal)] * 2) == {
         "instruments": {"buy": [NAME], "sell": ["乙", "sh.999999"]}
     }
+
+
+def test_names_respect_replay_cutoff(tables):
+    longer = {
+        "market": "AShare",
+        "end": "2025-04-15",
+        "names": {CODE: NAME, "sh.654321": "乙"},
+    }
+    assert securities.snapshot_names(longer, [{"symbol": CODE}], through=DAY) == {
+        CODE: NAME
+    }
+    assert len(longer["names"]) == 2
+
+
+async def test_shared_cache_follows_basic_files(tables, monkeypatch):
+    headers = {}
+    monkeypatch.setattr(portfolios, "request", SimpleNamespace(headers=headers))
+    calls = []
+
+    async def get(cls, id):
+        calls.append(id)
+        return id
+
+    async def serve(close, day):
+        return {"names": securities.resolve("AShare", [CODE])}
+
+    monkeypatch.setattr(portfolios, "result", serve)
+    db = SimpleNamespace(get=get)
+    path = securities.basic_path("AShare")
+    path.unlink()
+    first = await portfolios.published(db, "name-test")
+    assert json.loads(first.body) == {"names": {}}
+    headers["if-none-match"] = first.headers["etag"]
+    assert (await portfolios.published(db, "name-test")).status_code == 304
+    assert len(calls) == 1
+    path.write_text(f"symbol,name\n{CODE},更新\n")
+    current = await portfolios.published(db, "name-test")
+    assert (
+        current.status_code == 200 and current.headers["etag"] != first.headers["etag"]
+    )
+    assert json.loads(current.body) == {"names": {CODE: "更新"}}
+    assert len(calls) == 2

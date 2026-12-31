@@ -26,13 +26,25 @@ def _read(path, inode, mtime, size):
     return names
 
 
-def lookup(market):
+def revision(market):
     if not os.getenv("OIP_DATA_DIR") or market not in FILES:
-        return {}
+        return None
     try:
         path = basic_path(market)
         info = path.stat()
-        return _read(path, info.st_ino, info.st_mtime_ns, info.st_size)
+        return path, info.st_ino, info.st_mtime_ns, info.st_size
+    except OSError:
+        return None
+
+
+def names_stamp():
+    return tuple(revision(market) for market in FILES)
+
+
+def lookup(market):
+    try:
+        key = revision(market)
+        return _read(*key) if key else {}
     except (OSError, UnicodeError, csv.Error):
         # A missing directory or an incomplete update cannot invalidate prices.
         return {}
@@ -51,11 +63,27 @@ def resolve(market, symbols, stored=None):
 
 
 def named_items(items, market=None, stored=None):
-    names = resolve(market, (i["symbol"] for i in items), stored)
-    return [dict(i, name=names.get(i["symbol"]) or i.get("name") or "") for i in items]
+    if not items:
+        return []
+    names = resolve(market, (i["symbol"] for i in items))
+    stored = stored or {}
+    return [
+        dict(
+            i,
+            name=names.get(i["symbol"])
+            or stored.get(i["symbol"])
+            or i.get("name")
+            or "",
+        )
+        for i in items
+    ]
 
 
-def snapshot_names(snapshot, trades, extra=()):
+def snapshot_names(snapshot, trades, extra=(), *, through=None):
     symbols = {t["symbol"] for t in trades}
     symbols.update(i["symbol"] for i in extra)
-    return resolve(snapshot.get("market"), symbols, snapshot.get("names"))
+    names = snapshot.get("names") or {}
+    if through and snapshot.get("end", through) > through:
+        # A replay can reuse a longer series. Do not identify future holdings.
+        names = {s: names[s] for s in symbols if s in names}
+    return resolve(snapshot.get("market"), symbols, names)

@@ -174,7 +174,9 @@ def payload(close, day=None, start=None):
             "cash": read(ref, "ledger").get(day, {}).get("cash"),
         }
     trades = [t for t in read(ref, "trades") if t["date"] <= last]
-    names = snapshot_names(read(ref, "snapshot"), trades, close.signal["items"])
+    names = snapshot_names(
+        read(ref, "snapshot"), trades, close.signal["items"], through=last
+    )
     snapshot = dict(close.snapshot, names=names)
     return {
         "curve": [p for p in read(ref, "curve") if p["date"] <= last],

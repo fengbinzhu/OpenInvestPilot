@@ -18,6 +18,7 @@ from oip.api.handlers import describe, execution, missing, visible
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
 from oip.calendar_clock import next_investment, next_rebalance, periodic, publish_time
 from oip.config import guest_enabled
+from oip.data.securities import names_stamp
 from oip.db import (
     Close,
     DailyState,
@@ -78,13 +79,14 @@ async def result(close, day, start=None, paper=None):
         return {"detail": "Portfolio files unavailable"}, 503
 
 
-# Published results by close id, already encoded. The id covers the series, day and
-# boundary, so an entry never goes stale. Access is still checked on every request.
+# Immutable closes can acquire new labels as basic files arrive or are corrected.
+# Keep the ETag tied to the response bytes and recheck access on every request.
 encoded = OrderedDict()
 
 
 async def published(db, id):
-    if id not in encoded:
+    key = id, names_stamp()
+    if key not in encoded:
         found = await result(await db.get(Close, id), None)
         if isinstance(found, tuple):
             return found
@@ -93,11 +95,11 @@ async def published(db, id):
                 found, ensure_ascii=False, allow_nan=False, separators=(",", ":")
             ).encode()
         )
-        encoded[id] = body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+        encoded[key] = body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
         while len(encoded) > 64:
             encoded.popitem(last=False)
-    encoded.move_to_end(id)
-    body, tag = encoded[id]
+    encoded.move_to_end(key)
+    body, tag = encoded[key]
     headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
     # nginx marks the tag as weak when it compresses the reply.
     if tag in request.headers.get("if-none-match", ""):
