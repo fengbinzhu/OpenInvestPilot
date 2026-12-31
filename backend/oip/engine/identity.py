@@ -4,7 +4,7 @@ import ast
 import re
 
 from oip.data.feeds import synthetic
-from oip.engine.bundle import MARKETS, configure, rules
+from oip.engine.bundle import MARKETS, configure, load, rules
 
 
 def declarations(source):
@@ -60,6 +60,21 @@ def identity(source, meta):
     if declared.get("freq", "1d") not in {"1d", "daily", "d"}:
         raise ValueError("Only daily bars are supported")
     cadence = str(declared.get("rebalance", "1d"))
+    if not re.fullmatch(r"[0-9a-zA-Z:]{1,32}", cadence):
+        raise ValueError("Invalid rebalance frequency")
+    load()
+    from aqtrader.strategy.schedule import RebalanceSchedule
+
+    try:
+        RebalanceSchedule.parse(cadence)
+    except ValueError:
+        raise ValueError("Invalid rebalance frequency") from None
+    if (
+        universe
+        and universe not in config["universe_benchmarks"]
+        and universe != config["default_universe"]
+    ):
+        raise ValueError("Unknown market universe")
     if synthetic():
         benchmark = "sh.000300"
     else:

@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from oip import evolve
-from oip.api import chat
 from oip.config import strategy_dir
 from oip.daily import process
 from oip.db import AICall, Job, Session, User
@@ -12,6 +11,7 @@ from oip.projects import create
 from oip.worker import once
 from sqlalchemy import func, select, update
 from test_api import client, inputs, register
+from test_chat import Model
 
 CODE = """from aqtrader import Strategy
 
@@ -47,7 +47,7 @@ async def install(tmp_path, monkeypatch):
     monkeypatch.setenv("OIP_TIME_START", "2025-03-03")
     monkeypatch.setenv("OIP_STANDARD_START", "2025-03-03")
     monkeypatch.setenv("OIP_ASOF", "2025-03-28")
-    monkeypatch.setattr(chat, "configured", lambda: True)
+    Model(monkeypatch)
     monkeypatch.setattr(evolve, "DAYS", (4, 4))
     folder = tmp_path / "locked_demo"
     folder.mkdir()

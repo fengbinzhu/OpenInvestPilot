@@ -18,7 +18,7 @@ from oip.worker import once
 from sqlalchemy import update
 from test_api import client, inputs, register
 
-BASE = "from akquant import Strategy\r\nclass A(Strategy):\r\n    def on_bar(self, bar):\r\n        pass\r\n"
+BASE = "from aqtrader import Strategy\r\nclass A(Strategy):\r\n    def on_bar(self, bar):\r\n        pass\r\n"
 
 
 @pytest.mark.parametrize(
@@ -171,7 +171,7 @@ async def test_paths_and_dates(monkeypatch):
         )
         cli = json.loads(raw.splitlines()[-1])
         assert cli["curve"] == sim["curve"] == shared["curve"] == data["curve"]
-        assert cli["metrics"]["accounting_version"] == "fills-v1"
+        assert cli["metrics"]["accounting_version"] == "aqtrader-v1"
         assert data["metrics"] == shared["metrics"] == sim["metrics"]
         assert (
             await a.patch(path + "/profile", json={"standard_end": "2025-03-10"})
@@ -211,7 +211,11 @@ async def test_injected_mismatch(monkeypatch):
         ).json()
         assert await once()
         job = (await a.get("/api/backtests/" + j["id"])).json()
-        assert job["status"] == "failed" and "terminal equity" in job["error"]
+        assert (
+            job["status"] == "failed"
+            and job["error"]
+            == "Settled equity differs from aqtrader beyond OIP_EQUITY_TOLERANCE"
+        )
 
 
 async def test_studio_and_community(monkeypatch):

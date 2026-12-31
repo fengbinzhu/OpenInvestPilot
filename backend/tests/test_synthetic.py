@@ -24,8 +24,9 @@ def test_repeatable(example):
     result = run()
     assert result == run()
     assert result["metrics"]["trades"] > 0 and len(result["curve"]) == 20
-    assert "fill_policy" not in result["snapshot"]["engine"]
-    assert result["snapshot"]["engine"]["history_depth"] == 252
+    assert result["snapshot"]["engine"]["fill_policy"] == "next_open"
+    assert result["snapshot"]["engine"]["price_mode"] == "adjusted"
+    assert result["snapshot"]["engine"]["name"] == "aqtrader"
     assert result["snapshot"]["engine"]["t_plus_one"]
 
 
@@ -34,7 +35,7 @@ def test_invalid_strategy(tmp_path):
     code.write_text("class Pilot: pass")
     with pytest.raises(ValueError, match="inherit"):
         validate_strategy(tmp_path)
-    prefix = "from akquant import Strategy\nclass Pilot(Strategy):\n"
+    prefix = "from aqtrader import Strategy\nclass Pilot(Strategy):\n"
     code.write_text(prefix + " def on_start(self): pass")
     with pytest.raises(ValueError, match="on_bar"):
         validate_strategy(tmp_path)

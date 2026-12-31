@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     DateTime,
     Double,
     Float,
@@ -174,10 +175,16 @@ def job_id():
 class Job(Base):
     __tablename__ = "jobs"
     # NULL for queued/finished rows. Both databases enforce one active slot per user.
-    __table_args__ = (UniqueConstraint("owner", "slot", name="one_running_job"),)
+    __table_args__ = (
+        UniqueConstraint("owner", "slot", name="one_running_job"),
+        CheckConstraint(
+            "kind = 'generate' OR version_id IS NOT NULL",
+            name="version_required_for_execution",
+        ),
+    )
     id: Mapped[str] = mapped_column(primary_key=True, default=job_id)
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"))
-    version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    version_id: Mapped[str | None] = mapped_column(ForeignKey("strategy_versions.id"))
     kind: Mapped[str] = mapped_column(default="backtest")
     status: Mapped[str] = mapped_column(default="queued", index=True)
     favorite: Mapped[bool] = mapped_column(default=False, server_default="0")

@@ -42,6 +42,7 @@ def digest(obj):
 def child(market, source, end, use_reference):
     from oip.engine import run
     from oip.engine.bundle import STANDARD_CASH
+    from oip.engine.identity import identity
     from oip.isolation import constrain
 
     constrain()
@@ -60,15 +61,17 @@ def child(market, source, end, use_reference):
                     digest(capture.ledger[day]["signal"]),
                 ]
 
+    meta = identity(source.read_text("utf-8"), {"market": market})
     result = run(
         source,
-        {"market": market},
+        meta,
         {},
         START,
         end,
         cash=initial if use_reference else STANDARD_CASH,
         daily=True,
         observer=observe,
+        expected_benchmark=meta["benchmark"],
     )
     m = result["metrics"]
     return {

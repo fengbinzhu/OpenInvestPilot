@@ -6,17 +6,49 @@ async function openGenerator(){
   try{data=await api('/studio')}catch(e){return toast(e.message)}
   if(serial!==viewSerial)return;
   d.innerHTML=`<div class="bar"><h2>${tr('Generate a private strategy','生成私有策略')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>${data.placeholder?placeholderTag():''}
-    <form id="generateForm" class="editor"><label>${tr('Strategy type','策略类型')}<select name="kind"><option value="time">${tr('Timing · one stock','择时 · 单只股票')}</option><option value="cross">${tr('Cross section','截面')}</option></select></label>
-    <label>${tr('Historical CSI 300 members · Ctrl to select multiple','沪深 300 历史成分股 · 按 Ctrl 多选')}<select multiple size="5" name="pool" required>${data.pool.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
-    <label>${tr('Constraints','约束说明')}<textarea required name="constraints" maxlength="3000"></textarea></label>
-    <button class="dark">${ic("play")}${tr('Submit generation','提交生成任务')}</button></form><div id="jobs" aria-live="polite"></div>`;
+    <form id="generateForm" class="editor">
+    <label>${tr('Market','市场')}<select name="market"><option value="AShare">${tr('A-shares','A股')}</option><option value="AShareETF">ETF</option></select></label>
+    <label>${tr('Starter template','入门模板')}<select name="kind"><option value="time">${tr('Single instrument trend','单标的趋势')}</option><option value="cross">${tr('Constituent or ETF rotation','成分股或 ETF 轮动')}</option></select></label>
+    <label id="groupPicker" hidden>${tr('Universe','股票池')}<select name="universe"></select></label>
+    <div id="instrumentPicker">
+    <label>${tr('Find by trading code','按交易代码筛选')}<input type="search" name="filter" placeholder="SH. / SZ." autocomplete="off"></label>
+    <label><span id="poolHint"></span><select size="5" name="pool" required></select></label></div>
+    ${data.placeholder?'':`<label>${tr('Constraints','约束说明')}<textarea name="constraints" maxlength="3000" placeholder="${tr('Leave empty to use the template','留空直接使用模板')}"></textarea></label>`}
+    <button class="dark">${ic("play")}${tr('Create strategy','创建策略')}</button></form><div id="jobs" aria-live="polite"></div>`;
   if(!d.open)d.showModal();
+  const fields=$('generateForm').elements;
+  function instruments(){
+    const group=fields.universe.value;
+    $('instrumentPicker').hidden=!!group;
+    fields.pool.disabled=!!group;
+    fields.pool.required=!group;
+  }
+  function filter(){
+    const q=fields.filter.value.trim().toLowerCase();
+    for(const option of fields.pool.options)option.hidden=!option.selected&&!option.value.includes(q);
+  }
+  function choose(){
+    const group=data.markets[fields.market.value],multi=fields.kind.value==='cross';
+    $('groupPicker').hidden=!multi;
+    fields.universe.innerHTML=`<option value="">${tr('Selected instruments','指定标的')}</option>`+group.universes.map(code=>`<option value="${esc(code)}">${esc(indexLabel(code))}</option>`).join('');
+    fields.universe.disabled=!multi;
+    fields.pool.multiple=multi;
+    $('poolHint').textContent=multi?tr('Select two or more for rotation','可多选轮动标的'):tr('Select one instrument','选择一个标的');
+    fields.pool.innerHTML=group.pool.map(c=>`<option value="${esc(c)}">${esc(c.toUpperCase())}</option>`).join('');
+    fields.filter.value='';
+    instruments();
+  }
+  fields.market.onchange=fields.kind.onchange=choose;
+  fields.universe.onchange=instruments;
+  fields.filter.oninput=filter;
+  choose();
   $('generateForm').onsubmit=async e=>{
     e.preventDefault();
     const f=new FormData(e.target);
     e.submitter.disabled=true;
     try{
-      const j=await api('/generations',{pool:f.getAll('pool'),kind:f.get('kind'),constraints:f.get('constraints')});
+      const group=f.get('universe'),constraints=f.get('constraints')?.trim();
+      const j=await api('/generations',{market:f.get('market'),pool:f.getAll('pool'),kind:f.get('kind'),constraints:constraints||'Template',template_only:!constraints,...(group?{universe:group}:{})});
       data.jobs.unshift(j);paintJobs();
     }catch(e){toast(e.message)}finally{e.submitter.disabled=false}
   };
@@ -117,7 +149,7 @@ function codeFault(code){
   }
   if(stack.length)return [stack.at(-1)[1],tr('Bracket is never closed','括号没有闭合')];
   if(!/^class\s+\w+\s*\([^)]*\bStrategy\b/m.test(text))return [1,tr('One class must inherit Strategy','须有一个继承 Strategy 的类')];
-  if(!/^\s+def\s+(on_bar|on_cross_section)\s*\(/m.test(text))return [1,tr('Implement on_bar or on_cross_section','缺少 on_bar 或 on_cross_section 方法')];
+  if(!/^\s+def\s+(on_bar|on_bars|on_rebalance|on_cross_section)\s*\(/m.test(text))return [1,tr('Implement on_bar, on_bars, on_rebalance or on_cross_section','请实现 on_bar、on_bars、on_rebalance 或 on_cross_section')];
   return null;
 }
 // The server answers in English. These are the rules a strategy author is likely to meet.
@@ -128,10 +160,15 @@ function serverFault(text){
     [/^(.+) is imported twice$/,'$1 重复导入'],
     [/^Only one class is allowed$/,'一份代码只能有一个策略类'],
     [/^Move this statement into a function or the class$/,'请把这行放进函数或策略类里'],
-    [/^One class must inherit akquant\.Strategy$/,'须有一个继承 akquant.Strategy 的类'],
-    [/^Implement on_bar.*$/,'缺少 on_bar(bar) 或 on_cross_section(trading_date, timestamp) 方法'],
+    [/^One class must inherit aqtrader\.Strategy$/,'须有一个继承 aqtrader.Strategy 的类'],
+    [/^Implement on_bar.*$/,'请实现 on_bar、on_bars、on_rebalance 或 on_cross_section'],
     [/^Invalid signature for (.+)$/,'$1 的参数个数不对'],
-    [/^Strategy callback and kind disagree$/,'不能在择时（on_bar）和截面（on_cross_section）之间切换，请新建策略'],
+    [/^Strategy callback and kind disagree$/,'不能在择时（on_bar）和截面或多标的之间切换，请新建策略'],
+    [/^Unknown market field$/,'请使用当前市场已登记的字段'],
+    [/^Use a single string literal$/,'请直接写一个字符串常量'],
+    [/^Use registered fields.*$/,'因子表达式只支持已登记字段、数值和允许的运算'],
+    [/^Only a literal FactorSpec.*|^Declare factors.*$/,'只支持 FactorSpec(expr="…") 字面量'],
+    [/^Invalid rebalance frequency$/,'请检查调仓周期'],
     [/^Forbidden (?:name|attribute) (.+)$/,'出于安全限制，不能使用 $1'],
     [/^(\w+) is not allowed here$/,'这里不能使用 $1'],
     [/^Module attribute outside numerical allowlist$/,'这个库函数不在允许范围内'],
@@ -235,12 +272,12 @@ function studioShell(v){
     <section class="s-side" aria-label="${tr('Sidebar','侧边栏')}"><div data-for="files"></div><div data-for="diff"></div><div data-for="test"><h2>${names.test}</h2><div id="sideForm"></div><div id="sideResult"></div></div></section>
     <aside class="s-rail" aria-label="${tr('Navigation','导航')}">${sb('new',ic('plus')+'<span>'+tr('New chat','新对话')+'</span>','s-item')}
       <div>${studioLibrary()}</div>
-      <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(account?.username||'')+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
+      <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(account?.guest?tr('Guest','访客'):account?.username||'')+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
       <div class="s-head">${v?`<h1 class="strategyName" data-strategy="${v.id}">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
       <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" ${locked||account?.guest?'disabled':''} rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${locked?tr('Locked code is never sent to AI.','锁定代码不会发送给 AI。'):account?.guest?tr('Guest trial','访客体验'):v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar">${locked?'':aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <div class="s-bar">${locked?'':aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-shares & ETFs, data to ','A股和 ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
         <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
@@ -257,7 +294,7 @@ function studioSamples(){
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('From a built-in template, without AI','使用内置模板，不使用 AI')));
+    +(account?.guest?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Start with a stock or ETF template','从 A股或 ETF 模板开始')));
 }
 // Decorative background, drawn from a published strategy curve.
 async function heroWave(serial){

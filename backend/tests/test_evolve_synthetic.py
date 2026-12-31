@@ -328,8 +328,7 @@ async def test_evolution_with_the_engine(monkeypatch):
     """One round through the real isolated backtest."""
     monkeypatch.setattr(evolve, "DAYS", (5, 3))
     monkeypatch.setattr(evolve, "ROUNDS", 1)
-    # The example reads a parameter that a new strategy does not have.
-    plain = GOOD.replace('self.params["window"]', "4")
+    plain = GOOD
     Writer(monkeypatch).source = plain
     async with client() as c:
         await register(c)

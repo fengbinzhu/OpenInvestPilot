@@ -11,12 +11,20 @@ from tempfile import TemporaryDirectory
 import pytest
 
 _external = tuple(
-    os.getenv(k) for k in ("OIP_DATA_DIR", "OIP_OFFICIAL_DIR", "OIP_REFERENCE_DIR")
+    os.getenv(k) for k in ("OIP_DATA_DIR", "OIP_LIBRARY_ROOT", "OIP_ENGINE_DIR")
 )
 
 
 @pytest.fixture
-def external_market():
+def external_market(monkeypatch):
+    if not all(_external):
+        pytest.skip(
+            "Set OIP_ENGINE_DIR, OIP_DATA_DIR and OIP_LIBRARY_ROOT for real feeds"
+        )
+    for k, v in zip(
+        ("OIP_DATA_DIR", "OIP_LIBRARY_ROOT", "OIP_ENGINE_DIR"), _external, strict=True
+    ):
+        monkeypatch.setenv(k, v)
     return _external
 
 
@@ -39,6 +47,10 @@ os.environ.update(
     OIP_BENCHMARK="sh.000300",
     OIP_CACHE_DIR=str(root / "cache"),
     OIP_OFFICIAL_DIR="",
+    OIP_LIBRARY_ROOT="",
+    OIP_AI_URL="",
+    OIP_AI_KEY="",
+    OIP_AI_MODEL="",
     OIP_PROFILE_DIR="",
     OIP_ASOF="",
     OIP_DAILY_WORKERS="2",
@@ -74,7 +86,9 @@ def setup():
         cwd=ROOT,
         check=True,
     )
-    subprocess.run([sys.executable, "scripts/seed_official.py", "--fixtures"], cwd=ROOT, check=True)
+    subprocess.run(
+        [sys.executable, "scripts/seed_official.py", "--fixtures"], cwd=ROOT, check=True
+    )
     yield
     import logging
 

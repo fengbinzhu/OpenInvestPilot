@@ -75,12 +75,12 @@ function instrument(code,names={}){
   return esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
 }
 function indexLabel(code){
-  return ({CSI300:tr('CSI 300','沪深300'),CSI500:tr('CSI 500','中证500'),CSI1000:tr('CSI 1000','中证1000'),CHINEXT:tr('ChiNext','创业板'),CSI_ALL:tr('CSI All Share','中证全指'),standard:tr('Broad market','全市场'),CSI_AI:tr('AI','人工智能'),CSI_CONS:tr('Consumer','消费'),CSI_IT:tr('Information technology','信息技术'),CSI_MED:tr('Healthcare','医药'),CSI_SEMI:tr('Semiconductors','半导体'),liquid:tr('Liquid ETFs','流动性 ETF')})[code]||code;
+  return ({CSI300:tr('CSI 300','沪深300'),CSI500:tr('CSI 500','中证500'),CSI1000:tr('CSI 1000','中证1000'),CHINEXT:tr('ChiNext','创业板'),CSI_ALL:tr('CSI All Share','中证全指'),standard:tr('Broad market','全市场'),CSI_AI:tr('AI','人工智能'),CSI_CONS:tr('Consumer','消费'),CSI_IT:tr('Information technology','信息技术'),CSI_MED:tr('Healthcare','医药'),CSI_SEMI:tr('Semiconductors','半导体'),liquid:tr('Liquid ETFs','流动性 ETF'),tradable:tr('Tradable ETFs','可交易 ETF'),equity_sector:tr('Sector ETFs','行业 ETF'),equity_broad:tr('Broad ETFs','宽基 ETF'),equity_style:tr('Style ETFs','风格 ETF')})[code]||code;
 }
 function universe(v){
   const snap=(v.shared||v.latest)?.snapshot;
   if(v.locked)return esc((v.market==='AShareETF'?'ETF':tr('A-shares','A股'))+' · '+(v.universe?indexLabel(v.universe):v.tags?.[1]||tr('Portfolio','组合')));
-  if(v.pool?.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
+  if(v.pool?.length)return (v.market==='AShareETF'?'ETF · ':'')+v.pool.slice(0,3).map(code=>instrument(code,snap?.names)).join(' / ')+(v.pool.length>3?tr(' and '+(v.pool.length-3)+' more',' 等 '+v.pool.length+' 只'):'');
   if(v.universe)return esc(indexLabel(v.universe));
   if(v.kind==='cross')return tr('Index constituents','指数成分股');
   return instrument(snap?.benchmark||v.benchmark||'—');

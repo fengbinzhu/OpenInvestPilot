@@ -224,6 +224,7 @@ def revision(parent, code, note):
             "limits",
             "params",
             "kind",
+            "profile_draft",
             "tags",
             "summary",
             "how_it_works",
@@ -248,5 +249,5 @@ def revision(parent, code, note):
         note=note,
         code_ref=ref,
         digest=digest,
-        oos_start=date.today(),
+        oos_start=parent.oos_start if parent.locked else date.today(),
     )

@@ -67,7 +67,9 @@ async def claim(timeout):
             job = await session.get(Job, candidate)
             if job.kind == "generate":
                 job.deadline = now() + timedelta(seconds=generation_timeout() + 10)
-            version = await session.get(Version, job.version_id)
+            version = (
+                await session.get(Version, job.version_id) if job.version_id else None
+            )
             return job, version
 
 

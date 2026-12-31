@@ -1,5 +1,6 @@
 """Single aqtrader path for backtests, published series and paper portfolios."""
 
+import gc
 import json
 from hashlib import sha256
 from math import isclose
@@ -39,6 +40,9 @@ def run(
     expected_benchmark=None,
     observer=None,
 ):
+    from oip.editing import check_code
+    from oip.expressions import validate_runtime
+
     aq = load()
     from aqtrader.strategy.loader import load_strategy_class
 
@@ -46,6 +50,7 @@ def run(
     fixture = feeds.synthetic()
     if slippage_bps is not None and not fixture:
         raise ValueError("Market execution rules are fixed")
+    check_code(source.read_text("utf-8"), market=market)
     for attempt in range(3):
         if attempt:
             # The process-local expression cache is keyed by end date. A
@@ -53,6 +58,9 @@ def run(
             from aqtrader.strategy.factors import _FACTOR_MATRIX_CACHE
 
             _FACTOR_MATRIX_CACHE.clear()
+            # Release the previous native dataset and captured daily portfolios.
+            result = capture = strategy = instance = kwargs = trades = None
+            gc.collect()
         markers = {} if fixture else feeds.read_feeds()
         try:
             strategy = load_strategy_class(source)
@@ -90,12 +98,13 @@ def run(
                     "missing_symbols": [],
                     "empty_symbols": [],
                 }
+            instance = capture.observe(strategy, dates)(**params)
+            validate_runtime(instance, market)
             result = aq.backtest(
-                capture.observe(strategy, dates),
+                instance,
                 market=cfg,
                 start=start,
                 end=end,
-                params=params,
                 cash=cash,
                 price_mode="adjusted",
                 save_html=False,

@@ -1,7 +1,5 @@
 """Synthetic inputs only, except explicitly enabled static template validation."""
 
-from pathlib import Path
-
 import pytest
 from oip.db import Job, Session
 from oip.editing import check_code
@@ -30,7 +28,7 @@ from test_studio_synthetic import admin
 def test_modules(text):
     code = (
         "import numpy as np\nimport numpy as other\nimport pandas as pd\n"
-        "import akquant as aq\nclass A(aq.Strategy):\n  def on_bar(self, bar):\n"
+        "import aqtrader as aq\nclass A(aq.Strategy):\n  def on_bar(self, bar):\n"
         "    x = np.mean(np.arange(4))\n"
     )
     assert check_code(code) == ("time", 6)
@@ -60,9 +58,7 @@ def test_modules(text):
 )
 def test_whole_file(line, text):
     """Lines outside the old EDIT markers follow the same rules."""
-    code = (
-        "\nimport akquant as aq\nclass A(aq.Strategy):\n  def on_bar(self, bar): pass\n"
-    )
+    code = "\nimport aqtrader as aq\nclass A(aq.Strategy):\n  def on_bar(self, bar): pass\n"
     check_code(code)
     with pytest.raises(ValueError, match=f"^Line {line}: |^Line {line + 2}: Only"):
         check_code(text + code)
@@ -73,7 +69,7 @@ def test_allowed_layout():
 from typing import Any
 from math import sqrt
 import numpy as np
-from akquant import Strategy
+from aqtrader import Strategy
 SIZE: int = 100
 def spread(x: np.ndarray) -> float:
     return sqrt(np.var(x))
@@ -94,14 +90,14 @@ class A(Strategy):
         check_code(code.replace("A(Strategy)", "A(Strategy, metaclass=type)"))
 
 
-def test_external_templates(external_market):
-    if not external_market[1]:
-        pytest.skip("Set OIP_OFFICIAL_DIR to validate external templates")
-    root = Path(external_market[1])
-    paths = sorted(root.parent.glob("strategy_*.py")) + sorted(root.glob("*/*.py"))
-    assert len(paths) == 12
-    for path in paths:
-        validate_strategy(path)
+def test_external_templates(external_market, tmp_path):
+    from oip.library import stage_library
+
+    entries = stage_library(tmp_path)
+    assert len(entries) == 28
+    assert {meta["market"] for _, meta in entries} == {"AShare", "AShareETF"}
+    for path, meta in entries:
+        assert validate_strategy(path)[1] == meta
 
 
 async def test_worker_redaction(tmp_path, monkeypatch):
@@ -118,8 +114,8 @@ async def test_worker_redaction(tmp_path, monkeypatch):
         code = (await a.get(url + "/code")).json()["code"]
         marker = "synthetic_private_marker"
         code = code.replace(
-            "window = self.params",
-            f"raise ValueError('{marker}')\n        window = self.params",
+            "prices = self.history",
+            f"raise ValueError('{marker}')\n        prices = self.history",
         )
         saved = (
             await a.post(

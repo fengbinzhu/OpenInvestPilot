@@ -14,7 +14,8 @@ from oip.api.tasks import ACTIVE, place
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Paper, Project, Session, User, Version, now
 from oip.editing import check_code
-from oip.engine.bundle import LEGACY
+from oip.engine.bundle import LEGACY, MARKETS, rules
+from oip.engine.identity import identity
 from oip.generate import placeholder
 from oip.market import current_market
 from oip.permissions import protected, readable
@@ -105,14 +106,39 @@ async def draft(user, body, **kwargs):
     """Create a private strategy from a whole file, for example one written by the AI."""
     code, name = body["code"], " ".join(body["name"].split())
     stock = body.get("symbol")
+    name_market = body.get("market", "AShare")
     try:
-        kind, _ = await asyncio.to_thread(check_code, code)
+        kind, _ = await asyncio.to_thread(check_code, code, market=name_market)
     except ValueError as e:
         return {"detail": str(e)}, 400
     market = await asyncio.to_thread(current_market)
-    if not name or (stock and (kind == "cross" or stock not in market.pool)):
+    if not name or (
+        stock and (kind == "cross" or stock not in market.pools[name_market])
+    ):
         return {"detail": "Check the name and the stock"}, 400
-    meta = {"name": name, "kind": kind, "pool": [stock] if stock else []}
+    meta = {
+        "name": name,
+        "market": name_market,
+        "kind": kind,
+        "pool": [stock] if stock else [],
+    }
+    try:
+        resolved = await asyncio.to_thread(identity, code, meta)
+    except ValueError:
+        return {"detail": "Invalid symbols, market or schedule"}, 400
+    if (
+        (kind == "time" and len(resolved["pool"]) > 1)
+        or len(set(resolved["pool"])) != len(resolved["pool"])
+        or not set(resolved["pool"]) <= market.pools[name_market]
+    ):
+        return {"detail": "Unknown instrument"}, 400
+    if kind == "time" and not resolved["pool"]:
+        default = (
+            "sh.510300"
+            if name_market == "AShareETF" and not market.synthetic
+            else "sz.000001"
+        )
+        meta["pool"] = [default]
     meta |= {"params": {}, "limits": {}}
     with TemporaryDirectory() as temp:
         folder = Path(temp)
@@ -269,6 +295,13 @@ async def studio(user):
         )
         return {
             "pool": sorted(market.pool),
+            "markets": {
+                name: {
+                    "pool": sorted(market.pools[name]),
+                    "universes": sorted(rules(name)["universe_benchmarks"]),
+                }
+                for name in MARKETS
+            },
             "placeholder": placeholder(),
             "jobs": [await progress(db, j) for j in jobs],
         }
@@ -276,27 +309,27 @@ async def studio(user):
 
 async def generate(user, body, **kwargs):
     market = await asyncio.to_thread(current_market)
+    name = body.get("market", "AShare")
+    group = body.get("universe")
     if (
         not body["constraints"].strip()
-        or not set(body["pool"]) <= market.pool
+        or not set(body["pool"]) <= market.pools[name]
+        or (not group and not body["pool"])
+        or (group and (group not in rules(name)["universe_benchmarks"] or body["pool"]))
         or (body["kind"] == "time" and len(body["pool"]) != 1)
     ):
         return {
-            "detail": "Choose historical CSI300 constituents (one for timing) and enter constraints"
+            "detail": "Choose one instrument for timing, or a pool or universe for rotation"
         }, 400
     async with Session.begin() as db:
         if await protected(db, body["constraints"]):
             return {"detail": "Restricted content"}, 403
-        template = "trend" if body["kind"] == "time" else "rotation"
-        pair = (await db.execute(visible(None).where(Project.id == template))).first()
-        if not pair:
-            return {"detail": "Seed the built-in examples first"}, 409
         job = Job(
             owner=user,
             kind="generate",
-            version_id=pair[1].id,
+            version_id=None,
             inputs=body,
-            snapshot={"placeholder": placeholder()},
+            snapshot={"placeholder": placeholder() or body.get("template_only", False)},
         )
         db.add(job)
         await db.flush()

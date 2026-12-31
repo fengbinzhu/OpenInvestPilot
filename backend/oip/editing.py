@@ -325,7 +325,12 @@ def check_code(text, *, market="AShare"):
         ):
             fail(line, f"Forbidden name {node.name}")
         if isinstance(node, ast.Attribute):
-            if node.attr == "__init__" and ast.unparse(node) == "super().__init__":
+            if (
+                node.attr == "__init__"
+                and ast.unparse(node) == "super().__init__"
+                and isinstance(parents[node], ast.Call)
+                and parents[node].func is node
+            ):
                 continue
             private = node.attr.startswith("_") and not (
                 on_self(node) and node.attr in own and not node.attr.startswith("__")

@@ -57,7 +57,7 @@ function changeCard(r){
   if(!state)return '';
   const act=(name,label,cls)=>sb('ai:'+name+'.'+r.n,label,cls);
   if(!r.version){
-    const about=r.kind==='cross'?tr('Stock selection, CSI 300 members','选股，沪深 300 成分股'):tr('Timing, ','择时，')+instrument(r.symbol||feed.benchmark||'sh.000300');
+    const about=(r.market==='AShareETF'?'ETF · ':tr('A-shares · ','A股 · '))+(r.kind==='cross'?tr('Rotation','轮动'):tr('Timing, ','择时，')+instrument(r.symbol||(r.market==='AShareETF'?'sh.510300':'sz.000001')));
     return `<div class="s-chip s-change"><div>${ic('file')}<b class="strategyName">${esc(r.name||tr('New strategy','新策略'))}</b><span class="s-gap"></span><span class="muted">${about}</span></div>
       <details><summary>${tr('View code','查看代码')} · ${r.code.split('\n').length-1} ${tr('lines','行')}</summary><pre>${highlightPy(r.code)}</pre></details>
       ${state==='new'?`<div class="s-acts">${act('make',tr('Save as my strategy','保存为我的策略'))}${ws.evolve.on?act('makeEvolve',tr('Save and evolve','保存并开始自进化'),'s-btn main'):act('makeRun',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`:state==='made'?`<div class="muted">${tr('Saved to my strategies','已保存到我的策略')}</div>`:''}</div>`;
@@ -160,7 +160,7 @@ async function sendChat(text){
         if(e.type==='text'){r.text+=e.text;r.lines=null}
         else if(e.type==='writing')r.lines=e.lines;
         else if(e.type==='fixing'){r.fixing=true;r.lines=null}
-        else if(e.type==='code')Object.assign(r,{code:e.code?.replace(/\r\n/g,'\n'),fault:e.fault,kind:e.kind,name:e.name,summary:e.summary,symbol:e.symbol});
+        else if(e.type==='code')Object.assign(r,{code:e.code?.replace(/\r\n/g,'\n'),fault:e.fault,kind:e.kind,market:e.market,name:e.name,summary:e.summary,symbol:e.symbol});
         else if(e.type==='error')throw {reason:e.reason};
         else if(e.type==='done')done=true;
       }
@@ -209,7 +209,7 @@ async function makeStrategy(r,run){
   ws.making=true;
   const state=ws;
   try{
-    const v=await api('/strategies',{code:r.code,name:r.name||tr('New strategy','新策略'),...(r.symbol?{symbol:r.symbol}:{})});
+    const v=await api('/strategies',{code:r.code,market:r.market||'AShare',name:r.name||tr('New strategy','新策略'),...(r.symbol?{symbol:r.symbol}:{})});
     if(state!==ws)return;
     r.made=true;
     moveChat('',v.id);

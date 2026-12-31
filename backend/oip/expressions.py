@@ -123,6 +123,8 @@ INTERNAL = {
     "_configure_runtime",
     "_bind_engine",
     "_current_cache_date_idx",
+    "_current_universe",
+    "_date_to_idx",
 }
 
 
@@ -289,6 +291,12 @@ def validate_access(tree, strategy, parents, source, market):
         for n in ast.walk(tree):
             if n in permitted:
                 continue
+            if isinstance(n, ast.alias) and n.asname in (
+                PROTECTED | INTERNAL | {"__builtins__"}
+            ):
+                raise ValueError("Invalid import alias")
+            if isinstance(n, ast.Name) and n.id in INTERNAL:
+                raise ValueError("Cannot replace engine hooks")
             if constructor(n):
                 raise ValueError("Use FactorSpec directly inside the factors tuple")
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -311,7 +319,7 @@ def validate_access(tree, strategy, parents, source, market):
             if isinstance(n, ast.Attribute):
                 if n.attr in INTERNAL or n.attr.startswith("_dispatch_"):
                     raise ValueError("Forbidden attribute")
-                if n.attr in PROTECTED - {"get_field", "source", "expr"}:
+                if n.attr in PROTECTED - {"get_field"}:
                     raise ValueError("Dynamic factor and data access is not allowed")
                 if n.attr == "get_field":
                     call = parents[n]
@@ -359,3 +367,24 @@ def validate_access(tree, strategy, parents, source, market):
             else "Invalid declaration"
         )
         raise ValueError(f"Line {getattr(n, 'lineno', 1)}: {msg}") from None
+
+
+def validate_runtime(strategy, market):
+    """Check the actual instance immediately before aqtrader reads its dependencies."""
+    from aqtrader import FactorSpec
+
+    specs, required = strategy.factors, strategy.required_fields
+    if type(specs) is not tuple or type(required) is not tuple:
+        raise ValueError("Invalid strategy dependencies")
+    if specs or required:
+        fields = registry(market)
+        if any(type(f) is not str or f not in fields for f in required):
+            raise ValueError("Unknown market field")
+        for spec in specs:
+            if (
+                type(spec) is not FactorSpec
+                or spec.source is not None
+                or type(spec.expr) is not str
+            ):
+                raise ValueError("Invalid factor declaration")
+            validate_expression(spec.expr, fields)

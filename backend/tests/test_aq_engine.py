@@ -191,3 +191,66 @@ exit(1)
     )
     assert proc.returncode == 0
     assert (tmp_path / "output/file").read_text() == "done"
+
+
+@pytest.mark.parametrize("change", ["once", "failure", "always"])
+def test_never_publish_across_two_manifest_generations(change, tmp_path, monkeypatch):
+    """Switch only the other market during the native call, including same-date fixes."""
+    from datetime import date
+
+    import pandas as pd
+    from oip import engine
+    from oip.data import feeds
+
+    monkeypatch.setenv("OIP_DATA_DIR", str(tmp_path))
+    for name in bundle.MARKETS:
+        data = tmp_path / name / "data"
+        (data / "raw").mkdir(parents=True)
+        (data / "cache/meta").mkdir(parents=True)
+        feeds.manifest(name).write_text('{"last_date":"2025-03-04","groups":{}}')
+        feeds.calendar_path(name).write_text(
+            "date\n2025-03-04\n2025-03-03\n2025-03-05\n"
+        )
+    source = tmp_path / "strategy.py"
+    source.write_text(
+        "from aqtrader import Strategy\nclass Repeat(Strategy):\n    def on_bar(self, bar): pass\n"
+    )
+    calls = []
+    monkeypatch.setattr(feeds, "Adjustments", lambda m: lambda d, s: 1.0)
+
+    def attempt(strategy, **kwargs):
+        calls.append(kwargs["price_mode"])
+        if change == "always" or len(calls) == 1:
+            feeds.manifest("AShareETF").write_text(
+                json.dumps(
+                    {"last_date": "2025-03-04", "groups": {}, "revision": len(calls)}
+                )
+            )
+            if change == "failure":
+                raise ValueError("Temporary incomplete feed")
+        cash = kwargs["cash"]
+        strategy._engine = SimpleNamespace(equity=cash, cash=cash, positions_dict=dict)
+        index = pd.date_range("2025-03-03", periods=2)
+        for timestamp in index:
+            strategy.on_after_trading(
+                date.fromisoformat(timestamp.date().isoformat()), 0
+            )
+        return SimpleNamespace(
+            benchmark_name="test",
+            benchmark_returns=pd.Series([0, 0], index=index),
+            trades_df=pd.DataFrame(),
+            equity_curve=pd.Series([cash, cash], index=index),
+            cash_curve=[cash, cash],
+        )
+
+    monkeypatch.setattr(bundle.load(), "backtest", attempt)
+    args = (source, {"market": "AShare"}, {}, "2025-03-03", "2025-03-04")
+    if change == "always":
+        with pytest.raises(ValueError, match="Market data changed"):
+            engine.run(*args)
+        assert calls == ["adjusted"] * 3
+    else:
+        snap = engine.run(*args)["snapshot"]
+        assert calls == ["adjusted"] * 2
+        assert snap["data_dates"] == dict.fromkeys(bundle.MARKETS, "2025-03-04")
+        assert snap["engine_hash"] == bundle.engine_hash()

@@ -47,8 +47,8 @@ async def items(user, state="active", before=None):
         active = Job.status.in_(ACTIVE)
         query = (
             select(Job, Version, Project, Result.metrics)
-            .join(Version, Job.version_id == Version.id)
-            .join(Project, Version.strategy_id == Project.id)
+            .outerjoin(Version, Job.version_id == Version.id)
+            .outerjoin(Project, Version.strategy_id == Project.id)
             .outerjoin(Result, Result.job_id == Job.id)
             .where((Job.kind != "evolve") | Job.version_id.in_(ai_versions()))
             .where(Job.owner == user, active if state == "active" else ~active)
@@ -70,7 +70,7 @@ async def items(user, state="active", before=None):
             )
         )
         for job, version, project, metrics in rows[:PAGE]:
-            made = job.kind == "generate"  # Its version is only the template
+            made = job.kind == "generate"
             target = (job.snapshot or {}).get("project_id") if made else project.id
             item = {
                 **summary(job),

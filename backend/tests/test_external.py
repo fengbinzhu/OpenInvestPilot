@@ -1,37 +1,33 @@
-"""Optional integration check. Never print or persist external results in this tree."""
+"""Optional site CLI and publishing checks. Keep real data out of test output."""
 
+import json
+import math
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pandas as pd
 import pytest
 from oip.config import ROOT
+from oip.engine.bundle import STANDARD_CASH
+from oip.library import discover, stage_library
 from oip.strategy import validate_strategy
 
+# Both markets, with explicit instruments and index constituents.
+EXTERNAL = ("csi300_5d", "equity_alpha_bond_defense", "single_broad_timing_510500")
 
-@pytest.mark.parametrize("kind", ["time", "cross"])
-def test_external_defaults(kind, external_market, tmp_path):
-    market, official, reference = external_market
-    if not market or not (Path(market) / "CN_index/sh.000300.csv").is_file():
-        pytest.skip("No external market configured")
-    if not official:
-        pytest.skip("Set OIP_OFFICIAL_DIR to enable native reproduction")
-    sources = [
-        p
-        for p in Path(official).parent.glob("strategy_*.py")
-        if validate_strategy(p)[1]["kind"] == kind
-    ]
-    assert len(sources) == 1
+
+@pytest.mark.parametrize("name", EXTERNAL)
+def test_external_defaults(name, external_market, tmp_path):
     assert not tmp_path.resolve().is_relative_to(ROOT)
-    start = "2020-01-01" if kind == "cross" else "2024-01-01"
+    source = discover()[name]
+    staged = dict(stage_library(tmp_path))
+    assert tmp_path / name in staged
+    reference = json.loads((source.parent / "result/summary.json").read_bytes())
     env = {
         **os.environ,
-        "OIP_DATA_DIR": market,
         "OIP_STRATEGY_DIR": str(tmp_path / "output"),
         "OIP_CACHE_DIR": str(tmp_path / "cache"),
-        "PYTHONHASHSEED": "0",
     }
     result = subprocess.run(
         [
@@ -40,70 +36,79 @@ def test_external_defaults(kind, external_market, tmp_path):
             "oip.cli",
             "backtest",
             "--strategy",
-            str(sources[0]),
+            str(tmp_path / name),
             "--start",
-            start,
+            "2021-01-01",
             "--end",
-            "2025-12-31",
+            "2026-12-25",
         ],
-        check=False,
         env=env,
+        check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        timeout=float(os.getenv("OIP_TIMEOUT", "900")),
+        timeout=900,
     )
     assert result.returncode == 0
     (output,) = (tmp_path / "output").rglob("metrics_df.csv")
-    metrics = pd.read_csv(output, index_col=0)
-    assert not metrics.empty
-    if reference:
-        expected = pd.read_csv(Path(reference) / f"{kind}.csv", index_col=0)
-        try:
-            pd.testing.assert_frame_equal(
-                metrics, expected, check_exact=False, rtol=1e-10, atol=1e-10
-            )
-        except AssertionError:
-            pytest.fail("External metrics differ from the reference", pytrace=False)
+    numbers = pd.read_csv(output, index_col=0)["value"]
+    metrics = json.loads((output.parent / "metrics.json").read_bytes())
+    expected = reference["metrics"]
+
+    def same(a, b):
+        return math.isclose(a, b, abs_tol=1e-10, rel_tol=1e-10)
+
+    if (
+        metrics["initial_cash"] != STANDARD_CASH
+        or metrics["benchmark"] != reference["benchmark"]
+        or not same(
+            metrics["full"]["benchmark_return"], expected["benchmark_total_return"]
+        )
+        or not same(
+            metrics["final_value"] / STANDARD_CASH,
+            expected["final_equity"] / expected["initial_cash"],
+        )
+        or len(numbers) == 0
+        or not all(
+            same(value, numbers.get(k, math.nan))
+            for k, value in metrics.items()
+            if type(value) in (float, int)
+        )
+    ):
+        pytest.fail("External metrics or numeric export mismatch", pytrace=False)
 
 
-@pytest.mark.parametrize("kind", ["time", "cross"])
-async def test_external_paper_daily(kind, external_market, tmp_path, monkeypatch):
-    """Use independent, fixed-seed processes for a replay and a one-shot account."""
-    import json
-    import shutil
+@pytest.mark.parametrize("name", EXTERNAL)
+async def test_external_paper_daily(name, external_market, tmp_path, monkeypatch):
+    """Compare all published dates with independent one-shot processes."""
     from datetime import date
 
     from oip.daily import Batch
     from oip.db import Version
+    from oip.engine.identity import version_fields
+    from oip.isolation import environment
     from oip.market import Market
     from oip.series import read
     from oip.strategy import fingerprint
 
-    market, official, _ = external_market
-    if (
-        not market
-        or not official
-        or not (Path(market) / "CN_index/sh.000300.csv").is_file()
-    ):
-        pytest.skip("No external market configured")
     assert not tmp_path.resolve().is_relative_to(ROOT)
-    (source,) = [
-        p
-        for p in Path(official).parent.glob("strategy_*.py")
-        if validate_strategy(p)[1]["kind"] == kind
-    ]
-    path = tmp_path / "account"
-    path.mkdir()
-    shutil.copyfile(source, path / "strategy.py")
-    monkeypatch.setenv("OIP_DATA_DIR", market)
+    stage_library(tmp_path)
+    path = tmp_path / name
+    _, meta, params = validate_strategy(path)
     monkeypatch.setenv("OIP_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("OIP_STRATEGY_DIR", str(tmp_path))
-    v = Version(id=kind, digest=fingerprint(path), code_ref=path.name, params={})
+    v = Version(
+        id=name,
+        digest=fingerprint(path),
+        code_ref=path.name,
+        params=params,
+        pool=meta["pool"],
+        **version_fields(meta),
+    )
     start, end = "2025-07-01", "2025-12-31"
     days, gaps = Market().inspect(start, end)
     assert days and not gaps
     batch = Batch(end, Market().identity())
-    plan = (v, start, 1000000.0, "test")
+    plan = (v, start, STANDARD_CASH, "test")
     results = []
     for day in days:
         closes = {}
@@ -123,17 +128,17 @@ async def test_external_paper_daily(kind, external_market, tmp_path, monkeypatch
             [sys.executable, "-m", "oip.worker", "--child"],
             input=json.dumps(args).encode(),
             check=True,
-            env={**os.environ, "PYTHONHASHSEED": "0"},
+            env=environment(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=900,
         )
-        return "account/runs/check-" + until
+        return name + "/runs/check-" + until
 
     other = direct(end)
-    for name in ("trades", "curve", "positions", "ledger"):
-        if read(other, name) != read(ref, name):
-            pytest.fail(f"External {name} differed", pytrace=False)
+    for file in ("trades", "curve", "positions", "ledger"):
+        if read(other, file) != read(ref, file):
+            pytest.fail(f"External {file} differed", pytrace=False)
     if read(other, "metrics") != results[-1].metrics:
         pytest.fail("External portfolio metrics differed", pytrace=False)
     # Stop independently before future bars to check causal order reconstruction.

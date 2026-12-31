@@ -1,21 +1,19 @@
-"""Public example: a one-lot filter on a single stock."""
+"""One instrument, one lot. Exit on a close below the recent mean."""
 
-from akquant import Strategy
+from aqtrader import Strategy
 
 
 class Trend(Strategy):
-    def on_start(self):
-        self.subscribe("target_symbol")
+    window = 4
+    history_depth = 30
 
     def on_bar(self, bar):
-        ### EDIT START
-        window = self.params["window"]
-        prices = self.get_history(symbol=bar.symbol, field="close", count=window)
-        if len(prices) < window:
+        prices = self.history(bar.symbol, "close", self.window)
+        if len(prices) < self.window:
             return
-        shares = self.get_position(bar.symbol)
-        if not shares and prices[-1] > prices.mean():
-            self.buy(symbol=bar.symbol, quantity=100)
-        elif shares and prices[-1] <= prices.mean():
-            self.sell(symbol=bar.symbol, quantity=shares)
-        ### EDIT END
+        holding = self.get_position(bar.symbol)
+        if prices[-1] > prices.mean():
+            if not holding:
+                self.buy(bar.symbol, quantity=100)
+        elif holding:
+            self.sell(bar.symbol, holding)

@@ -37,7 +37,7 @@ async def test_edit_profile():
         }
         assert (await a.patch(url + "/rotation", json=fields)).status_code == 404
         clone = (await a.post(url + "/rotation/copy")).json()
-        assert clone["tags"] and clone["rebalance_frequency"] == "daily"
+        assert clone["tags"] and clone["rebalance_frequency"] == "1d"
         assert clone["rebalance_threshold"] == 0 and clone["oos_start"] == "2026-12-20"
         path = url + "/" + clone["id"]
         assert (await b.patch(path, json=fields)).status_code == 404
@@ -124,7 +124,7 @@ async def test_isolation_and_worker():
         response = await a.post("/api/backtests", json=payload)
         assert response.status_code == 202, response.text
         assert response.json()["status"] == "queued"
-        assert response.json()["snapshot"]["engine"]["initial_cash"] == 1_000_000
+        assert response.json()["snapshot"]["engine"]["initial_cash"] == 10_000_000
         path = "/api/backtests/" + response.json()["id"]
         assert (await b.get(path)).status_code == 404
         import asyncio

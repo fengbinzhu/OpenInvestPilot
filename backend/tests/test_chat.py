@@ -12,9 +12,9 @@ from test_api import client, register
 
 GOOD = chat.template("trend")
 NEW = GOOD.replace(
-    '"""Public example: a one-lot filter on a single stock."""',
+    '"""One instrument, one lot. Exit on a close below the recent mean."""',
     '"""Quiet trend.\nHolds above the average.\nsymbol: sz.000001\n"""',
-).replace('self.params["window"]', "4")
+)
 
 
 def fenced(code):
@@ -132,7 +132,7 @@ async def test_chat_edit(monkeypatch):
 
 
 async def test_chat_repairs_once(monkeypatch):
-    bad = GOOD.replace("from akquant", "import os\nfrom akquant")
+    bad = GOOD.replace("from aqtrader", "import os\nfrom aqtrader")
     model = Model(monkeypatch, "A\n" + fenced(bad), "B\n" + fenced(GOOD))
     async with client() as c:
         await register(c)

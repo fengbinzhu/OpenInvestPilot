@@ -15,6 +15,18 @@ def check_params(limits, params):
     if not isinstance(params, dict) or set(params) != set(limits):
         raise ValueError(f"Expected parameters: {', '.join(limits)}")
     for key, (lo, hi) in limits.items():
+        if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]{0,63}", key) or key in {
+            "symbols",
+            "universe",
+            "required_fields",
+            "factors",
+            "freq",
+            "rebalance",
+            "get_field",
+            "history_depth",
+            "warmup_bars",
+        }:
+            raise ValueError("Invalid parameter name")
         if type(params[key]) is not int or not lo <= params[key] <= hi:
             raise ValueError(f"{key} must be an integer in [{lo}, {hi}]")
 
@@ -39,6 +51,10 @@ def heading(code):
         "\n"
     )
     lines = [" ".join(line.split()) for line in lines if line.strip()]
+    market = {}
+    if "market: AShareETF" in lines[1:]:
+        market["market"] = "AShareETF"
+        lines.remove("market: AShareETF")
     stock = None
     for line in lines[1:]:
         if found := re.fullmatch(r"symbol: ?((?:[Ss][Hh]|[Ss][Zz])\.\d{6})", line):
@@ -49,6 +65,7 @@ def heading(code):
         "name": lines[0].rstrip("。.")[:60] if lines else "",
         "summary": " ".join(lines[1:])[:500],
         "symbol": stock,
+        **market,
     }
 
 

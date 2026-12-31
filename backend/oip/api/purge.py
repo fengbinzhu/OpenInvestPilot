@@ -86,6 +86,8 @@ async def leftovers(job, version):
     async with Session.begin() as db:
         if await db.scalar(select(Job.id).where(Job.id == job.id)):
             return
+        if job.kind == "generate":
+            return
         if job.kind == "evolve":
             path = f"evolve/{job.id}"
         elif await db.scalar(

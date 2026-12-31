@@ -261,7 +261,7 @@ class Run:
                 if code.strip() == base["code"].replace("\r\n", "\n").strip():
                     raise Unusable("No change")
                 _, error = await asyncio.to_thread(
-                    chat.inspect, code, self.version.kind
+                    chat.inspect, code, self.version.kind, self.version.market
                 )
                 if not error:
                     await self.save("testing")
@@ -351,8 +351,8 @@ class Run:
         inputs = self.job.inputs
         search = Search(
             self.ask,
-            chat.limits()
-            + "\nself.params holds fixed values: "
+            chat.limits(self.version.market)
+            + "\nThese self attributes have fixed values for all rounds: "
             + json.dumps(self.version.params),
             goal=inputs.get("goal", ""),
             language="English" if inputs.get("lang") == "en" else "Chinese",

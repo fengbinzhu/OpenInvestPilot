@@ -47,6 +47,14 @@ def dataset(meta, start, end, daily, strategy, market):
     if not all_rows:
         raise ValueError("No instrument data in requested period")
     days, ids, *values = zip(*sorted(all_rows))
+    # The indexed constructor accepts no suspension mask. The strict synthetic
+    # market blocks both sides at the opening quote on a zero-turnover day.
+    frozen = np.asarray(
+        [
+            opening if volume <= 0 else np.nan
+            for opening, volume in zip(values[0], values[4], strict=True)
+        ]
+    )
     data = BarDataset.from_indexed_arrays(
         np.asarray([d.value for d in days], dtype=np.int64),
         np.asarray(ids, dtype=np.uint32),
@@ -54,6 +62,8 @@ def dataset(meta, start, end, daily, strategy, market):
         *(np.asarray(col, dtype=np.float64) for col in values),
         trading_dates=[d.date().isoformat() for d in days],
         active_start_ts=pd.Timestamp(start).value,
+        limit_ups=frozen,
+        limit_downs=frozen,
     )
     benchmark = pd.Series(bases, name=snap["benchmark"])
     benchmark.index = pd.to_datetime(benchmark.index)
