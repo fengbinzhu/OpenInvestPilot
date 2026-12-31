@@ -26,8 +26,10 @@ from oip.db import (
     User,
     Version,
 )
+from oip.engine.bundle import LEGACY
 from oip.market import current_market
 from oip.metrics import present
+from oip.permissions import protected
 from oip.series import Series, payload
 
 
@@ -132,6 +134,10 @@ async def profile(id, user, body, **kwargs):
         project, version = pair
         if not project.official:
             return missing
+        if version.locked and body.get("code_public"):
+            return {"detail": "Source code is restricted"}, 403
+        if await protected(db, json.dumps(body, ensure_ascii=False)):
+            return {"detail": "Restricted content"}, 403
         previous = version.oos_start
         old_range = version.standard_start, version.standard_end
         start = body.get("standard_start", iso(version.standard_start))
@@ -223,6 +229,8 @@ async def create_account(user, body, **kwargs):
         ).first()
         if not pair:
             return missing
+        if pair[1].engine != "aqtrader":
+            return {"detail": LEGACY}, 409
         # A concurrent withdrawal either wins here or freezes this new account.
         project = await db.scalar(
             select(Project)

@@ -9,13 +9,15 @@ from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
 
-from oip.api.handlers import describe, missing, readable, versions, visible
+from oip.api.handlers import describe, missing, versions, visible
 from oip.api.tasks import ACTIVE, place
 from oip.config import generation_timeout, strategy_dir
-from oip.db import Job, Paper, Project, Session, Version, now
+from oip.db import Job, Paper, Project, Session, User, Version, now
 from oip.editing import check_code
+from oip.engine.bundle import LEGACY
 from oip.generate import placeholder
 from oip.market import current_market
+from oip.permissions import protected, readable
 from oip.projects import create, revision
 from oip.strategy import heading
 
@@ -31,16 +33,17 @@ async def lookup(db, user, id):
 async def code(id, user=None):
     async with Session() as db:
         pair = await lookup(db, user, id)
-        if not pair or not readable(*pair):
+        viewer = await db.get(User, user) if user else None
+        if not pair or not readable(*pair, viewer):
             return missing
         p, v = pair
         body = await asyncio.to_thread(source, v)
         result = {
             "code": body,
-            "editable": not (p.official or p.community),
+            "editable": v.engine == "aqtrader" and not (p.official or p.community),
         }
         parent = await lookup(db, user, v.source_id) if v.source_id else None
-        if parent and readable(*parent):
+        if parent and readable(*parent, viewer):
             previous = await asyncio.to_thread(source, parent[1])
 
             def diff():
@@ -76,12 +79,17 @@ async def edit(id, user, body, **kwargs):
         if not lock.rowcount:
             return missing
         pair = await lookup(db, user, id)
-        if not pair or not readable(*pair):
+        viewer = await db.get(User, user) if user else None
+        if not pair or not readable(*pair, viewer):
             return missing
         p, v = pair
         latest = (await db.execute(visible(user).where(Project.id == p.id))).first()
         if latest[1].id != id:
             return {"detail": "Version changed. Reload before saving."}, 409
+        if v.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
+        if await protected(db, body["note"], None if v.locked else body["code"]):
+            return {"detail": "Restricted content"}, 403
         if not body["note"].strip():
             return {"detail": "Change summary required"}, 400
         try:
@@ -112,6 +120,8 @@ async def draft(user, body, **kwargs):
         (folder / "version.json").write_text(json.dumps(meta), "utf8")
         (folder / "params.json").write_text("{}", "utf8")
         async with Session.begin() as db:
+            if await protected(db, code, name):
+                return {"detail": "Restricted content"}, 403
             project, version = await create(
                 db, folder, name, meta["pool"], {}, {}, user
             )
@@ -126,7 +136,13 @@ async def publish(id, user, body, **kwargs):
         if not pair or pair[0].owner != user or pair[0].community:
             return missing
         p, v = pair
-        if body["code_public"] and not readable(p, v):
+        if v.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
+        if v.locked and not (await db.get(User, user)).is_admin:
+            return missing
+        if await protected(db, body["name"]):
+            return {"detail": "Restricted content"}, 403
+        if body["code_public"] and (v.locked or not readable(p, v)):
             return {"detail": "Source code is restricted"}, 403
         if not body["name"].strip():
             return {"detail": "Name required"}, 400
@@ -269,6 +285,8 @@ async def generate(user, body, **kwargs):
             "detail": "Choose historical CSI300 constituents (one for timing) and enter constraints"
         }, 400
     async with Session.begin() as db:
+        if await protected(db, body["constraints"]):
+            return {"detail": "Restricted content"}, 403
         template = "trend" if body["kind"] == "time" else "rotation"
         pair = (await db.execute(visible(None).where(Project.id == template))).first()
         if not pair:

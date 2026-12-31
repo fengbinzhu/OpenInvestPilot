@@ -55,17 +55,17 @@ function strategyMenu(id,x,y,from){
      ['work',tr('Open code','打开代码'),()=>here?studioActions.panel('code'):studioActions.edit(id),{off:closed}],
      ['info',tr('Details','策略资料'),act('panel','info')],
      ownDraft(v)&&['clock',tr('Version history','版本历史'),act('versions')]],
-    [['play',tr('Run backtest','运行回测'),act('run')],
-     ['pulse',tr('Simulated investment','模拟投资'),act('paper')],
+    [v.runnable&&['play',tr('Run backtest','运行回测'),act('run')],
+     v.runnable&&['pulse',tr('Simulated investment','模拟投资'),act('paper')],
      ['compare',picked?tr('Remove from comparison','移出对比'):tr('Select for comparison','选择以对比'),()=>pickToggle({dataset:pick}),{off:!pick&&tr('No backtest result yet','还没有回测结果')}],
      pick&&others.length>0&&others.length<comparedMost&&['compare',others.length===1?tr('Compare with ','与已选项对比：')+`<span class="strategyName">${esc(others[0].name)}</span>`:tr(`Compare with ${others.length} selected`,`与已选的 ${others.length} 项对比`),()=>openCompare([...others.map(b=>b.key),pick.key])]],
-    [['copy',v.mine?tr('Duplicate','创建副本'):tr('Make private copy','复制为私有策略'),()=>copyPilot(id)],
+    [v.can_copy&&['copy',v.mine?tr('Duplicate','创建副本'):tr('Make private copy','复制为私有策略'),()=>copyPilot(id)],
      ['save',tr('Download code','下载代码'),()=>takeCode(v,true),{off:closed}],
      ['doc',tr('Copy code','复制代码'),()=>takeCode(v,false),{off:closed}],
      isPublic(v)&&['link',tr('Copy link','复制链接'),()=>copyText(location.origin+location.pathname+'#A-Shares/'+id,tr('Link copied','链接已复制'))]],
     [isPublic(v)&&['star',v.following?tr('Unfollow','取消关注'):tr('Follow','关注'),()=>followPilot(id,!v.following)],
      isPublic(v)&&['chat',tr('Posts in the forum','论坛中的讨论'),()=>forumAbout(id)],
-     v.mine&&['up',v.community?tr('Withdraw publication','撤回发布'):tr('Publish to community','发布到社区'),act('publish')]],
+     v.mine&&(v.community||v.runnable&&(!v.locked||v.readable))&&['up',v.community?tr('Withdraw publication','撤回发布'):tr('Publish to community','发布到社区'),act('publish')]],
     ownDraft(v)?[['edit',tr('Rename','重命名'),()=>renameStrategy(v),{key:'F2'}],['trash',tr('Delete','删除'),()=>deleteStrategy(v),{key:'Del',bad:true}]]:[]
   ],x,y,from);
 }
@@ -91,7 +91,8 @@ async function copyText(text,done){
 async function takeCode(v,file){
   try{
     // The open strategy may have edits that are not saved yet.
-    const code=ws.v?.version_id===v.version_id&&ws.src?ws.draft:(await api('/versions/'+v.version_id+'/code')).code;
+    const source=await api('/versions/'+v.version_id+'/code');
+    const code=ws.v?.version_id===v.version_id&&ws.src?ws.draft:source.code;
     if(!file)return copyText(code,tr('Code copied','代码已复制'));
     saveFile(v.name+' v'+v.revision,code);
   }catch(e){toast(e.message)}

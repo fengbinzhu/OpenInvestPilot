@@ -15,6 +15,7 @@ from oip.api.handlers import visible
 from oip.config import strategy_dir
 from oip.db import Close, DailyLog, DailyState, Paper, Session, Shared, Version, engine
 from oip.engine.bundle import STANDARD_CASH
+from oip.errors import public_error
 from oip.market import Market
 from oip.runtime import beat, setup
 from oip.series import Series, prepare
@@ -71,9 +72,9 @@ class Batch:
 
     def fail(self, k, exc):
         # One strategy must not hold back the others. Its last result stays visible.
-        self.failed[k] = f"{type(exc).__name__}: {exc}"
+        self.failed[k] = public_error(exc)
         logging.getLogger(__name__).error(
-            "Strategy calculation failed", exc_info=exc, extra={"job": k[0]}
+            "Strategy calculation failed: %s", self.failed[k], extra={"job": k[0]}
         )
 
     async def project(self, plans, day, closes, links):
@@ -207,7 +208,9 @@ async def run(
         return True
     except Exception as exc:
         logs.append(
-            log(day, logs.step, perf_counter() - logs.timer, "failed", str(exc)[:500])
+            log(
+                day, logs.step, perf_counter() - logs.timer, "failed", public_error(exc)
+            )
         )
         async with Session.begin() as db:
             db.add_all(logs)

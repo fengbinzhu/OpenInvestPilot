@@ -62,7 +62,6 @@ def run(
                 {} if fixture else feeds.aliases(market),
             )
             settings = options(market, start, end, cash)
-            settings["history_depth"] = strategy.history_depth
             if fixture:
                 from oip.engine.fixture import dataset
 

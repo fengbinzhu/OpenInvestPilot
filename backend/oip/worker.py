@@ -99,6 +99,8 @@ async def execute(job, version, timeout):
         raise ValueError(LEGACY)
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
+    if version.locked:
+        args["params"] = version.params
     args.pop("request_id", None)
     args.setdefault("slippage_bps", None)
     args.setdefault(
@@ -118,7 +120,7 @@ async def launch(args, timeout, cwd):
         cwd=cwd,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         _, err = await asyncio.wait_for(
@@ -213,8 +215,8 @@ async def once(timeout=None):
             if job.kind == "backtest"
             else "Generation failed validation"
         )
-    except Exception:
-        logging.getLogger(__name__).exception("Task failed", extra={"job": job.id})
+    except Exception:  # noqa: BLE001 - never expose exception data across the worker boundary
+        logging.getLogger(__name__).error("Task failed", extra={"job": job.id})
         error = "Worker failed. Check logs."
     async with Session.begin() as session:
         changed = await session.execute(

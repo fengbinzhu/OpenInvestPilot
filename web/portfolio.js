@@ -46,7 +46,7 @@ async function followPilot(id,following){
 }
 function toolsFor(v){
   return `${isPublic(v)?`<button class="ib ${v.following?'on':''}" aria-pressed="${!!v.following}" title="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" aria-label="${v.following?tr('Unfollow','取消关注'):tr('Follow','关注')}" onclick="backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`:''}
-    <button class="dark" onclick="backendAction(openPaper)">${ic('play')}${tr('Simulated investment','模拟投资')}</button>`;
+    ${v.runnable?`<button class="dark" onclick="trialAction(openPaper)">${ic('play')}${tr('Simulated investment','模拟投资')}</button>`:''}`;
 }
 function paperForm(v){
   const end=feed.asof||feed.available||'';
@@ -65,7 +65,7 @@ function adminForm(v){
   const labels=currentLang==='en'?{name:'Display name',tags:'Tags (comma separated)',summary:'Summary',how_it_works:'How it works',highlights:'Highlights and risks',rebalance_frequency:'Rebalance frequency',rebalance_threshold:'Rebalance threshold (fraction)',oos_start:'OOS boundary',standard_start:'Standard start',standard_end:'Standard end'}:{name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点',standard_start:'标准起始日',standard_end:'标准结束日'};
   return `<details class="editor"><summary>${tr('Edit official profile','编辑官方资料')}</summary><form id="profileForm">
     ${Object.entries(labels).map(([k,label])=>`<label>${label}${['standard_start','standard_end','oos_start'].includes(k)?`<input name="${k}" type="date" value="${v[k]||''}">`:`<textarea name="${k}" rows="${['summary','how_it_works','highlights'].includes(k)?3:1}">${esc(v[k]??'')}</textarea>`}</label>`).join('')}
-    <label><input type="checkbox" name="code_public" ${v.code_public?'checked':''}> ${tr('Publish source code','公开代码')}</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> ${tr('Hide in Explore and rankings','在探索和排名中隐藏')}</label>
+    <label><input type="checkbox" name="code_public" ${v.locked?'disabled':''} ${v.code_public?'checked':''}> ${tr('Publish source code','公开代码')}</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> ${tr('Hide in Explore and rankings','在探索和排名中隐藏')}</label>
     <label><input type="checkbox" name="profile_draft" ${v.profile_draft?'checked':''}> ${tr('Draft · pending review','草稿 · 待组内确认')}</label><button class="dark">${tr('Save','保存')}</button></form></details>`;
 }
 function bindTools(v){
@@ -132,6 +132,7 @@ async function livePage(serial,quiet){
   try{
     const status=await api('/daily');
     if(serial!==viewSerial)return;
+    if(feed?.admin&&!status.admin)dropPrivateCode();
     feed=status;
     if(page==='Studio')return await studioLive(serial);
     if(pilot&&page==='My Pilot'){
@@ -152,7 +153,7 @@ async function livePage(serial,quiet){
       $('app').innerHTML=asOf()+liveDetail(v);
       bindTools(v);bindPublication(v);
       if(isPublic(v)){
-        if(account)strategyPosts(v,serial);
+        if(account&&!account.guest)strategyPosts(v,serial);
         if(v.shared)await loadShared(pilot,serial);
         else $('jobState').textContent=tr('Awaiting close','等待盘后更新');
       }else if(v.latest)watch(v.latest,serial);

@@ -86,7 +86,9 @@ async def history(user, strategy=None, q="", before=None, favorite=False):
                 "version_id": version.id,
                 "name": project.name,
                 "revision": version.revision,
-                "note": version.note if project.owner == user else None,
+                "note": version.note
+                if project.owner == user and not version.locked
+                else None,
             }
             for job, version, project, metrics in rows[:PAGE]
         ],
@@ -138,7 +140,7 @@ async def load(db, key, user):
             "version_id": version.id,
             "name": project.name,
             "revision": version.revision,
-            "params": params,
+            "params": {} if version.locked else params,
             "shared": kind == "s",
         },
         "metrics": metrics,

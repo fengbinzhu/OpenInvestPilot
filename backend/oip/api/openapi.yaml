@@ -23,7 +23,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
         '200':
-          description: Public or owned UTF-8 source with one-based inclusive editable ranges
+          description: Authorized UTF-8 source and optional parent diff. Locked sources require a current administrator.
           content:
             application/json:
               schema:
@@ -43,6 +43,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [code, note]
@@ -63,6 +64,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [name, code_public]
@@ -267,6 +269,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [train, test]
@@ -388,6 +391,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [pool, kind, constraints]
@@ -460,6 +464,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               minProperties: 1
@@ -548,6 +553,14 @@ paths:
       operationId: oip.api.accounts.settings
       responses:
         '200': {description: Whether mail is available and the public Turnstile widget configuration}
+  /auth/guest:
+    post:
+      security: [{session: []}, {}]
+      operationId: oip.api.handlers.guest
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '201': {description: Isolated temporary guest session}
+        '200': {description: Keep current session}
   /auth/register:
     post:
       security: []
@@ -695,6 +708,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [code, name]
@@ -767,6 +781,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               minProperties: 1
@@ -864,6 +879,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [version_id, start, end, params]

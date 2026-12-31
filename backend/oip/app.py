@@ -11,6 +11,7 @@ from starlette.staticfiles import StaticFiles
 
 from oip.api import accounts, chat, media, social
 from oip.config import ROOT
+from oip.permissions import GUEST_ROUTE, guest_scope
 from oip.runtime import setup
 
 setup("api")
@@ -20,7 +21,7 @@ mimetypes.add_type("font/woff2", ".woff2")
 HASHED_FONT = re.compile(r"/web/fonts/[a-z0-9-]+-[0-9a-f]{12}\.woff2")
 # Every way in shares the limit on attempts, each path with its own count.
 AUTH = re.compile(
-    r"POST/api/(auth/(register|login|code|reset|\w+/start)|me/email(/code|/remove)?)"
+    r"POST/api/(auth/(guest|register|login|code|reset|\w+/start)|me/email(/code|/remove)?)"
     r"|GET/api/auth/\w+/callback"
 )
 UNSUBSCRIBE = "/api/mail/unsubscribe"
@@ -108,4 +109,31 @@ async def app(scope, receive, send):
             return await JSONResponse({"detail": "Invalid request origin"}, 403)(
                 scope, receive, send
             )
+        path = scope["path"].rstrip("/")
+
+        async def private(message):
+            if message["type"] == "http.response.start" and not path.endswith(
+                "/shared"
+            ):
+                message["headers"] = [
+                    (k, v)
+                    for k, v in message.get("headers", [])
+                    if k.lower() != b"cache-control"
+                ]
+                message["headers"].append((b"cache-control", b"private, no-store"))
+            await send(message)
+
+        token = guest_scope.set(
+            bool(GUEST_ROUTE.fullmatch(scope["method"] + " " + path))
+        )
+        try:
+            return await api(
+                scope,
+                receive,
+                private
+                if path.startswith("/api/") and not path.startswith("/api/media/")
+                else send,
+            )
+        finally:
+            guest_scope.reset(token)
     await api(scope, receive, send)

@@ -7,12 +7,13 @@ from sqlalchemy import func, select, update
 
 from oip import evolve
 from oip.api.chat import configured
-from oip.api.handlers import describe, missing, readable, visible
+from oip.api.handlers import describe, missing, visible
 from oip.api.studio import lookup
 from oip.api.tasks import ACTIVE, place
 from oip.config import strategy_dir
 from oip.db import Job, Session, User, Version, now
 from oip.market import current_market
+from oip.permissions import ai_allowed, ai_versions, protected
 from oip.projects import create, revision
 
 
@@ -31,7 +32,9 @@ async def progress(db, job):
 
 
 def owned(user):
-    return select(Job).where(Job.kind == "evolve", Job.owner == user)
+    return select(Job).where(
+        Job.kind == "evolve", Job.owner == user, Job.version_id.in_(ai_versions())
+    )
 
 
 async def items(user, strategy=None):
@@ -75,11 +78,13 @@ async def start(id, user, body, **kwargs):
         pair = await lookup(db, user, id)
         if (
             not pair
-            or not readable(*pair)
+            or not ai_allowed(*pair)
             or pair[0].owner != user
             or pair[0].community
         ):
             return missing
+        if await protected(db, body.get("goal")):
+            return {"detail": "Restricted content"}, 403
         mine = select(func.count()).where(Job.kind == "evolve", Job.owner == user)
         if await db.scalar(mine.where(Job.status.in_(ACTIVE))):
             return {"detail": "Another evolution is still running"}, 409
@@ -154,7 +159,7 @@ async def adopt(id, user, body, **kwargs):
                 visible(user).where(Version.strategy_id == base.strategy_id)
             )
         ).first()
-        if not pair or pair[0].owner != user or not readable(*pair):
+        if not pair or pair[0].owner != user or not ai_allowed(*pair):
             return missing
         project, latest = pair
         if job.snapshot.get("adopted") or job.snapshot.get("copied"):

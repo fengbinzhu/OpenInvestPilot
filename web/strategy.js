@@ -10,6 +10,7 @@ async function copyPilot(id){
 function publication(v){
   if(!v.mine)return '';
   if(v.community)return `<button id="withdraw">${tr('Withdraw publication','撤回发布')}</button>`;
+  if(!v.runnable||(v.locked&&!v.readable))return '';
   return `<details class="panel editor" id="preview"><summary>${tr('Preview publication','预览发布到社区')}</summary>
     <form id="publish"><label>${tr('Name','名称')}<input name="name" required maxlength="128" value="${esc(v.name)}"></label>
     <label>${tr('Version','版本')}<select id="publishVersion">${v.history.map(r=>`<option value="${r.version_id}">v${r.revision} · ${esc(r.note||'')}</option>`).join('')}</select></label>
@@ -27,7 +28,7 @@ function bindPublication(v){
   const choose=$('publishVersion'),check=$('publish').elements.code_public;
   choose.onchange=()=>{
     const r=v.history.find(x=>x.version_id===choose.value);
-    check.checked=false;check.disabled=!r.readable;
+    check.checked=false;check.disabled=!!r.locked||!r.readable;
     $('previewBody').innerHTML=`<p>${tr('Source version','来源版本')} · ${esc(r.source_id||'—')}</p><p>${universe(r)}</p>
       <p>${esc(r.summary||'—')}</p><p>${esc(r.how_it_works||'—')}</p><p>${esc(r.highlights||'—')}</p>
       ${r.metrics?periodTable(r.metrics):tr('No completed backtest','暂无已完成回测')}`;
@@ -142,15 +143,16 @@ function liveDetail(v){
      <div><h2 class="strategyName">${esc(v.name)}</h2>
      <small>${sourceName(v)} · v${v.revision} · ${universe(v)} ${v.profile_draft?tip('doc',tr('Draft profile, pending review','草稿资料，待组内确认')):''}</small>${v.placeholder?placeholderTag():''}</div></div>
      <div class="row actions">
-       ${iconButton('copy',tr('Make private copy','复制为私有策略'),`backendAction(()=>copyPilot('${v.id}'))`)}
+       ${v.can_copy?iconButton('copy',tr('Make private copy','复制为私有策略'),`backendAction(()=>copyPilot('${v.id}'))`):''}
        ${pickFor(v)}
-       ${iconButton('work',tr('Open in Studio','在工作台打开'),`backendAction(()=>showPilot('${v.id}',true))`)}
+       ${v.runnable?iconButton('work',v.locked&&!v.readable?tr('Run backtest','运行回测'):tr('Open in Studio','在工作台打开'),`trialAction(()=>showPilot('${v.id}',true))`):''}
        ${toolsFor(v)}
      </div></div>
+    ${!v.runnable?`<p class="warning">${tr('Legacy engine. This version is read-only.','旧引擎，不能再运行')}</p>`:''}
     ${paperForm(v)}${plainProfile(v)}${signalPanel(v.shared?.signal)}
     <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>
     ${publication(v)}${adminForm(v)}
-    ${isPublic(v)&&account?'<div id="strategyPosts" class="panel"></div>':''}
+    ${isPublic(v)&&account&&!account.guest?'<div id="strategyPosts" class="panel"></div>':''}
   </section>`;
 }
 let tracking=new AbortController(),runStarted=null,runClock;
@@ -268,7 +270,7 @@ function runProgress(job){
   const label=job.status==='reconnecting'?reconnectText():stateLabel(job.status);
   const time=runStarted===null?'':`<small>${busy?'':tr('Took','用时')+' '+Math.round((Date.now()-runStarted)/1000)+'s'}</small>`;
   box.hidden=false;box.className='runProgress '+job.status;
-  box.innerHTML=busy?`<div class="bar"><strong>${label}</strong>${time}</div><progress></progress>${job.status==='reconnecting'?'':`<small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running AKQuant backtest…','AKQuant 回测计算中…')}</small>`}`
+  box.innerHTML=busy?`<div class="bar"><strong>${label}</strong>${time}</div><progress></progress>${job.status==='reconnecting'?'':`<small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running aqtrader backtest…','aqtrader 回测计算中…')}</small>`}`
    :job.status==='succeeded'?`<div class="bar"><strong>${ic('check')}${tr('Done','已完成')}</strong>${time}</div><button type="button" class="link" onclick="studioActions.panel('test')">${tr('View result','查看结果')} ${ic('arrow')}</button>`
    :`<div class="bar"><strong>${label}</strong></div><small>${esc(job.error||'')}</small>`;
   if(busy&&runStarted!==null)showElapsed(box.querySelector('.bar small'));

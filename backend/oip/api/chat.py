@@ -13,11 +13,12 @@ import httpx
 from sqlalchemy import func, select, update
 from starlette.responses import JSONResponse, StreamingResponse
 
-from oip.api.handlers import describe, readable, versions
+from oip.api.handlers import describe, versions
 from oip.api.media import account
 from oip.db import AICall, Session, User, Version, now
 from oip.editing import ALLOWED, check_code, fail
 from oip.market import current_market
+from oip.permissions import ai_allowed, protected
 from oip.strategy import heading
 
 log = logging.getLogger(__name__)
@@ -202,6 +203,9 @@ class Upstream(Exception):
 
 async def ask(http, messages, usage, effort=None):
     """Yield text pieces of one model answer."""
+    async with Session() as db:
+        if await protected(db, *(m["content"] for m in messages)):
+            raise Upstream("restricted")
     url = os.environ["OIP_AI_URL"].rstrip("/")
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"
@@ -420,9 +424,11 @@ async def chat(request):
         if version:
             row = await db.execute(versions(user).where(Version.id == version))
             pair = row.first()
-            if not pair or not readable(*pair):
+            if not pair or not ai_allowed(*pair):
                 return error("Not found", 404)
             item = await describe(db, user, *pair)
+        if await protected(db, code, *(m["content"] for m in messages)):
+            return error("Restricted content", 403)
         calls = select(func.count()).where(AICall.owner == user)
         for span, most in (
             (timedelta(days=1), daily()),

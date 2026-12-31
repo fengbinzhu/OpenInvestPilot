@@ -1,7 +1,7 @@
 // AI chat in the Studio. The model proposes a whole file, the page shows it as unsaved changes,
 // and only the user can save it.
 'use strict';
-const aiOn=()=>!!feed?.ai;
+const aiOn=()=>!!feed?.ai&&!account?.guest&&(!ws.v||ws.v.ai_allowed);
 const talkOf=id=>{if(!ws.talks.has(id))ws.talks.set(id,{messages:[],code:null});return ws.talks.get(id)};
 const chatProblem=reason=>({
   service:tr('The AI service did not answer. Try again later.','AI 服务暂时没有响应，请稍后再试。'),
@@ -105,6 +105,7 @@ function paintProposal(){
 function paintSend(){
   const b=$('chatForm')?.querySelector('.s-send');
   if(!b)return;
+  b.disabled=!!(ws.v?.locked||account?.guest)&&!ws.reply;
   $('studio').classList.toggle('busy',!!ws.reply);
   const label=ws.reply?tr('Stop','停止'):tr('Send','发送');
   b.innerHTML=ic(ws.reply?'stop':'up');b.title=label;b.setAttribute('aria-label',label);
@@ -125,6 +126,7 @@ function applyProposal(r){
   studioLayout();
 }
 async function sendChat(text){
+  if(!aiOn())return;
   const state=ws,id=ws.v?.id||'',talk=talkOf(id),prior=ws.lastReply.get(id);
   const r={n:++ws.replies,id,version:ws.v?.version_id||null,kind:null,base:ws.draft,ask:text,text:'',lines:null,state:'busy',at:Date.now()};
   // Kept until the answer is complete, so a failed message is not repeated to the model.

@@ -181,6 +181,13 @@ $('modal').addEventListener('close',()=>{
 async function auth(create=false,notice=''){
   closeAccount();
   const d=$('modal'),user=account;
+  if(user?.guest){
+    d.innerHTML=`<div class="authBox">${accountTitle(tr('Guest','访客'))}<p>${tr('Your trial lasts 24 hours in this browser. Logging out ends the trial.','访客体验仅在本浏览器保留 24 小时，退出后即结束。')}</p>
+      <button class="dark" id="leaveGuest">${tr('Leave trial','退出体验')}</button></div>`;
+    if(!d.open)d.showModal();
+    $('leaveGuest').onclick=()=>logout();
+    return;
+  }
   const title=user?tr('Account','账户'):create?tr('Register','注册'):tr('Log in','登录');
   d.innerHTML=`<div class="authBox">${accountTitle(title)}<div role="status">${tr('Loading…','正在加载…')}</div></div>`;
   const pending=d.firstElementChild;
@@ -401,6 +408,7 @@ function signedIn(user){
 function sessionLost(){
   if(!account)return;
   account=null;ws.reply?.abort();
+  if(ws.v?.locked||feed?.admin)dropPrivateCode();
   $('account').className='guest';$('account').textContent=tr('Log in','登录');
 }
 function loginAgain(){
@@ -436,4 +444,33 @@ async function logout(){
 function backendAction(fn,to=location.hash){
   if(account)return fn();
   afterLogin=fn;wanted=to;auth();
+}
+
+// Check the current role again when returning to an open editor. Never restore a
+// protected draft to a browser which has since lost access.
+function dropPrivateCode(){
+  ws.reply?.abort();ws=newStudio();
+  if($('studio'))$('app').textContent='';
+  if($('versionChoice'))$('modal').close();
+}
+async function refreshRole(){
+  if(!feed?.admin||!account)return;
+  try{
+    const next=await api('/daily');
+    if(!next.admin&&feed?.admin){feed=next;dropPrivateCode();render()}
+  }catch{if(ws.v?.locked){dropPrivateCode();render()}}
+}
+window.addEventListener('focus',refreshRole);
+window.addEventListener('pageshow',e=>{if(e.persisted)refreshRole()});
+setInterval(()=>{if(!document.hidden&&ws.v?.locked)refreshRole()},15000);
+async function trialAction(fn){
+  if(!account){
+    try{
+      signedIn(await api('/auth/guest',null));
+      storage.setItem('oip-session',String(Date.now()));
+      toast(tr('Guest trial · 24 hours in this browser','访客体验 · 本浏览器保留 24 小时'));
+      if(page!=='Studio')await render();
+    }catch(e){toast(e.message);return}
+  }
+  return fn();
 }

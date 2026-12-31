@@ -25,9 +25,11 @@ from oip.db import (
     User,
     Version,
     now,
+    uid,
 )
 from oip.engine.bundle import LEGACY, options
 from oip.metrics import present, range_metrics
+from oip.permissions import ai_allowed, guest_scope, protected, readable
 from oip.projects import create
 from oip.strategy import check_params
 
@@ -46,12 +48,29 @@ async def authenticate(apikey, required_scopes=None):
                 DeviceSession.expires > now(),
             )
         )
-        if uid:
+        if uid and (not uid.startswith("guest-") or guest_scope.get()):
             return {"sub": uid, "session": digest(apikey)}
 
 
 def profile(account):
-    return {"username": account.username, "name": account.nickname}
+    fields = {"username": account.username, "name": account.nickname}
+    if (account.id or "").startswith("guest-"):
+        fields["guest"] = True
+    return fields
+
+
+async def guest(user=None, **kwargs):
+    async with Session.begin() as db:
+        if user:
+            return profile(await db.get(User, user))
+        account = User(
+            id="guest-" + uid(),
+            username="guest-" + uid(),
+            password_hash="",
+            alerts=False,
+        )
+        db.add(account)
+        return await issue(db, account, 201)
 
 
 async def grant(session, account, response):
@@ -128,12 +147,6 @@ def versions(user):
     )
 
 
-def readable(project, version):
-    return not version.restricted and (
-        project.code_public or not (project.official or project.community)
-    )
-
-
 def visible(user):
     candidate = aliased(Version)
     latest = (
@@ -182,6 +195,7 @@ async def describe_all(session, user, pairs):
         .tuples()
         .all()
     )
+    viewer = await session.get(User, user) if user else None
     follows, jobs, results = set(), {}, {}
     if user:
         follows = set(
@@ -230,12 +244,14 @@ async def describe_all(session, user, pairs):
                 latest["metrics"] = personal_metrics(results[job.id])
         following = shown and project.id in follows
         items.append(
-            entry(user, project, version, synthetic, public, latest, following)
+            entry(user, project, version, synthetic, public, latest, following, viewer)
         )
     return items
 
 
-def entry(user, project, version, synthetic, public, latest, following):
+def entry(user, project, version, synthetic, public, latest, following, viewer):
+    allowed = readable(project, version, viewer)
+    redact = version.locked and not allowed
     listing = CATALOG.get(project.id) if project.official else None
     return {
         "en": listing.localized(project.name, version.summary) if listing else None,
@@ -245,10 +261,18 @@ def entry(user, project, version, synthetic, public, latest, following):
         "mine": bool(user and project.owner == user),
         "community": project.community,
         "hidden": project.hidden,
-        "code_public": project.code_public,
-        "readable": readable(project, version),
+        "code_public": project.code_public and not version.locked,
+        "locked": version.locked,
+        "can_copy": bool(
+            version.engine == "aqtrader"
+            and (not version.locked or allowed)
+            and not (user or "").startswith("guest-")
+        ),
+        "ai_allowed": ai_allowed(project, version)
+        and not (user or "").startswith("guest-"),
+        "readable": allowed,
         "placeholder": version.placeholder,
-        "note": version.note if not project.community else None,
+        "note": version.note if not redact and not project.community else None,
         "standard_start": version.standard_start.isoformat()
         if version.standard_start
         else None,
@@ -266,9 +290,9 @@ def entry(user, project, version, synthetic, public, latest, following):
         "revision": version.revision,
         "kind": version.kind,
         "source_id": version.source_id,
-        "pool": version.pool,
-        "params": version.params,
-        "limits": version.limits,
+        "pool": [] if redact else version.pool,
+        "params": {} if redact else version.params,
+        "limits": {} if redact else version.limits,
         "latest": latest,
         "shared": public,
         "following": following,
@@ -279,7 +303,7 @@ def entry(user, project, version, synthetic, public, latest, following):
         "how_it_works": version.how_it_works or "",
         "highlights": version.highlights or "",
         "rebalance_frequency": version.rebalance_frequency,
-        "rebalance_threshold": version.rebalance_threshold,
+        "rebalance_threshold": None if redact else version.rebalance_threshold,
     }
 
 
@@ -304,6 +328,7 @@ async def detail(id, user=None):
             return missing
         item = await describe(session, user, *pair)
         if item["mine"] and not item["community"]:
+            viewer = await session.get(User, user)
             history = []
             for version in await session.scalars(
                 select(Version)
@@ -317,19 +342,22 @@ async def detail(id, user=None):
                     .order_by(Job.id.desc())
                     .limit(1)
                 )
+                allowed = readable(pair[0], version, viewer)
+                redact = version.locked and not allowed
                 history.append(
                     {
                         "version_id": version.id,
-                        "note": version.note,
+                        "note": None if redact else version.note,
                         "revision": version.revision,
                         "source_id": version.source_id,
                         "summary": version.summary,
                         "highlights": version.highlights,
                         "how_it_works": version.how_it_works,
-                        "pool": version.pool,
+                        "pool": [] if redact else version.pool,
                         "kind": version.kind,
                         "metrics": personal_metrics(metrics) if metrics else None,
-                        "readable": readable(pair[0], version),
+                        "readable": allowed,
+                        "locked": version.locked,
                     }
                 )
             item["history"] = history
@@ -347,6 +375,10 @@ async def edit_description(id, user, body, **kwargs):
         ).first()
         if not pair:
             return missing
+        if pair[1].locked and not (await session.get(User, user)).is_admin:
+            return missing
+        if await protected(session, *body.values()):
+            return {"detail": "Restricted content"}, 403
         if "name" in body:
             name = " ".join(body["name"].split())
             if not name:
@@ -366,6 +398,10 @@ async def copy_strategy(id, user, **kwargs):
         project, version = pair
         if version.engine != "aqtrader":
             return {"detail": LEGACY}, 409
+        if version.locked and not readable(
+            project, version, await session.get(User, user)
+        ):
+            return missing
         clone = await create(
             session,
             strategy_dir() / version.code_ref,
@@ -376,7 +412,7 @@ async def copy_strategy(id, user, **kwargs):
             user,
             version,
         )
-        clone[1].restricted = not readable(project, version)
+        clone[1].restricted = version.locked or not readable(project, version)
         return await describe(session, user, *clone), 201
 
 
@@ -395,7 +431,10 @@ async def submit(body, user, **kwargs):
         try:
             if date.fromisoformat(body["start"]) >= date.fromisoformat(body["end"]):
                 raise ValueError("Start must precede end")
-            check_params(version.limits, body["params"])
+            if version.locked and body["params"]:
+                return {"detail": "Locked strategy parameters cannot be changed"}, 400
+            if not version.locked:
+                check_params(version.limits, body["params"])
         except ValueError as exc:
             return {"detail": str(exc)}, 400
         inputs = {k: body[k] for k in ("start", "end", "params")}

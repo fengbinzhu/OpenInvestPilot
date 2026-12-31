@@ -5,6 +5,7 @@ from sqlalchemy import func, select, update
 from oip.api.compare import older, open_to
 from oip.api.handlers import missing, personal_metrics, summary
 from oip.db import Job, Project, Result, Session, Version, now
+from oip.permissions import ai_versions
 
 ACTIVE = ("queued", "running")
 PAGE = 30
@@ -49,6 +50,7 @@ async def items(user, state="active", before=None):
             .join(Version, Job.version_id == Version.id)
             .join(Project, Version.strategy_id == Project.id)
             .outerjoin(Result, Result.job_id == Job.id)
+            .where((Job.kind != "evolve") | Job.version_id.in_(ai_versions()))
             .where(Job.owner == user, active if state == "active" else ~active)
         )
         if before:

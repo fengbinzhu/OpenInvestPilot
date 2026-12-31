@@ -73,6 +73,7 @@ def prepare(version, start, cash, end, stamp):
                         timeout=timeout,
                         input=json.dumps(args).encode(),
                         stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
                     )
                 if done.returncode == 86:
                     raise ValueError("Backtest memory limit exceeded")

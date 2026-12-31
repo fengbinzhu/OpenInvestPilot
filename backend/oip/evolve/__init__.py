@@ -20,6 +20,7 @@ from oip.db import Job, Session, Version, now
 from oip.evolve import score
 from oip.evolve.search import Search, Unusable
 from oip.metrics import period
+from oip.permissions import ai_versions, protected
 from oip.runtime import beat
 from oip.strategy import fingerprint
 
@@ -73,6 +74,15 @@ async def claim():
             update(Job)
             .where(Job.kind == "evolve", Job.status == "running", Job.deadline < now())
             .values(status="queued", slot=None)
+        )
+        await db.execute(
+            update(Job)
+            .where(
+                Job.kind == "evolve",
+                Job.status == "queued",
+                ~Job.version_id.in_(ai_versions()),
+            )
+            .values(status="failed", error="Source code is restricted", finished=now())
         )
         id = await db.scalar(
             select(Job.id)
@@ -150,6 +160,11 @@ class Run:
                 raise Stopped
 
     async def ask(self, system, request):
+        async with Session() as db:
+            if not await db.scalar(
+                ai_versions().where(Version.id == self.version.id)
+            ) or await protected(db, system, request):
+                raise ValueError("Source code is restricted")
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": request},
@@ -315,6 +330,12 @@ class Run:
         return items
 
     async def work(self):
+        if (
+            self.version.locked
+            or self.version.restricted
+            or self.version.engine != "aqtrader"
+        ):
+            raise ValueError("Source code is restricted")
         self.state["starts"] = self.state.get("starts", 0) + 1
         if self.state["starts"] > STARTS:
             raise ValueError("Interrupted too often")

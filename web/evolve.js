@@ -144,6 +144,7 @@ function evolutionResult(e,score,act){
 }
 
 async function startEvolve(goal){
+  if(!aiOn())return;
   const state=ws,{v,src,evolve}=ws,note=text=>say(v.id,()=>`<p class="bad">${esc(text)}</p>`);
   if(evolve.starting)return;
   if(!src.editable)return say(v.id,()=>`<p>${tr('This strategy is read only. Evolution works on a private copy.','这个策略只读，自进化会在你的私有副本上进行。')}</p>${ws.v?.id===v.id?`<div class="s-acts">${sb('evolveCopy:'+encodeURIComponent(goal),tr('Copy and evolve','复制并开始自进化'),'s-btn main')}</div>`:''}`);
