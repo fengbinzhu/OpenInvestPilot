@@ -121,3 +121,35 @@ def test_synthetic_source_staging(tmp_path, monkeypatch):
     assert list(source.parent.iterdir()) == [source]
     with pytest.raises(ValueError, match="trusted directory"):
         list(stage(tmp_path, temp))
+
+
+@pytest.mark.parametrize("example", ["trend", "rotation"])
+def test_weighted_examples(example):
+    params = {"count": 3} if example == "rotation" else None
+    result = backtest(
+        EXAMPLES / example, "2025-03-03", "2025-03-28", params, daily=True
+    )[1]
+    signals = [day["signal"]["items"] for day in result["ledger"].values()]
+    first = next(
+        [r for r in items if r["target_weight"] > 0]
+        for items in signals
+        if any(r["target_weight"] > 0 for r in items)
+    )
+    if example == "rotation":
+        assert len(first) == 3
+    else:
+        assert len(first) == 1
+        assert any(
+            any(
+                r["side"] == "sell" and r["target_weight"] == pytest.approx(0)
+                for r in items
+            )
+            for items in signals
+        )
+    for row in first:
+        expected = int(10_000_000 * 0.95 / len(first) / row["close"] / 100) * 100
+        assert row["quantity_change"] == expected
+        assert row["target_weight"] == pytest.approx(
+            expected * row["close"] / 10_000_000
+        )
+    assert sum(r["target_weight"] for r in first) == pytest.approx(0.95, abs=0.001)

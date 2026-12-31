@@ -93,8 +93,10 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
             signal = close.signal
             assert signal["rebalance"]
             item = signal["items"][0]
+            shares = int(10_000_000 * 0.95 / 16.70 / 100) * 100
+            assert item["quantity_change"] == shares
             assert item["side"] == "buy" and item["target_weight"] == pytest.approx(
-                100 * 16.70 / 10_000_000
+                shares * 16.70 / 10_000_000
             )
             assert item["weight_change"] == item["target_weight"]
             assert (await db.get(Paper, ids[1])).close_id == (

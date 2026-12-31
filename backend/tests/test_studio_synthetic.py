@@ -261,10 +261,10 @@ async def test_studio_and_community(monkeypatch):
         code = (await a.get(version(clone) + "/code")).json()["code"]
         edit = {
             # Constants, helpers and the class name sit outside the old markers.
-            "code": code.replace("class Trend", "LOT = 200\n\n\nclass Renamed").replace(
-                "quantity=100", "quantity=LOT"
-            ),
-            "note": "Two lots",
+            "code": code.replace(
+                "class Trend", "WEIGHT = 0.80\n\n\nclass Renamed"
+            ).replace("weight=0.95", "weight=WEIGHT"),
+            "note": "Use 80%",
         }
         assert edit["code"] != code
         assert (await a.post(version(original) + "/edit", json=edit)).status_code == 404
@@ -273,13 +273,13 @@ async def test_studio_and_community(monkeypatch):
             code.replace(
                 "on_bar(self, bar)", "on_cross_section(self, trading_date, timestamp)"
             ),
-            code.replace("quantity=100", "quantity=obj._x"),
+            code.replace("weight=0.95", "weight=obj._x"),
         ):
             r = await a.post(version(clone) + "/edit", json=dict(edit, code=bad))
             assert r.status_code == 400 and "Line" in r.json()["detail"]
         saved = (await a.post(version(clone) + "/edit", json=edit)).json()
         assert saved["revision"] == 2 and saved["source_id"] == clone["version_id"]
-        assert "LOT = 200" in (await a.get(version(saved) + "/code")).json()["diff"]
+        assert "WEIGHT = 0.80" in (await a.get(version(saved) + "/code")).json()["diff"]
         for item in (clone, saved):
             j = (await a.post("/api/backtests", json=inputs(item))).json()
             assert await once()
@@ -382,7 +382,7 @@ async def test_generation(monkeypatch):
         external = """import sys,json
 data=json.load(sys.stdin)
 assert data['kind']=='time' and data['pool']==['sz.000001'] and data['constraints']=='synthetic'
-print(json.dumps({'code':data['base'].replace('quantity=100','quantity=200'),'summary':'Synthetic adapter'}))
+print(json.dumps({'code':data['base'].replace('weight=0.95','weight=0.80'),'summary':'Synthetic adapter'}))
 """
         monkeypatch.setenv(
             "OIP_GENERATOR_CMD", json.dumps([sys.executable, "-c", external])

@@ -143,12 +143,12 @@ def exercise(base, admin, advance, test_ai=False, *, require_all_rounds=False):
             url + "/edit",
             {
                 "note": "Synthetic sizing",
-                "code": src.replace("quantity=100", "quantity=200"),
+                "code": src.replace("weight=0.95", "weight=0.80"),
             },
             201,
         )
         version = "versions/" + saved["version_id"]
-        assert "quantity=200" in api(a, version + "/code")["diff"]
+        assert "weight=0.80" in api(a, version + "/code")["diff"]
         print("Accounts, shared results and version edit passed", flush=True)
 
         def submit(user, v):
@@ -333,8 +333,8 @@ def mock_ai_service(stack):
                 self.send_error(400)
                 return
             self.server.calls += 1
-            units = 100 * (2 + self.server.calls)
-            code = template.replace("quantity=100", f"quantity={units}")
+            weight = 0.90 - 0.01 * (self.server.calls % 60)
+            code = template.replace("weight=0.95", f"weight={weight:.2f}")
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()

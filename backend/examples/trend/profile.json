@@ -5,7 +5,7 @@
     "Timing"
   ],
   "summary": "Follow the trend of a single stock and hold cash when the trend weakens.",
-  "how_it_works": "At each close, compare the stock price with its recent average. Hold one lot above the average and exit otherwise.",
+  "how_it_works": "At each close, compare the price with its recent average. Target 95% above the average and hold cash otherwise.",
   "highlights": "Cash can reduce exposure in a decline, but the rule may miss a rebound and frequent trades add costs.",
   "rebalance_frequency": "daily",
   "rebalance_threshold": 0

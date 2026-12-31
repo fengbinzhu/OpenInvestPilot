@@ -68,6 +68,8 @@ values. Set history_depth on the class to cover the lookback. The market uses ad
 10,000,000 yuan and market-specific next-session fills and fees. Use self.get_position(symbol),
 self.positions, self.cash and self.equity. Order with self.buy(symbol, quantity), self.sell(symbol,
 quantity), self.target_weight(symbol, weight) or self.rebalance_weights(mapping). No future data.
+For an invested example, use target weights totaling about 95% and leave room for fees.
+Split that allocation across the selected instruments. Keep cash when the signal is off.
 Declare required_fields as a class tuple of registered literals and call self.get_field("close",
 lookback=1) only for a declared field. Declare factors as a class tuple of FactorSpec(expr="...")
 with a single string literal, optional name, weight and sign. No other source or path is accepted.
@@ -85,8 +87,7 @@ from aqtrader import Strategy
 
 class Example(Strategy):
     def on_bar(self, bar):
-        if not self.get_position(bar.symbol):
-            self.buy(bar.symbol, 100)
+        self.target_weight(bar.symbol, weight=0.95)
 ```
 """
 

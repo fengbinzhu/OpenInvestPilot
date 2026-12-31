@@ -124,7 +124,7 @@ class Writer(Model):
 
     def fresh(self):
         return self.source.replace(
-            "quantity=100", f"quantity={100 * (len(self.prompts) + 1)}"
+            "weight=0.95", f"weight={0.95 - len(self.prompts) * 0.01:.2f}"
         )
 
 
@@ -136,16 +136,19 @@ def quick(monkeypatch):
     runs = []
 
     async def compute(args, timeout, job):
-        """Skip the engine: larger lots score better."""
+        """Skip the engine: smaller target weights score better."""
         from pathlib import Path
 
         path = Path(args["path"])
-        lot = int(re.search(r"quantity=(\d+)", (path / "strategy.py").read_text())[1])
+        target = float(
+            re.search(r"weight=(0\.\d+)", (path / "strategy.py").read_text())[1]
+        )
+        score = (96 - round(100 * target)) * 100
         runs.append((path.name, args["start"]))
         out = path / "runs" / args["job_id"]
         out.mkdir(parents=True)
         days = [f"2025-03-{d:02d}" for d in range(3, 21)]
-        (out / "curve.json").write_text(json.dumps(curve(days, 1 + lot / 1e6)))
+        (out / "curve.json").write_text(json.dumps(curve(days, 1 + score / 1e6)))
         trades = [{"date": days[4], "side": s} for s in ("buy", "sell")]
         (out / "trades.json").write_text(json.dumps(trades))
 

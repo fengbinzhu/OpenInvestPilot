@@ -175,7 +175,7 @@ function homeMotion(){
  lightCreed();
 }
 function typeCode(){
- const box=$('demoCode'),code=tr('# Buy when the 5-day average\n# crosses above the 20-day','# 5 日均线高于 20 日均线时买入')+"\nfast = close[-5:].mean()\nslow = close[-20:].mean()\n\nif fast > slow:\n    self.buy(symbol, 100)\nelse:\n    self.sell(symbol, 100)";
+ const box=$('demoCode'),code=tr('# Buy when the 5-day average\n# crosses above the 20-day','# 5 日均线高于 20 日均线时买入')+"\nfast = close[-5:].mean()\nslow = close[-20:].mean()\n\nif fast > slow:\n    self.target_weight(symbol, weight=0.95)\nelse:\n    self.target_weight(symbol, weight=0.0)";
  if(reducedMotion.matches){box.innerHTML=highlightPy(code);return}
  let i=0;
  (function next(){if(!box.isConnected)return;i=Math.min(code.length,i+2);box.innerHTML=highlightPy(code.slice(0,i));if(i<code.length)setTimeout(next,34)})();

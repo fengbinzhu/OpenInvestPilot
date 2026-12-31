@@ -1,4 +1,4 @@
-"""Keep one lot of each selected index member or fund."""
+"""Split about 95% of the portfolio equally among selected instruments."""
 
 from aqtrader import Strategy
 
@@ -15,9 +15,5 @@ class Rotation(Strategy):
             if len(prices):
                 ranks.append((prices[-1] / prices.mean(), code))
         selected = {code for _, code in sorted(ranks, reverse=True)[: self.count]}
-        for code, shares in self.positions.items():
-            if code not in selected:
-                self.sell(code, shares)
-        for code in sorted(selected):
-            if not self.get_position(code):
-                self.buy(code, 100)
+        weight = 0.95 / len(selected) if selected else 0.0
+        self.rebalance_weights({code: weight for code in sorted(selected)})

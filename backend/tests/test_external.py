@@ -180,3 +180,51 @@ async def test_external_paper_daily(name, external_market, tmp_path, monkeypatch
         pytest.fail("External daily metrics differed at cutoff", pytrace=False)
     if read(shorter, "ledger")[mid] != read(ref, "ledger")[mid]:
         pytest.fail("External signal differed at the cutoff", pytrace=False)
+
+
+@pytest.mark.parametrize("example", ["trend", "rotation", "minimal"])
+def test_invested_example_weights(example, external_market, tmp_path):
+    """Run the shipped templates and the actual AI prompt with the real CLI guard."""
+    from statistics import median
+
+    from oip.api.chat import LIMITS
+
+    folder = ROOT / "backend/examples" / example
+    if example == "minimal":
+        folder = tmp_path / "example"
+        folder.mkdir()
+        meta = json.loads((ROOT / "backend/examples/trend/version.json").read_text())
+        meta.update(params={}, limits={})
+        (folder / "version.json").write_text(json.dumps(meta))
+        (folder / "strategy.py").write_text(
+            LIMITS.split("```python")[1].split("```")[0].strip() + "\n"
+        )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "oip.cli",
+            "backtest",
+            "--strategy",
+            str(folder),
+            "--start",
+            "2025-01-01",
+            "--end",
+            "2025-12-31",
+        ],
+        env={
+            **os.environ,
+            "OIP_STRATEGY_DIR": str(tmp_path / "output"),
+            "OIP_CACHE_DIR": str(tmp_path / "cache"),
+        },
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=180,
+        check=False,
+    )
+    assert result.returncode == 0
+    (path,) = (tmp_path / "output").rglob("positions.json")
+    positions = json.loads(path.read_bytes())
+    invested = [sum(r["weight"] for r in rows) for rows in positions.values() if rows]
+    if len(invested) < 20 or not 0.90 < median(invested) < 1.01:
+        pytest.fail("Unexpected invested exposure in the public example", pytrace=False)

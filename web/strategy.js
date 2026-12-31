@@ -63,10 +63,10 @@ function bindPublication(v){
 
 const exampleText={
   "Follow the trend of a single stock and hold cash when the trend weakens.": "根据一只股票的趋势决定持股或持有现金。",
-  "At each close, compare the stock price with its recent average. Hold one lot above the average and exit otherwise.": "每天收盘比较股价和近期均价。高于均价时持有一手，否则清仓。",
+  "At each close, compare the price with its recent average. Target 95% above the average and hold cash otherwise.": "每天收盘比较价格和近期均价。高于均价时投入约 95% 的资金，否则持有现金。",
   "Cash can reduce exposure in a decline, but the rule may miss a rebound and frequent trades add costs.": "持有现金可能减少下跌时的损失，也可能错过反弹，频繁交易会增加成本。",
   "Rank current index members by price relative to their recent average.": "按股价相对近期均价的强弱，对当日指数成分股排序。",
-  "Each day, compare the latest close with a four-day average and hold one lot per selected stock.": "每天比较收盘价与四日均价，选择前 count 只股票，每只持有一手。",
+  "Compare each close with its four-day average. Split about 95% equally among the selected stocks.": "每天比较收盘价与四日均价，选出排名靠前的股票，合计投入约 95% 的资金，等权持有。",
   "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.": "持仓可随领涨股票变化。与指数相比，集中持仓和频繁换仓可能增加风险。"
 };
 function instrument(code,names={}){

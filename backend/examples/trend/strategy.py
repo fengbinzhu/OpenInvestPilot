@@ -1,4 +1,4 @@
-"""One instrument, one lot. Exit on a close below the recent mean."""
+"""Invest about 95% while the price is above its recent average, otherwise hold cash."""
 
 from aqtrader import Strategy
 
@@ -11,9 +11,7 @@ class Trend(Strategy):
         prices = self.history(bar.symbol, "close", self.window)
         if len(prices) < self.window:
             return
-        holding = self.get_position(bar.symbol)
         if prices[-1] > prices.mean():
-            if not holding:
-                self.buy(bar.symbol, quantity=100)
-        elif holding:
-            self.sell(bar.symbol, holding)
+            self.target_weight(bar.symbol, weight=0.95)
+        else:
+            self.target_weight(bar.symbol, weight=0.0)

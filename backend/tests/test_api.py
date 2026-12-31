@@ -148,7 +148,11 @@ async def test_isolation_and_worker():
         assert result["snapshot"]["missing_symbols"] == ["sz.000099"]
         assert result["snapshot"]["engine"] == response.json()["snapshot"]["engine"]
         day = (await a.get(path + "/result?day=2025-03-04")).json()
-        assert day["positions"][0]["quantity"] == day["trades"][0]["quantity"] == 100
+        # First order sized at the preceding synthetic close, rounded to a board lot.
+        expected = int(10_000_000 * 0.95 / 16.70 / 100) * 100
+        assert (
+            day["positions"][0]["quantity"] == day["trades"][0]["quantity"] == expected
+        )
         assert (await a.get(private)).json()["latest"]["id"] == job["id"]
 
 

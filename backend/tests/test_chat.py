@@ -12,7 +12,7 @@ from test_api import client, register
 
 GOOD = chat.template("trend")
 NEW = GOOD.replace(
-    '"""One instrument, one lot. Exit on a close below the recent mean."""',
+    '"""Invest about 95% while the price is above its recent average, otherwise hold cash."""',
     '"""Quiet trend.\nHolds above the average.\nsymbol: sz.000001\n"""',
 )
 
@@ -96,8 +96,10 @@ async def own(c):
 
 
 async def test_chat_edit(monkeypatch):
-    changed = GOOD.replace("quantity=100", "quantity=200")
-    model = Model(monkeypatch, "Doubled.\n" + fenced(changed), "Just an answer.")
+    changed = GOOD.replace("weight=0.95", "weight=0.80")
+    model = Model(
+        monkeypatch, "Reduced exposure.\n" + fenced(changed), "Just an answer."
+    )
     async with client() as c, client() as other:
         assert (await talk(c))[0].status_code == 401
         await register(c)
@@ -111,7 +113,10 @@ async def test_chat_edit(monkeypatch):
         assert r.status_code == 404
         r, events = await talk(c, **fields)
         assert r.headers["x-accel-buffering"] == "no"
-        assert "".join(e["text"] for e in events if e["type"] == "text") == "Doubled.\n"
+        assert (
+            "".join(e["text"] for e in events if e["type"] == "text")
+            == "Reduced exposure.\n"
+        )
         assert events[-2] == {
             "type": "code",
             "code": changed,

@@ -4,7 +4,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from oip import daily
+from oip import daily, participation
 from oip.api import wallet
 from oip.db import Paper, RebalanceMail, Session, Shared, User
 from sqlalchemy import select, update
@@ -17,6 +17,7 @@ def proportional(small, large, *keys):
 
 
 async def test_shared_execution_and_money(monkeypatch):
+    shares = int(10_000_000 * 0.95 / 16.70 / 100) * 100
     start = "2025-03-03"
     end = "2025-03-04"
     for key, value in {
@@ -108,11 +109,10 @@ async def test_shared_execution_and_money(monkeypatch):
             ]
             proportional(low, high, "cash")
             if day == end:
-                assert (
-                    low["positions"]
-                    and low["trades"]
-                    and 0 < low["trades"][0]["lots"] < 1
-                )
+                assert low["positions"] and low["trades"]
+                lots = low["trades"][0]["lots"]
+                assert lots == pytest.approx(shares * 7000 / 10_000_000 / 100)
+                assert 0 < lots % 1 < 1
             for x, y in zip(low["positions"], high["positions"], strict=True):
                 proportional(x, y, "quantity")
                 assert x["weight"] == y["weight"] and x["close"] == y["close"]
@@ -130,7 +130,7 @@ async def test_shared_execution_and_money(monkeypatch):
                 assert w["cash"] == 1_000_000 - amount
                 assert w["pnl"] == round(pnl, 2) == w["contributions"][0]["pnl"]
                 assert w["positions"][0]["quantity"] == pytest.approx(
-                    100 * amount * 7 / 10_000_000
+                    shares * amount * 7 / 10_000_000
                 )
 
         await check_wallet()
@@ -186,6 +186,15 @@ async def test_shared_execution_and_money(monkeypatch):
             current["waiting"] == 0
             and current["total"] == current["curve"][-1]["total"]
         )
+
+
+def test_sub_lot_precision():
+    trade = {"lots": 1, "quantity": 100, "fee": 5, "slippage": 1}
+    (scaled,) = participation.trades([trade], 7000 / 10_000_000)
+    assert 0 < scaled["lots"] < 1
+    assert scaled == pytest.approx(
+        {"lots": 0.0007, "quantity": 0.07, "fee": 0.0035, "slippage": 0.0007}
+    )
 
 
 def test_corporate_action_does_not_double_the_cost(monkeypatch):
