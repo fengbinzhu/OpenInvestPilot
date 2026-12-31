@@ -74,7 +74,7 @@ def setup():
         cwd=ROOT,
         check=True,
     )
-    subprocess.run([sys.executable, "scripts/seed_official.py"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "scripts/seed_official.py", "--fixtures"], cwd=ROOT, check=True)
     yield
     import logging
 

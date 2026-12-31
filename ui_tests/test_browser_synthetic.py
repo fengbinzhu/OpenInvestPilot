@@ -60,6 +60,7 @@ def site(workspace):
         OIP_SECRET_KEY=secrets.token_hex(32),
         OIP_COOKIE_SECURE="0",
         OIP_PUBLIC_URL=url,
+        OIP_ENGINE_DIR=os.environ["OIP_ENGINE_DIR"],
         OIP_DATA_DIR=str(tmp_path / "synthetic"),
         OIP_STRATEGY_DIR=str(tmp_path / "strategies"),
         OIP_LOG_DIR=str(tmp_path / "logs"),
@@ -78,7 +79,7 @@ def site(workspace):
 
     run("-m", "oip.data.synthetic")
     run("-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head")
-    run("scripts/seed_official.py")
+    run("scripts/seed_official.py", "--fixtures")
     with sqlite3.connect(db) as conn:
         conn.execute("UPDATE strategies SET hidden=0, code_public=1 WHERE official=1")
     conn.close()

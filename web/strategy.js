@@ -69,12 +69,19 @@ const exampleText={
   "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.": "持仓可随领涨股票变化。与指数相比，集中持仓和频繁换仓可能增加风险。"
 };
 function instrument(code,names={}){
+  if(!code)return '—';
+  if(code.startsWith('index/'))return esc(indexLabel(code.slice(6)));
   return esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
+}
+function indexLabel(code){
+  return ({CSI300:tr('CSI 300','沪深300'),CSI500:tr('CSI 500','中证500'),CSI1000:tr('CSI 1000','中证1000'),CHINEXT:tr('ChiNext','创业板'),CSI_ALL:tr('CSI All Share','中证全指'),standard:tr('Broad market','全市场'),CSI_AI:tr('AI','人工智能'),CSI_CONS:tr('Consumer','消费'),CSI_IT:tr('Information technology','信息技术'),CSI_MED:tr('Healthcare','医药'),CSI_SEMI:tr('Semiconductors','半导体'),liquid:tr('Liquid ETFs','流动性 ETF')})[code]||code;
 }
 function universe(v){
   const snap=(v.shared||v.latest)?.snapshot;
-  if(v.pool.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
-  if(v.kind==='cross')return tr('CSI 300 · daily membership','沪深 300 · 当日成分股');
+  if(v.locked)return esc((v.market==='AShareETF'?'ETF':tr('A-shares','A股'))+' · '+(v.universe?indexLabel(v.universe):v.tags?.[1]||tr('Portfolio','组合')));
+  if(v.pool?.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
+  if(v.universe)return esc(indexLabel(v.universe));
+  if(v.kind==='cross')return tr('Index constituents','指数成分股');
   return instrument(snap?.benchmark||v.benchmark||'—');
 }
 function symbolList(names){
@@ -83,7 +90,7 @@ function symbolList(names){
 }
 function plainProfile(v){
   const fields={summary:tr('Summary','策略概述'),how_it_works:tr('How it works','运作原理'),highlights:tr('Highlights & risks','亮点与风险')};
-  const frequency={daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency;
+  const frequency={'1d':tr('Daily','每日'),'5d':tr('5-day rotation','5日分批'),'3d':tr('3-day rotation','3日分批'),'weekly:last':tr('Last trading day of the week','每周最后一个交易日'),'monthly:last':tr('Last trading day of the month','每月最后一个交易日'),'quarterly:last':tr('Quarter-end','季末'),daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency;
   const text=k=>tr(v[k],exampleText[v[k]]||v[k])||'',brief=s=>s.length>160?s.slice(0,160)+'…':s;
   const more=(k,icon)=>text(k)?`<button type="button" class="chip sb" aria-expanded="false" data-text="${esc(text(k))}" data-tip="${esc(brief(text(k)))}" onclick="toggleAbout(this)">${ic(icon)}${fields[k]}</button>`:'';
   return `<div class="about"><p class="lead">${esc(text('summary')||tr('No description yet','暂无说明'))}</p>
@@ -109,11 +116,11 @@ async function saveProfile(event,id){
   }catch(e){toast(e.message)}
 }
 function periodTable(m){
-  const legacy=m.accounting_version==='akquant-legacy'?'<p class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</p>':'';
-  if(!m.full)return legacy+'<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
+  const legacy=m.accounting_version==='akquant-legacy'?'<p class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</p>':'';
+  if(!m.full)return legacy+'<p>'+tr('Historical results.','历史结果。')+'</p>';
   const fields=performanceFields();
   return legacy+`<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
-    <th>${metricLabel('oos',tr('Out of sample','样本外'))} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
+    <th>${metricLabel('oos',tr('Out of sample','样本外'))} · ${m.oos?m.oos.observations+tr(' days',' 日'):'—'}</th></tr></thead>
     <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${metricLabel(key,label,m.oos?[m.full[key],m.oos[key]]:m.full[key])}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
     <p class="muted">${tr('Returns after the boundary only. A dash means insufficient data or an undefined statistic.','样本外只计算分界日之后的收益。数据不足或指标无定义时显示短横线。')}</p></div>`;
 }
@@ -388,7 +395,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   $('runOutput').innerHTML=`
     <div class="report"><div class="panel chartPanel">
     <div class="factLine"><span>${kind}</span><span>${first} — ${last}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}${id.startsWith('/papers/')?'':downloadButton('run')}</div>
-    ${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}
+    ${m.accounting_version?'':'<b class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</b>'}
     ${top}
     <div class="bar">
       <div class="row legend"><span><i></i>${tr('Strategy','策略')}</span><span class="base"><i></i>${instrument(s.benchmark)}</span><small id="hoverRead"></small></div>

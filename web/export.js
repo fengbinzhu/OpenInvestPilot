@@ -61,13 +61,14 @@ function csvMetrics(series){
 async function exportRows(section,kind){
   const date=tr('Date','日期'),base=tr('Benchmark NAV','基准净值'),pnl=tr('P/L','盈亏')+' (USD)';
   const stock=[tr('Code','代码'),tr('Name','名称')],qty=tr('Quantity','数量'),weight=tr('Weight','权重');
-  const close=tr('Adjusted close','后复权收盘价')+' (CNY)',price=tr('Adjusted price','后复权成交价')+' (CNY)';
+  const close=tr('Close','收盘价')+' (CNY)',price=tr('Fill price','成交价')+' (CNY)';
   const side=tr('Side','方向'),action=x=>x==='buy'?tr('Buy','买入'):tr('Sell','卖出');
   // Exchange-qualified IDs are text in Excel and retain all six digits.
   if(section==='compare'){
     const d=compareView.data;
     const series=d.items.map(i=>({...i,name:i.name+' · v'+i.revision+' #'+(compareView.slots.get(i.key)+1),metrics:{...i.metrics,start:d.start,end:d.end}}));
-    return kind==='metrics'?csvMetrics(series):[[date,base,...series.map(i=>i.name)],...d.dates.map((day,n)=>[day,d.base[n],...series.map(i=>i.nav[n])])];
+    const benchmarks=[...new Map(series.map(i=>[i.benchmark,i.base])).entries()];
+    return kind==='metrics'?csvMetrics(series):[[date,...benchmarks.map(([key])=>base+' · '+key),...series.map(i=>i.name)],...d.dates.map((day,n)=>[day,...benchmarks.map(([,values])=>values[n]),...series.map(i=>i.nav[n])])];
   }
   if(section==='wallet'){
     if(kind==='curve'){

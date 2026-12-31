@@ -126,7 +126,7 @@ function readRoute(){
   }
   if(page==='Notifications')inboxView.name=inboxViews()[id]?id:'all';
   if(page==='My Pilot')openTab=pilotTabs.includes(id)?id:'papers';
-  const known=/^[a-z0-9-]{1,36}$/;
+  const known=/^[a-z0-9_-]{1,36}$/;
   if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
   else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&!(page==='My Pilot'&&pilotTabs.includes(id))&&known.test(id||''))pilot=id;
   if(!account&&membersOnly.includes(page)){

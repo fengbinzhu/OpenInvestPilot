@@ -4,7 +4,7 @@ const comparedMost=5;
 // Results waiting to be compared: {key,name,sub,color}. Keys are s:<strategy> or b:<backtest>.
 let basket=[],compareKeys=[],openTab=null;
 const compareView={mode:'nav',range:'All',data:null,turn:null,slots:new Map()};
-const validKeys=text=>/^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){0,4}$/.test(text||'')?[...new Set(text.split(','))]:[];
+const validKeys=text=>/^[bs]:[a-z0-9_-]{1,36}(,[bs]:[a-z0-9_-]{1,36}){0,4}$/.test(text||'')?[...new Set(text.split(','))]:[];
 const paramText=p=>Object.entries(p||{}).map(([k,n])=>k+' '+n).join(' · ');
 
 function pickButton(key,name,sub,color){

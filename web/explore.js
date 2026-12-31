@@ -88,7 +88,7 @@ async function quickSearch(){
   if(!input.isConnected)return;
   function populate(){
    list.replaceChildren();
-   for(const v of catalog.filter(s=>!s.hidden&&[s.name,...(s.pool||[]),...(s.tags||[])].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).slice(0,30)){
+   for(const v of catalog.filter(s=>!s.hidden&&[s.name,s.universe,s.benchmark,...(s.searchNames||[]),...(s.pool||[]),...(s.tags||[])].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).slice(0,30)){
     const b=document.createElement('button');b.className='pickResult';
     b.innerHTML=tile(glyph(v))+'<span class="strategyName">'+esc(v.name)+'</span><small>'+sourceName(v)+'</small>';
     b.onclick=()=>{d.close();showPilot(v.id)};
@@ -176,7 +176,7 @@ function watchCurves(){
   while(serial===viewSerial && pending<2 && queue.length){
    const cell=queue.shift();
    if(!cell.isConnected)continue;
-   const {path,change}=cell.dataset,key=path+':'+signed(Number(change));
+   const {path,change}=cell.dataset,key=path+':'+cell.dataset.revision+':'+change;
    if(listCurves.has(key)){cell.innerHTML=listCurves.get(key);continue}
    pending++;
    api(path).then(result=>{
@@ -200,13 +200,13 @@ function watchCurves(){
 function miniature(v,j){
  if(j?.status!=='succeeded')return '—';
  const path=isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
- return `<span data-path="${esc(path)}" data-change="${j.metrics?.full?.cumulative??j.metrics?.cumulative??0}">…</span>`;
+ return `<span data-path="${esc(path)}" data-revision="${esc((j.asof||j.id||'')+v.version_id)}" data-change="${j.metrics?.full?.cumulative??j.metrics?.cumulative??0}">…</span>`;
 }
 // Search and source filter of each list. They survive opening a strategy and coming back.
 const browse={};
 const browsing=()=>browse[page]??={q:'',source:''};
 function pilotList(){
- const {q,source}=browsing();
+ const {q,source,market}=browsing();
  const mine=page==='My Pilot',exploring=page==='Explore';
  const title=mine?tr('My strategies','我的策略'):tr('Explore strategies','策略广场');
  return `<section id="area-library" class="live" ${mine?'hidden':''}>
@@ -214,10 +214,12 @@ function pilotList(){
     <div class="bar dirTools">
       <label class="field">${ic('search')}<input id="pilotSearch" value="${esc(q)}" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()"></label>
       <div class="row">
-      ${exploring?`<select id="sourceFilter" aria-label="${tr('Source','来源')}" onchange="filterPilots()">
+      ${exploring?`<select id="marketFilter" aria-label="${tr('Market','市场')}" onchange="filterPilots()">
+       <option value="">${tr('All markets','全部市场')}</option>${[['AShare',tr('A-shares','A股')],['AShareETF','ETF']].map(([k,n])=>`<option value="${k}" ${k===market?'selected':''}>${n}</option>`).join('')}</select>
+      <select id="sourceFilter" aria-label="${tr('Source','来源')}" onchange="filterPilots()">
        <option value="">${tr('All sources','全部来源')}</option>${[['official',tr('Official','官方')],['community',tr('Community','社区')]].map(([k,n])=>`<option value="${k}" ${k===source?'selected':''}>${n}</option>`).join('')}</select>`:''}
       <button class="ib" onclick="toggleColumns(this)" aria-pressed="false" title="${tr('Show or hide all metrics','显示或收起全部指标')}">${ic('sliders')}</button>
-      ${tip('info',tr('Ranked by out-of-sample results. Strategies without them show the full period and are not ranked.\nEngine: AKQuant, daily bars.','按样本外结果排名。没有样本外数据的策略显示全区间，不参与排名。\n回测引擎：AKQuant，日线。'))}</div></div>
+      ${tip('info',tr('Sorted by out-of-sample results where available, otherwise by full-period results.','有样本外数据时按样本外排序，暂无时按全区间排序。'))}</div></div>
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
 }
 function sortPilots(key){
@@ -225,22 +227,27 @@ function sortPilots(key){
   pilotSort=key; filterPilots();
 }
 function filterPilots(){
-  const state=Object.assign(browsing(),{q:$('pilotSearch').value,source:$('sourceFilter')?.value||''});
+  const state=Object.assign(browsing(),{q:$('pilotSearch').value,source:$('sourceFilter')?.value||'',market:$('marketFilter')?.value||''});
   const q=state.q.toLowerCase(),fields=performanceFields();
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
   const sorted=key=>key===pilotSort?'sorted':'';
   const headingCell=key=>`<th data-metric="${key}" class="${sorted(key)}" aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button ${metricHint(key)?`data-tip="${esc(metricHint(key))}"`:''} onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
   const metricCell=key=>['annual_turnover','cost_initial'].includes(key)?headingCell(key).replace('</button>','<small class="basis">'+tr('Full','全区间')+'</small></button>'):headingCell(key);
-  const groups=new Map(),unranked=[];
+  const groups=new Map(),whole=new Map(),unranked=[];
   for(const v of pilotCatalog){
-    if(page==='Explore'&&(v.hidden||!isPublic(v)||(state.source&&!v[state.source])))continue;
+    if(page==='Explore'&&((state.market&&state.market!==v.market)||v.hidden||!isPublic(v)||(state.source&&!v[state.source])))continue;
     if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
-    if(![v.name,...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
+    if(![v.name,v.universe,v.benchmark,...(v.searchNames||[]),...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
     const j=isPublic(v)?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
     // Too few days after the boundary say little, so those strategies show the full period and are not ranked.
     const enough=!!o&&o.observations>=m.min_oos_observations;
     const item={v,j,m,s,enough,o:{...(enough?o:m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
+    if(!v.hidden&&m?.full&&!m.oos&&s){
+      const key=JSON.stringify([s.synthetic,s.start,s.end,m.initial_cash,m.accounting_version]);
+      if(!whole.has(key))whole.set(key,[]);
+      whole.get(key).push(item);continue
+    }
     if(v.hidden||!enough){unranked.push(item);continue}
     const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
     if(!groups.has(key))groups.set(key,[]);
@@ -253,8 +260,9 @@ function filterPilots(){
   };
   function row({v,j,m,s,o,enough},rank){
     let note=j?stateLabel(j.status):tr('Awaiting update','等待更新');
-    if(m&&!m.full)note=tr('Rerun for new metrics','旧结果，请重新回测');
-    else if(m&&!m.oos)note=tr('Full period · unranked','全区间 · 暂不排名');
+    if(v.runnable===false)note=tr('Legacy engine · read only','旧引擎，不能再运行');
+    else if(m&&!m.full)note=tr('Historical record','历史记录');
+    else if(m&&!m.oos)note=tr('Full period','全区间');
     else if(m&&!enough)note=tr('Short sample','样本外过短')+' '+m.oos.observations+'/'+m.min_oos_observations;
     return `<tr onclick="if(!event.target.closest('.tip'))showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
@@ -270,6 +278,11 @@ function filterPilots(){
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
     html+=heading(tr('Out-of-sample metrics · ','样本外指标 · ')+o.start+' — '+o.end+' '+tip('info',tr('Ranked by out-of-sample results, ','按样本外排名，共 ')+o.observations+tr(' days',' 日')+'\n'+tr('Full period ','全区间 ')+s.start+' — '+s.end+'\n'+tr('Benchmark ','基准 ')+instrument(s.benchmark)+' · '+tr('Slippage ','滑点 ')+m.slippage_bps+' bp'));
+    html+=rows.sort(compare).map((v,i)=>row(v,(v[pilotSort]??v.o[pilotSort])==null?null:i+1)).join('');
+  }
+  for(const rows of whole.values()){
+    const {s}=rows[0];
+    html+=heading(tr('Full-period metrics','全区间指标')+' · '+s.start+' — '+s.end+' · '+rows.length+' '+tr('strategies','条')+' '+tip('info',tr('No out-of-sample results. Each strategy uses its own benchmark.','暂无样本外结果，按全区间指标排序。各策略使用各自基准。')));
     html+=rows.sort(compare).map((v,i)=>row(v,(v[pilotSort]??v.o[pilotSort])==null?null:i+1)).join('');
   }
   if(unranked.length){

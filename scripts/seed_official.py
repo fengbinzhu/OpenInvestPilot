@@ -10,6 +10,14 @@ def check(args):
     from oip.official import inspect_sources
     from oip.strategy import validate_strategy
 
+    if not args.source and not args.fixtures:
+        from oip.library import inspect_library
+
+        entries = inspect_library()
+        for entry in entries:
+            print("OK", entry)
+        print(f"Checked: {len(entries)} valid")
+        return 0
     if args.source:
         sources, skipped, errors = inspect_sources(args.source, args.manifest)
         found = [f"{s.path} -> {s.id} ({s.meta['kind']})" for s in sources]
@@ -33,7 +41,7 @@ async def install(args):
     from oip.projects import seed
 
     try:
-        count = await seed(args.source, args.manifest)
+        count = await seed(args.source, args.manifest, fixtures=args.fixtures)
         print(f"Registered {count} strategies")
     finally:
         await engine.dispose()
@@ -41,6 +49,9 @@ async def install(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--fixtures", action="store_true", help="Synthetic test projects only"
+    )
     parser.add_argument("--source", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument(

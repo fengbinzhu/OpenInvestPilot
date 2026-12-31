@@ -792,7 +792,7 @@ paths:
       security: [{session: []}, {}]
       operationId: oip.api.compare.result_rows
       parameters:
-        - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9-]{1,36}$'}}
+        - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9_-]{1,36}$'}}
         - {name: kind, in: query, required: true, schema: {type: string, enum: [positions, trades]}}
       responses:
         '200': {description: Rows for CSV. Trades are a list and positions are keyed by date through the published close.}
@@ -807,7 +807,7 @@ paths:
         - name: items
           in: query
           required: true
-          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9_-]{1,36}(,[bs]:[a-z0-9_-]{1,36}){1,4}$'}
         - {name: start, in: query, schema: {type: string, format: date}}
         - {name: day, in: query, schema: {type: string, format: date}}
       responses:
@@ -825,7 +825,7 @@ paths:
           in: query
           required: true
           description: Two to five results, b:<backtest id> of the caller or s:<strategy id> with a shared result
-          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9_-]{1,36}(,[bs]:[a-z0-9_-]{1,36}){1,4}$'}
         - {name: start, in: query, description: Count from the last common close on or before this day, schema: {type: string, format: date}}
       responses:
         '200':
@@ -1151,6 +1151,7 @@ components:
         runnable: {type: boolean}
         disabled_reason: {type: string, nullable: true}
         locked: {type: boolean}
+        en: {type: object, nullable: true, description: English catalogue labels}
         benchmark: {type: string, nullable: true}
         synthetic: {type: boolean}
         pool: {type: array, items: {type: string}}

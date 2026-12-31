@@ -139,7 +139,14 @@ def stage(directory, temp, manifest=None):
         yield target
 
 
-async def seed(source=None, manifest=None):
+async def seed(source=None, manifest=None, *, fixtures=False):
+    from oip.data.feeds import synthetic
+    from oip.library import seed_library
+
+    if not source and not fixtures:
+        return await seed_library()
+    if not synthetic():
+        raise ValueError("Fixture import requires a marked synthetic market")
     with TemporaryDirectory() as temp:
         sources = (
             list(stage(source, Path(temp), manifest))

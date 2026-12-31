@@ -135,5 +135,12 @@ async function api(path,body,method='POST'){
   if(r.status===401)sessionLost();
   if(r.status===202)loadAlerts();  // A task was queued
   if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status,data});
+  if(path.startsWith('/strategies')){
+    for(const entry of Array.isArray(data)?data:[data]){
+      if(!entry?.en)continue;
+      entry.searchNames=[entry.name,entry.en.name,...entry.tags,...entry.en.tags];
+      if(currentLang==='en')Object.assign(entry,entry.en);
+    }
+  }
   return data;
 }

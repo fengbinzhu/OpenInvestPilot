@@ -320,6 +320,7 @@ def local(root, port):
         os.environ,
         OIP_DB_HOST="",
         DATABASE_URL="sqlite+aiosqlite:///" + (root / "app.db").as_posix(),
+        OIP_ENGINE_DIR=os.environ["OIP_ENGINE_DIR"],
         OIP_DATA_DIR=str(root / "synthetic"),
         OIP_STRATEGY_DIR=str(root / "strategies"),
         OIP_CACHE_DIR=str(root / "cache"),
@@ -347,7 +348,7 @@ def local(root, port):
         subprocess.run([PY, *args], env=env, check=True)
 
     run("-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head")
-    run("scripts/seed_official.py")
+    run("scripts/seed_official.py", "--fixtures")
     run("-m", "oip.daily", "run", "--date", FIRST)
     with ExitStack() as stack:
         for module in [["oip.worker"], ["uvicorn", "oip.app:app", "--port", str(port)]]:

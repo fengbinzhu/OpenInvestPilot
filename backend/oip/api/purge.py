@@ -34,7 +34,7 @@ VERSION = rf"{ID}/(?:v[1-9][0-9]*|{ID})"
 RUN = rf"runs/(?:{ID}|[0-9a-f]{{64}})"
 # Older copies can share the folder of a template. Only their own runs may go there.
 ALLOWED = re.compile(
-    rf"evolve/{ID}|{VERSION}(?:/{RUN})?|[a-z0-9][a-z0-9-]*/v[1-9][0-9]*/{RUN}"
+    rf"evolve/{ID}|{VERSION}(?:/{RUN})?|[a-z0-9][a-z0-9_-]*/v[1-9][0-9]*/{RUN}"
 )
 
 

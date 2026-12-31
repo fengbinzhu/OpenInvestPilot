@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
+from oip.catalog import CATALOG
 from oip.config import secret, strategy_dir
 from oip.db import (
     Close,
@@ -235,7 +236,9 @@ async def describe_all(session, user, pairs):
 
 
 def entry(user, project, version, synthetic, public, latest, following):
+    listing = CATALOG.get(project.id) if project.official else None
     return {
+        "en": listing.localized(project.name, version.summary) if listing else None,
         "id": project.id,
         "name": project.name,
         "official": project.official,
