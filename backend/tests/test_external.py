@@ -228,3 +228,30 @@ def test_invested_example_weights(example, external_market, tmp_path):
     invested = [sum(r["weight"] for r in rows) for rows in positions.values() if rows]
     if len(invested) < 20 or not 0.90 < median(invested) < 1.01:
         pytest.fail("Unexpected invested exposure in the public example", pytrace=False)
+
+
+def test_library_copy_detection(external_market):
+    import ast
+
+    from oip.api.chat import template
+    from oip.permissions import compact, contains_locked
+
+    sources = discover()
+    refs = [(path.parent, key) for key, path in sources.items()]
+    if contains_locked(refs, [template("trend"), template("rotation")]):
+        pytest.fail("Public examples matched protected content", pytrace=False)
+    for path in sources.values():
+        source = path.read_text("utf-8-sig")
+        if not contains_locked(refs, [source]):
+            pytest.fail("A full library copy was not blocked", pytrace=False)
+        for node in ast.walk(ast.parse(source)):
+            if (
+                isinstance(node, ast.keyword)
+                and node.arg == "expr"
+                and isinstance(node.value, ast.Constant)
+            ):
+                value = str(node.value.value)
+                if len(compact(value)) < 48 and contains_locked(refs, [value]):
+                    pytest.fail(
+                        "An isolated short expression was blocked", pytrace=False
+                    )

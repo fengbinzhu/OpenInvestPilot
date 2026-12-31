@@ -52,16 +52,23 @@ def compact(value):
 
 @lru_cache(maxsize=128)
 def markers(path, digest):
-    # Secondary guard against pasting a file or factor into a different chat,
-    # draft or public description. Version checks remain the primary boundary.
+    # Version ACLs are primary. Check pasted content separately, one locked
+    # source at a time. A single common expression is not proof of copying.
     text = path.read_text("utf-8-sig")
-    lines = [compact(line) for line in text.splitlines() if line.strip()]
-    parts = {line for line in lines if len(line) >= 72}
+    lines = [
+        compact(line)
+        for line in text.splitlines()
+        if line.strip()
+        and not line.lstrip().startswith(("#", "from ", "import ", "class ", "def "))
+    ]
+    strong = {compact(text)}
+    strong.update(line for line in lines if len(line) >= 72)
+    fragments = {line for line in lines if 32 <= len(line) < 72}
     for i in range(len(lines) - 2):
         block = "".join(lines[i : i + 3])
         if len(block) >= 110:
-            parts.add(block)
-    parts.add(compact(text))
+            strong.add(block)
+    expressions = set()
     for node in ast.walk(ast.parse(text)):
         if (
             isinstance(node, ast.keyword)
@@ -70,8 +77,32 @@ def markers(path, digest):
         ):
             expr = compact(str(node.value.value))
             if len(expr) > 8 and not expr.isidentifier():
-                parts.add(expr)
-    return tuple(parts)
+                if len(expr) >= 48:
+                    strong.add(expr)
+                else:
+                    expressions.add(expr)
+    return tuple(strong), tuple(expressions), tuple(fragments)
+
+
+def multiple_matches(text, signatures, minimum):
+    # Count distinct, disjoint evidence. Repeating the same fragment, or a
+    # shorter formula nested inside another, does not make a second match.
+    matches = [s for s in signatures if s in text]
+    if len(matches) < 2:
+        return False
+    spans = []
+    for part in sorted(matches, key=len, reverse=True):
+        start = text.find(part)
+        while start >= 0:
+            end = start + len(part)
+            overlap = next((b for a, b in spans if a < end and start < b), None)
+            if overlap is None:
+                spans.append((start, end))
+                break
+            start = text.find(part, overlap)
+        if len(spans) >= 2 and sum(b - a for a, b in spans) >= minimum:
+            return True
+    return False
 
 
 def contains_locked(refs, values):
@@ -80,10 +111,16 @@ def contains_locked(refs, values):
         return False
     for ref, digest in refs:
         try:
-            signatures = markers(strategy_dir() / ref / "strategy.py", digest)
+            strong, expressions, fragments = markers(
+                strategy_dir() / ref / "strategy.py", digest
+            )
         except (OSError, ValueError, SyntaxError):
             return True  # A missing protected source cannot be checked.
-        if any(block and block in text for block in signatures):
+        if (
+            any(block and block in text for block in strong)
+            or multiple_matches(text, expressions, 18)
+            or multiple_matches(text, fragments, 90)
+        ):
             return True
     return False
 
