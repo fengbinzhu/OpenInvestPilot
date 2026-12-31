@@ -1,6 +1,7 @@
 """Synthetic manifests exercise the real dual-market gate independently of inference."""
 
 import json
+import sys
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from oip.data import feeds
 from oip.db import DailyLog, DailyState, Session
 from oip.engine.bundle import MARKETS
 from oip.market import Market
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 
 def stamp(n):
@@ -22,7 +23,11 @@ def stamp(n):
 
 
 @pytest.fixture
-def pair(tmp_path, monkeypatch):
+async def pair(tmp_path, monkeypatch):
+    async with Session.begin() as db:
+        await db.execute(delete(DailyLog))
+        await db.execute(delete(DailyState))
+
     def publish(name, day):
         meta = tmp_path / name / "data/cache/meta"
         (meta / "manifest.json").write_text(json.dumps({"last_date": stamp(day)}))
@@ -146,11 +151,11 @@ def test_gate_and_missing_future_calendar(monkeypatch, pair):
     set_clock(monkeypatch, 5, "20:10")
     monkeypatch.setenv("OIP_PUBLISH_TIME", "20:11")
     assert clock.poll_delay() == 60
-    assert clock.due(Market()) is None
+    assert clock.due(Market()) == stamp(4)
     set_clock(monkeypatch, 5, "20:11")
     assert clock.due(Market()) == stamp(5)
     monkeypatch.setenv("OIP_ASOF", stamp(4))
-    assert clock.due(Market()) is None
+    assert clock.due(Market()) == stamp(4)
     monkeypatch.setenv("OIP_PUBLISH_TIME", "24:35")
     with pytest.raises(ValueError, match="OIP_PUBLISH_TIME"):
         clock.publish_time()
@@ -166,3 +171,85 @@ def test_gate_and_missing_future_calendar(monkeypatch, pair):
         stamp(12),
         False,
     )
+
+
+async def published():
+    async with Session() as db:
+        days = await db.scalars(
+            select(DailyLog.day).where(DailyLog.step == "publish").order_by(DailyLog.id)
+        )
+        return [d.isoformat() for d in days]
+
+
+async def test_thursday_recovered_on_friday_holiday(pair, monkeypatch, tmp_path):
+    for market in MARKETS:
+        calendar = tmp_path / market / "data/raw/trade_calendar.csv"
+        calendar.write_text(calendar.read_text().replace(stamp(7) + "\n", ""))
+        pair(market, 5)
+    set_clock(monkeypatch, 5)
+    assert await daily.process(watch=True) == 1
+    set_clock(monkeypatch, 6)
+    pair("AShare", 6)
+    assert await daily.process(watch=True) == 0
+    assert (await daily_status())["pending"] == stamp(6)
+    set_clock(monkeypatch, 7, "08:00")
+    pair("AShareETF", 6)
+    assert clock.due(Market()) == stamp(6)
+    assert await daily.process(watch=True) == 1
+    assert (await daily_status())["pending"] is None
+    set_clock(monkeypatch, 7, "22:00")
+    assert await daily.process(watch=True) == 0
+    assert await published() == [stamp(5), stamp(6)]
+
+
+async def test_midnight_catchup_and_early_manifest(pair, monkeypatch):
+    set_clock(monkeypatch, 3)
+    assert await daily.process(watch=True) == 1
+    set_clock(monkeypatch, 4, "23:59")
+    assert await daily.process(watch=True) == 0
+    for market in MARKETS:
+        pair(market, 5)
+    set_clock(monkeypatch, 5, "00:01")
+    assert await daily.process(watch=True) == 1
+    assert await published() == [stamp(3), stamp(4)]
+    set_clock(monkeypatch, 5, "19:29:59")
+    assert await daily.process(watch=True) == 0
+    set_clock(monkeypatch, 5)
+    assert await daily.process(watch=True) == 1
+    assert await published() == [stamp(3), stamp(4), stamp(5)]
+
+
+async def test_two_missed_sessions_replayed_once_in_order(pair, monkeypatch):
+    for market in MARKETS:
+        pair(market, 5)
+    set_clock(monkeypatch, 5)
+    assert await daily.process(watch=True) == 1
+    set_clock(monkeypatch, 8)
+    assert await daily.process(watch=True) == 0
+    assert (await daily_status())["pending"] == stamp(6)
+    for market in MARKETS:
+        pair(market, 10)
+    assert await daily.process(watch=True) == 2
+    assert await daily.process(watch=True) == 0
+    assert await published() == [stamp(5), stamp(6), stamp(7)]
+
+
+async def test_watch_loop_polls_before_evening(pair, monkeypatch):
+    set_clock(monkeypatch, 4, "00:02")
+    monkeypatch.setattr(sys, "argv", ["daily", "watch"])
+    monkeypatch.setattr(daily, "setup", lambda _: None)
+    monkeypatch.setattr(daily, "beat", lambda _: None)
+
+    class OnePoll(Exception):
+        pass
+
+    async def stop(delay):
+        assert delay == 180
+        raise OnePoll
+
+    monkeypatch.setattr(
+        daily, "asyncio", SimpleNamespace(**(vars(daily.asyncio) | {"sleep": stop}))
+    )
+    with pytest.raises(OnePoll):
+        await daily.main()
+    assert await published() == [stamp(3)]

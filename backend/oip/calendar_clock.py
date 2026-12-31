@@ -2,6 +2,7 @@
 
 import os
 import re
+from bisect import bisect_right
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -30,12 +31,13 @@ def poll_delay():
 def due(market):
     """A delayed data feed must not decide what day the publisher *expects*."""
     now = local_now()
-    day = now.date().isoformat()
-    if now.time() < publish_time() or day not in market.calendar:
-        return None
-    if market.cap and day > market.cap:
-        return None
-    return day
+    cutoff = now.date()
+    if now.time() < publish_time():
+        cutoff -= timedelta(days=1)
+    limit = min(cutoff.isoformat(), market.cap or cutoff.isoformat())
+    # Market.calendar is sorted and includes future and still-missing sessions.
+    index = bisect_right(market.calendar, limit)
+    return market.calendar[index - 1] if index else None
 
 
 def next_investment(market, published):

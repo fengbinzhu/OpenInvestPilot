@@ -12,7 +12,7 @@ from sqlalchemy import select, update
 
 from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
-from oip.calendar_clock import due, local_now, poll_delay, publish_time
+from oip.calendar_clock import due, poll_delay
 from oip.config import strategy_dir
 from oip.data import feeds
 from oip.db import (
@@ -433,8 +433,7 @@ async def main():
             while True:
                 beat("daily")
                 try:
-                    if local_now().time() >= publish_time():
-                        await process(watch=True)
+                    await process(watch=True)
                 except Exception:  # noqa: BLE001 - keep retrying without leaking worker input
                     logging.getLogger(__name__).error(
                         "Daily watch retry", exc_info=False
