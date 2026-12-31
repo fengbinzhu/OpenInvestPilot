@@ -1,0 +1,129 @@
+"""Only synthetic metadata, including results published before names were recorded."""
+
+import json
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from oip import series
+from oip.alerts import changes, mail_labels
+from oip.api import handlers, wallet
+from oip.data import securities
+from oip.metrics import present
+
+DAY = "2025-04-08"
+CODE = "sz.123456"
+NAME = "示例,甲"
+
+
+@pytest.fixture
+def tables(tmp_path, monkeypatch):
+    monkeypatch.setenv("OIP_DATA_DIR", str(tmp_path))
+    for market in securities.FILES:
+        path = securities.basic_path(market)
+        path.parent.mkdir(parents=True)
+        path.write_text(
+            'symbol,name,other\n SZ.123456 ,"示例,甲",ignore\nsh.654321,乙,ignore\nsh.000000,,ignore\n',
+            encoding="utf-8-sig",
+        )
+    return tmp_path
+
+
+@pytest.mark.parametrize("market", ["AShare", "AShareETF"])
+def test_name_lookup_reload_and_fallback(tables, market):
+    path = securities.basic_path(market)
+    expected = {CODE: NAME}
+    assert securities.resolve(market, [CODE, "sh.000000", "miss"]) == expected
+    assert securities.resolve(market, [CODE.upper()]) == {CODE.upper(): NAME}
+    path.write_text(f"symbol,name\n{CODE},更新\n")
+    assert securities.resolve(market, [CODE]) == {CODE: "更新"}
+    path.unlink()
+    assert securities.resolve(market, [CODE]) == {}
+    assert securities.resolve(market, [CODE], expected) == expected
+    assert securities.named_items([{"symbol": CODE}], market) == [
+        {"symbol": CODE, "name": ""}
+    ]
+    path.write_bytes(b"\xff")
+    assert securities.resolve(market, [CODE]) == {}
+
+
+def test_already_published_without_names(tables, monkeypatch):
+    trade = {"date": DAY, "symbol": CODE, "quantity": 1000.1251}
+    snapshot = {"market": "AShareETF", "names": {}}
+    signal = {
+        "asof": DAY,
+        "items": [
+            {
+                "symbol": "sh.654321",
+                "current_weight": 0,
+                "target_weight": 0.4,
+                "weight_change": 0.4,
+            }
+        ],
+    }
+    docs = {
+        "snapshot": snapshot,
+        "curve": [{"date": DAY}],
+        "trades": [trade],
+        "positions": {DAY: [trade]},
+        "ledger": {DAY: {"cash": 2}},
+    }
+    close = SimpleNamespace(
+        day=date.fromisoformat(DAY),
+        series_ref="old",
+        snapshot=snapshot,
+        metrics={},
+        signal=signal,
+        cash=2,
+    )
+    monkeypatch.setattr(series, "read", lambda ref, kind: docs[kind])
+    before = json.dumps(docs)
+    result = series.payload(close)
+    assert result["snapshot"]["names"] == {CODE: NAME, "sh.654321": "乙"}
+    assert result["signal"]["items"][0]["name"] == "乙"
+    detail = series.payload(close, day=DAY)
+    assert detail["names"] == {CODE: NAME}
+    assert detail["positions"][0]["quantity"] == 1000.1251
+    assert detail["trades"][0]["quantity"] == 1000.1251
+    assert json.dumps(docs) == before and "name" not in signal["items"][0]
+    monkeypatch.setattr(handlers, "strategy_dir", lambda: tables)
+    for kind, doc in docs.items():
+        (tables / kind).write_text(json.dumps(doc))
+    personal = SimpleNamespace(metrics={}, files={k: k for k in docs})
+    assert handlers.read_result(personal, None, snapshot)["snapshot"]["names"] == {
+        CODE: NAME
+    }
+    assert handlers.read_result(personal, DAY, snapshot)["names"] == {CODE: NAME}
+    book = {"names": {}, "positions": [trade], "trades": [trade]}
+    assert wallet.with_names(book)["names"] == {CODE: NAME}
+    assert book["names"] == {}
+
+
+def test_signal_and_digest_names(tables):
+    signal = {
+        "items": [
+            {
+                "symbol": CODE,
+                "name": "",
+                "current_weight": 0,
+                "target_weight": 0.1,
+                "weight_change": 0.1,
+            },
+            {
+                "symbol": "sh.654321",
+                "current_weight": 0.2,
+                "target_weight": 0,
+                "weight_change": -0.2,
+            },
+            {
+                "symbol": "sh.999999",
+                "current_weight": 0.1,
+                "target_weight": 0,
+                "weight_change": -0.1,
+            },
+        ]
+    }
+    assert present(signal)["items"][0]["name"] == NAME
+    assert mail_labels([changes(signal)] * 2) == {
+        "instruments": {"buy": [NAME], "sell": ["乙", "sh.999999"]}
+    }

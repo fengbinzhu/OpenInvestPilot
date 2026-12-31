@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from oip import participation
 from oip.api.handlers import missing
+from oip.data.securities import snapshot_names
 from oip.db import (
     Close,
     DailyState,
@@ -183,7 +184,7 @@ def extract(close, paper=None):
         "rates": sale_rates(close),
         "realized": {k: v[2] for k, v in book.items()},
         "trades": trades,
-        "names": read(ref, "snapshot")["names"],
+        "names": snapshot_names(read(ref, "snapshot"), trades),
     }
     if participation.proportional(close):
         for position in result["positions"]:
@@ -194,12 +195,21 @@ def extract(close, paper=None):
     return participation.book(result, paper, close) if paper else result
 
 
+def with_names(series, market=None):
+    context = {"names": series.get("names"), "market": market}
+    names = snapshot_names(context, series["trades"], series["positions"])
+    return dict(series, names=names)
+
+
 def load(closes):
     for close in closes:
         if close.id not in loaded:
             loaded[close.id] = extract(close)
         loaded.move_to_end(close.id)
-    found = {c.id: loaded[c.id] for c in closes}
+    found = {}
+    for close in closes:
+        series = loaded[close.id]
+        found[close.id] = with_names(series, close.snapshot.get("market"))
     while len(loaded) > 64:
         loaded.popitem(last=False)
     return found
@@ -237,7 +247,7 @@ async def state(user):
     for receipt in receipts:
         rows.append((receipt, receipt, None, receipt if receipt.detail else None))
         if receipt.detail:
-            data[receipt.id] = receipt.detail
+            data[receipt.id] = with_names(receipt.detail)
     if receipts:
         rows.sort(key=lambda r: (r[0].start, r[0].id))
     return wallet, rows, data

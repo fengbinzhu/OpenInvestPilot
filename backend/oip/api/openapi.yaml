@@ -840,7 +840,7 @@ paths:
         - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9_-]{1,36}$'}}
         - {name: kind, in: query, required: true, schema: {type: string, enum: [positions, trades]}}
       responses:
-        '200': {description: Rows for CSV. Trades are a list and positions are keyed by date through the published close.}
+        '200': {description: Rows for CSV with a names map keyed by symbol. Trades are a list and positions are keyed by date through the published close.}
         '404': {description: Inaccessible result}
         '409': {description: Job has no result}
         '503': {description: Result files unavailable}
@@ -967,6 +967,7 @@ paths:
                   range: {type: object, nullable: true}
                   curve: {type: array, items: {$ref: '#/components/schemas/Point'}}
                   trade_days: {type: array, items: {type: string, format: date}}
+                  names: {type: object, additionalProperties: {type: string}}
                   positions: {type: array, items: {$ref: '#/components/schemas/Position'}}
                   trades: {type: array, items: {$ref: '#/components/schemas/Trade'}}
         '503': {description: Result files unavailable}

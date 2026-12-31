@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse, Response
 from oip.catalog import CATALOG
 from oip.config import secret, slippage, strategy_dir
 from oip.data import feeds
+from oip.data.securities import snapshot_names
 from oip.db import (
     Close,
     DeviceSession,
@@ -254,7 +255,7 @@ async def describe_all(session, user, pairs):
                 "asof": close.day.isoformat(),
                 "snapshot": close.snapshot,
                 "metrics": close.metrics,
-                "signal": present(close.signal),
+                "signal": present(close.signal, version.market),
             }
         if job := jobs.get(version.id):
             latest = summary(job, version)
@@ -514,17 +515,20 @@ def read_result(result, day, snapshot, start=None):
         positions = read("positions")
         if day not in positions:
             return missing
+        trades = [t for t in read("trades") if t["date"] == day]
         return {
             "positions": positions[day],
-            "trades": [t for t in read("trades") if t["date"] == day],
+            "trades": trades,
+            "names": snapshot_names(snapshot, trades, positions[day]),
         }
+    trades = read("trades")
     return {
         "metrics": personal_metrics(
             read("metrics") if "metrics" in result.files else result.metrics
         ),
         "curve": read("curve"),
-        "snapshot": snapshot,
-        "trade_days": sorted({t["date"] for t in read("trades")}),
+        "snapshot": dict(snapshot, names=snapshot_names(snapshot, trades)),
+        "trade_days": sorted({t["date"] for t in trades}),
     }
 
 

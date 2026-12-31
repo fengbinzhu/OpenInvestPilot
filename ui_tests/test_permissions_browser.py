@@ -49,8 +49,21 @@ def test_guest_dates_paper_and_exports(site, browser_page, workspace):
     page.goto(url + "/#A-Shares/trend")
     expect(find(".signals")).to_be_visible()
     expect(find('[aria-label="Make private copy"]')).to_have_count(0)
+    shown = page.evaluate("""() => {
+        const div=document.createElement('div');
+        div.innerHTML=displayQuantity(1234567.891234567);
+        const span=div.querySelector('span.quantity');
+        return [span.textContent,span.title];
+    }""")
+    assert shown == ["1,234,568", "1234567.891234567"]
     for kind in ("held", "trades", "metrics", "curve"):
         rows = download(page, kind)
+        if kind in ("held", "trades"):
+            assert len(rows) > 1 and all(
+                row[2].startswith("Synthetic") for row in rows[1:]
+            )
+            column = rows[0].index("Quantity")
+            assert all(float(row[column]) > 0 for row in rows[1:])
         assert rows and "class Trend" not in str(rows) and "self.buy" not in str(rows)
     find('[aria-label="Run backtest"]').first.click()
     expect(find("#paramsForm")).to_be_visible()

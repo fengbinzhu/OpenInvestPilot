@@ -73,6 +73,23 @@ async def due():
         await db.execute(update(RebalanceMail).values(due=now()))
 
 
+async def test_instrument_labels_in_both_mail_formats(box):
+    row_id = await queue(box)
+    async with Session.begin() as db:
+        saved = await db.get(RebalanceMail, row_id)
+        saved.items = [
+            dict(
+                saved.items[0],
+                instruments={"buy": ["测试 <甲>"], "sell": ["sh.123456"]},
+            )
+        ]
+    assert await mail.send_one()
+    (delivered,) = messages(box)
+    assert "测试 <甲>" in body(delivered) and "sh.123456" in body(delivered)
+    html = delivered.get_body(("html",)).get_content()
+    assert "测试 &lt;甲&gt;" in html and "sh.123456" in html and "<甲>" not in html
+
+
 async def test_digests(box):
     def close(day, *items):
         return Close(day=day, signal={"asof": str(day), "items": items})

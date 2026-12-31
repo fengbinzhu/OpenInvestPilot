@@ -7,7 +7,13 @@ function asOf(){
 }
 const proportionalHint=()=>tr('Simulated proportionally. Quantities may be smaller than one lot.','按比例模拟，可能出现不足一手的数量');
 const quoteHint=()=>tr('Price in yuan, converted using the adjustment factor for that day.','按当日复权因子换算的实际价格，单位为人民币。');
-const displayQuantity=value=>Number(value).toLocaleString('en-US',{maximumFractionDigits:6});
+const quantityFormatter=new Intl.NumberFormat('en-US',{maximumFractionDigits:0});
+function displayQuantity(value){
+  const number=Number(value);
+  if(!Number.isFinite(number))return '—';
+  const shown=quantityFormatter.format(Math.abs(number)<0.5?0:number);
+  return `<span class="quantity" title="${esc(String(value))}">${shown}</span>`;
+}
 const signalSides=()=>({buy:tr('Buy','买入'),sell:tr('Sell','卖出'),hold:tr('Hold','持有'),entry:tr('New buy','新买入'),exit:tr('Exit','清仓')});
 const signalTitle=()=>tr('Rebalance signal','调仓信号');
 const signalDate=day=>tr(`Next trading day after the ${day} close`,`${day} 收盘后的下一交易日`);

@@ -89,8 +89,8 @@ async function exportRows(section,kind){
   if(kind==='curve')return [[date,tr('NAV','净值'),base,tr('Excess','超额收益'),tr('Drawdown','回撤')],...curve.map(p=>[p.date,p.nav,p.benchmark,p.excess,p.drawdown])];
   if(kind==='metrics')return csvMetrics([{name:tr('Full period','全区间'),metrics:{...m,...m.full}},{name:tr('Out of sample','样本外'),metrics:m.oos}]);
   const item=id.startsWith('/strategies/')?'s:'+id.split('/')[2]:'b:'+id;
-  const {rows}=await api('/result-rows?item='+encodeURIComponent(item)+'&kind='+(kind==='held'?'positions':'trades'));
-  const name=s=>snapshot.names?.[s]||'';
+  const {rows,names}=await api('/result-rows?item='+encodeURIComponent(item)+'&kind='+(kind==='held'?'positions':'trades'));
+  const name=s=>names?.[s]||snapshot.names?.[s]||'';
   if(kind==='held')return [[date,...stock,qty,close,weight],...curve.flatMap(p=>(rows[p.date]||[]).map(h=>[p.date,h.symbol,name(h.symbol),h.quantity,h.close,h.weight]))];
   return [[date,...stock,side,qty,price,tr('Fee','费用')+' (CNY)',tr('Slippage','滑点')+' (CNY)'],...rows.filter(t=>t.date<=curve.at(-1).date).map(t=>[t.date,t.symbol,name(t.symbol),action(t.side),t.quantity,t.price,t.fee,t.slippage])];
 }

@@ -50,6 +50,15 @@ def test_external_defaults(name, external_market, tmp_path):
     )
     assert result.returncode == 0
     (output,) = (tmp_path / "output").rglob("metrics_df.csv")
+    from oip.data import securities
+
+    snapshot = json.loads((output.parent / "snapshot.json").read_bytes())
+    market = snapshot["market"]
+    trades = json.loads((output.parent / "trades.json").read_bytes())
+    if securities.basic_path(market).is_file():
+        known = securities.resolve(market, {t["symbol"] for t in trades})
+        if not known or any(snapshot["names"].get(k) != v for k, v in known.items()):
+            pytest.fail("External security name mismatch", pytrace=False)
     exported = pd.read_csv(output, index_col=0)
     assert not exported.empty
     metrics = json.loads((output.parent / "metrics.json").read_bytes())

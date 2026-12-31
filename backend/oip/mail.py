@@ -155,10 +155,17 @@ def digest_message(account, row):
         counts = (
             f"Buys: {buys} · Sells: {sells}" if en else f"买入 {buys} · 卖出 {sells}"
         )
+        labels = item.get("instruments") or {}
+        for side, label in (
+            ("buy", "Buy" if en else "买入"),
+            ("sell", "Sell" if en else "卖出"),
+        ):
+            if names := labels.get(side):
+                counts += f" · {label} " + (", " if en else "、").join(names)
         url = f"{site}/#A-Shares/{item['id']}"
         text.append(f"{name}\n{counts}\n{view} {url}")
         html.append(
-            f'<p><b>{escape(name)}</b><br>{counts} · <a href="{escape(url)}">{view}</a></p>'
+            f'<p><b>{escape(name)}</b><br>{escape(counts)} · <a href="{escape(url)}">{view}</a></p>'
         )
     text.extend([disclaimer, f"{stop} {link}"])
     html.append(f'<p>{disclaimer}</p><a href="{escape(link)}">{stop}</a>')

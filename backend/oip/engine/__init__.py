@@ -6,6 +6,7 @@ from math import isclose
 
 from oip.config import tolerance
 from oip.data import feeds
+from oip.data.securities import resolve
 from oip.engine.bundle import STANDARD_CASH, configure, engine_hash, load, options
 from oip.engine.capture import Capture, settle
 from oip.metrics import summarize
@@ -94,7 +95,6 @@ def run(
                     "synthetic": False,
                     "market_sha256": stamp,
                     "sha256": stamp,
-                    "names": {},
                     "missing_symbols": [],
                     "empty_symbols": [],
                 }
@@ -145,6 +145,13 @@ def run(
             }
         )
     if not fixture:
+        symbols = {t["symbol"] for t in trades}
+        symbols.update(s.lower() for s in meta.get("pool") or ())
+        symbols.update(p["symbol"] for rows in capture.positions.values() for p in rows)
+        symbols.update(
+            s.lower() for orders in capture.pending.values() for s, _, _ in orders
+        )
+        snap["names"] = resolve(market, symbols)
         # aqtrader includes the first session's benchmark return against the prior close.
         curve[0]["opening_nav"] = 1.0
     audit = [point.copy() for point in curve]

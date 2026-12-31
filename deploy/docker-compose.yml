@@ -26,6 +26,12 @@ x-stock-dates: &stock-dates
   target: /market/AShare/data/raw/trade_calendar.csv
   read_only: true
   bind: {create_host_path: false}
+x-stock-names: &stock-names
+  type: bind
+  source: /pan1/AShare/data/raw/stock_basic.csv
+  target: /market/AShare/data/raw/stock_basic.csv
+  read_only: true
+  bind: {create_host_path: false}
 x-etf-data: &etf-data
   type: bind
   source: /pan1/AShareETF/data/cache
@@ -36,6 +42,12 @@ x-etf-dates: &etf-dates
   type: bind
   source: /pan1/AShareETF/data/raw/trade_calendar.csv
   target: /market/AShareETF/data/raw/trade_calendar.csv
+  read_only: true
+  bind: {create_host_path: false}
+x-etf-names: &etf-names
+  type: bind
+  source: /pan1/AShareETF/data/raw/etf_basic.csv
+  target: /market/AShareETF/data/raw/etf_basic.csv
   read_only: true
   bind: {create_host_path: false}
 # Expose only this database's generated public CA, never the rest of its volume.
@@ -101,8 +113,10 @@ x-app: &app
     - *engine
     - *stock-data
     - *stock-dates
+    - *stock-names
     - *etf-data
     - *etf-dates
+    - *etf-names
 x-scheduler: &scheduler
   networks: [private]
   <<: *app
@@ -119,8 +133,10 @@ x-scheduler: &scheduler
     - *engine
     - *stock-data
     - *stock-dates
+    - *stock-names
     - *etf-data
     - *etf-dates
+    - *etf-names
 
 services:
   mysql:
@@ -150,8 +166,10 @@ services:
       - *engine
       - *stock-data
       - *stock-dates
+      - *stock-names
       - *etf-data
       - *etf-dates
+      - *etf-names
       - type: bind
         source: /pan1/AShare/strategy/library
         target: /source/AShare/strategy/library
@@ -288,8 +306,10 @@ services:
       - *engine
       - *stock-data
       - *stock-dates
+      - *stock-names
       - *etf-data
       - *etf-dates
+      - *etf-names
     command: ["python","-m","oip.spool"]
     healthcheck:
       <<: *probe

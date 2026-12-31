@@ -11,6 +11,7 @@ def restrict(source, output, synthetic):
     if sys.platform != "linux":
         raise RuntimeError("aqtrader workers require Linux file isolation")
     from oip.data.feeds import cache, calendar_path, root
+    from oip.data.securities import basic_path
     from oip.engine.bundle import MARKETS, load, selected
     from oip.engine.syscalls import filter_process
 
@@ -78,6 +79,7 @@ def restrict(source, output, synthetic):
             for name in MARKETS:
                 allow(cache(name))
                 allow(calendar_path(name))
+                allow(basic_path(name))
         if output is not None:
             allow(output, write)
         if libc.prctl(38, 1, 0, 0, 0) or libc.syscall(enforce, fd, 0):

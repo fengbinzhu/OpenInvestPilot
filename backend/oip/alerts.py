@@ -1,5 +1,7 @@
 """Notices written by the daily run and by finished evolutions."""
 
+import re
+
 from sqlalchemy import select
 
 from oip.config import mail_enabled
@@ -31,6 +33,22 @@ def changes(signal):
         "sells": sum(i["weight_change"] < 0 for i in items),
         "items": [{k: i.get(k) for k in keep} for i in items[:SHOWN]],
     }
+
+
+def mail_labels(changes):
+    """Only instrument labels from the notice. Never include balances or sizes."""
+    labels = {}
+    for change in changes:
+        for item in change["items"]:
+            symbol = item["symbol"]
+            if not re.fullmatch(r"(?:sh|sz|bj)\.[0-9]{6}", symbol, re.IGNORECASE):
+                continue
+            side = "buy" if item["target_weight"] > item["current_weight"] else "sell"
+            name = item.get("name") or symbol
+            bucket = labels.setdefault(side, [])
+            if name not in bucket and len(bucket) < SHOWN:
+                bucket.append(name)
+    return {"instruments": labels} if labels else {}
 
 
 async def rebalanced(db, day, closes, links, *, replay=False):
@@ -79,6 +97,7 @@ async def rebalanced(db, day, closes, links, *, replay=False):
                         "name": names[project],
                         "buys": totals["buys"],
                         "sells": totals["sells"],
+                        **totals.get("labels", {}),
                     },
                 )
 
@@ -96,13 +115,14 @@ async def rebalanced(db, day, closes, links, *, replay=False):
         totals = {
             side: sum(row[side] for row, _ in found) for side in ("buys", "sells")
         }
+        totals["labels"] = mail_labels(change for _, change in found)
         await send(readers.where(User.id == owner), project, data, totals)
     for project, found in general:
         followers = readers.join(Follow, Follow.user_id == User.id).where(
             Follow.strategy_id == project
         )
         data = {"day": day.isoformat(), "account": False, **found}
-        await send(followers, project, data, found)
+        await send(followers, project, data, dict(found, labels=mail_labels([found])))
 
     if digests:
         queued = set(

@@ -510,7 +510,7 @@ async function selectDay(i){
     if(serial!==requestDay)return;
     const d=run.days.get(point.date);
     panel.classList.remove('waiting');
-    const names=run.result.snapshot.names;
+    const names={...run.result.snapshot.names,...d.names};
     const label=s=>s==='sh.000300'?tr('CSI 300 Index','沪深300指数')+' '+tip('info',tr('Simulated instrument','模拟标的，不是可交易的股票')):instrument(s,names);
     const proportional=run.result.snapshot.participation!=null;
     const priceInfo=tip('info',run.result.snapshot.engine?.name==='aqtrader'?quoteHint():tr('Historical engine price in yuan','旧引擎价格，人民币'));

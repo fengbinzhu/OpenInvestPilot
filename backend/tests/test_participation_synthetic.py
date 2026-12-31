@@ -67,7 +67,11 @@ async def test_shared_execution_and_money(monkeypatch):
             ] * 2
             mail = list(await db.scalars(select(RebalanceMail)))
             assert len(mail) == 2 and mail[0].items == mail[1].items
-            assert set(mail[0].items[0]) == {"id", "name", "buys", "sells"}
+            digest = mail[0].items[0]
+            assert set(digest) == {"id", "name", "buys", "sells", "instruments"}
+            assert set(digest["instruments"]) == {"buy", "sell"}
+            for labels in digest["instruments"].values():
+                assert len(labels) == 1 and labels[0].startswith("Synthetic")
         notices = [(await s.get("/api/alerts")).json()["items"][0] for s in (a, b)]
         assert notices[0]["items"] == notices[1]["items"]
         assert (notices[0]["buys"], notices[0]["sells"]) == (1, 1)

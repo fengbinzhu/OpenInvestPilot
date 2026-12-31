@@ -17,6 +17,7 @@ from oip.api.handlers import (
     visible,
 )
 from oip.config import strategy_dir
+from oip.data.securities import resolve
 from oip.db import Close, Job, Project, Result, Session, Shared, Version
 from oip.metrics import range_offset, summarize
 from oip.series import read
@@ -284,7 +285,11 @@ async def result_rows(item, kind, user=None):
         if isinstance(found, tuple):
             return found
     try:
-        return {"rows": await asyncio.to_thread(found["document"], kind)}
+        rows = await asyncio.to_thread(found["document"], kind)
+        groups = rows.values() if kind == "positions" else (rows,)
+        symbols = {i["symbol"] for group in groups for i in group}
+        names = resolve(found["snapshot"].get("market"), symbols)
+        return {"rows": rows, "names": names}
     except (KeyError, OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503
 
@@ -343,6 +348,7 @@ def overlap(found, start, day):
             names |= f["document"]("snapshot").get("names") or {}
         except (KeyError, OSError, json.JSONDecodeError):
             pass  # The codes are enough
+        names = resolve(f.get("snapshot", {}).get("market"), shared, names)
     return {
         "day": day,
         "pairs": pairs,

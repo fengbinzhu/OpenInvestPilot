@@ -12,6 +12,7 @@ from uuid import uuid4
 from filelock import FileLock
 
 from oip.config import strategy_dir, tolerance
+from oip.data.securities import named_items, snapshot_names
 from oip.engine import fees
 from oip.engine.bundle import LEGACY, engine_hash, options
 from oip.errors import clean
@@ -139,10 +140,7 @@ class Series:
         names = snapshot.pop("names")
         signal = dict(
             ledger["signal"],
-            items=[
-                dict(r, name=names.get(r["symbol"], ""))
-                for r in ledger["signal"]["items"]
-            ],
+            items=named_items(ledger["signal"]["items"], snapshot.get("market"), names),
         )
         return Close(
             id=key(self.ref, stamp, boundary),
@@ -168,19 +166,21 @@ def payload(close, day=None, start=None):
         positions = read(ref, "positions")
         if day not in positions:
             return None
+        trades = [t for t in read(ref, "trades") if t["date"] == day]
         return {
             "positions": positions[day],
-            "trades": [t for t in read(ref, "trades") if t["date"] == day],
+            "trades": trades,
+            "names": snapshot_names(close.snapshot, trades, positions[day]),
             "cash": read(ref, "ledger").get(day, {}).get("cash"),
         }
-    snapshot = dict(close.snapshot, names=read(ref, "snapshot")["names"])
+    trades = [t for t in read(ref, "trades") if t["date"] <= last]
+    names = snapshot_names(read(ref, "snapshot"), trades, close.signal["items"])
+    snapshot = dict(close.snapshot, names=names)
     return {
         "curve": [p for p in read(ref, "curve") if p["date"] <= last],
         "metrics": close.metrics,
-        "signal": present(close.signal),
+        "signal": present(close.signal, snapshot.get("market")),
         "snapshot": snapshot,
         "cash": close.cash,
-        "trade_days": sorted(
-            {t["date"] for t in read(ref, "trades") if t["date"] <= last}
-        ),
+        "trade_days": sorted({t["date"] for t in trades}),
     }

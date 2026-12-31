@@ -7,6 +7,8 @@ from itertools import pairwise
 from math import isclose, sqrt
 from statistics import mean, stdev
 
+from oip.data.securities import named_items
+
 YEAR = 252
 MIN_OOS = 60
 
@@ -28,10 +30,9 @@ def classify(item):
     )
 
 
-def present(signal):
-    return dict(
-        signal, items=[dict(item, level=classify(item)) for item in signal["items"]]
-    )
+def present(signal, market=None):
+    items = named_items(signal["items"], market)
+    return dict(signal, items=[dict(item, level=classify(item)) for item in items])
 
 
 def trailing(points, months):

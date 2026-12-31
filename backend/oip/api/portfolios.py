@@ -210,7 +210,9 @@ def summary(p, project, version, close, fx):
             metrics=participation.metrics(close.metrics, factor)
             if participation.proportional(close)
             else close.metrics,
-            signal=present(participation.signal(close.signal, factor)),
+            signal=present(
+                participation.signal(close.signal, factor), close.snapshot.get("market")
+            ),
         )
     return item
 
