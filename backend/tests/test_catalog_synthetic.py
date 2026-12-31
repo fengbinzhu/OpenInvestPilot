@@ -2,7 +2,8 @@
 
 from dataclasses import replace
 
-from oip.catalog import CATALOG
+from oip.api.handlers import strategies
+from oip.catalog import CATALOG, FEATURED
 from oip.db import Project, Session, Version
 from oip.library import inspect_library, seed_library
 from sqlalchemy import func, select
@@ -71,6 +72,17 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         )
         assert (await db.get(Project, "trend")).withdrawn
         assert (await db.get(Version, old_id)).engine == "akquant"
+    visible = await strategies()
+    featured = sorted(
+        [v for v in visible if v["featured_rank"]], key=lambda v: v["featured_rank"]
+    )
+    assert [v["id"] for v in featured] == list(FEATURED)
+    assert [v["featured_rank"] for v in featured] == list(range(1, 7))
+    assert all(
+        v["category"] == CATALOG[v["id"]].category
+        and v["en"]["category"] == CATALOG[v["id"]].category_en
+        for v in visible
+    )
     assert all(path.read_text() == EXAMPLE for path in files)
     files[0].write_text(EXAMPLE + "# Revised\n")
     assert await seed_library() == 28
@@ -131,3 +143,15 @@ def test_categories_and_bilingual_descriptions():
         word in timing.translation for word in ("money flows", "equity ETFs", "cash")
     )
     assert all("%" not in v.summary + v.translation for v in (sector, timing))
+
+
+def test_fixed_featured_mix():
+    assert len(FEATURED) == 6
+    assert len({k.removesuffix("_1d").removesuffix("_5d") for k in FEATURED}) == 6
+    assert sum(CATALOG[k].market == "AShare" for k in FEATURED) <= 2
+    assert {CATALOG[k].category for k in FEATURED} == {
+        "多因子选股",
+        "资产配置",
+        "轮动",
+        "择时",
+    }

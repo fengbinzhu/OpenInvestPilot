@@ -1186,6 +1186,7 @@ components:
         name: {type: string}
         profile_draft: {type: boolean}
         category: {type: string, nullable: true, description: Public investment style from the catalogue}
+        featured_rank: {type: integer, minimum: 1, maximum: 6, nullable: true, description: Editorial homepage order}
         following: {type: boolean}
         shared: {type: object, nullable: true}
         community: {type: boolean}

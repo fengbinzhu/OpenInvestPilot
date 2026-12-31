@@ -56,6 +56,12 @@ function tinyCurve(values,change,mark=null){
  const stride=Math.max(1,Math.ceil(values.length/110));
  return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),`var(${returnColor(change)})`,true,mark);
 }
+function homeSelection(visible){
+ const selected=visible.filter(v=>v.official&&v.featured_rank!=null);
+ if(selected.length||visible.some(v=>v.official&&v.category))return selected.sort((a,b)=>a.featured_rank-b.featured_rank);
+ // Demo installations have no catalogue. Their published examples stay accessible.
+ return visible.filter(v=>v.synthetic).sort((a,b)=>Number(!!b.shared)-Number(!!a.shared)||a.id.localeCompare(b.id)).slice(0,6);
+}
 async function featured(serial){
  const box=$('homeStrategies');
  homeItems=[];
@@ -66,7 +72,7 @@ async function featured(serial){
  try{
   const visible=(await api('/strategies')).filter(v=>isPublic(v)&&!v.hidden);
   if(serial!==viewSerial)return;
-  const items=visible.sort((a,b)=>Number(!!b.shared)-Number(!!a.shared)||Number(b.official)-Number(a.official)).slice(0,6);
+  const items=homeSelection(visible);
   box.innerHTML=items.map((v,i)=>featureCard({v,m:v.shared?.metrics?.full},'<span id="mini'+i+'"></span>')).join('')||'<p>'+tr('No public strategies yet.','暂无公开策略。')+'</p>';
   const loaded=await Promise.all(items.map(async(v,i)=>{
    if(!v.shared)return null;

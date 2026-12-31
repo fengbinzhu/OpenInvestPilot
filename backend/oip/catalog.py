@@ -223,3 +223,13 @@ FUNDS = {
 }
 
 CATALOG = listings()
+
+# Stable order in both languages. Cover all four styles without cadence twins.
+FEATURED = (
+    "csi300_1d",
+    "allweather_permanent",
+    "global_dual_momentum",
+    "single_broad_timing_510500",
+    "chinext_5d",
+    "sector_vol_managed",
+)

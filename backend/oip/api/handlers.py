@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
-from oip.catalog import CATALOG
+from oip.catalog import CATALOG, FEATURED
 from oip.config import secret, slippage, strategy_dir
 from oip.data import feeds
 from oip.data.securities import snapshot_names
@@ -275,6 +275,9 @@ def entry(user, project, version, synthetic, public, latest, following, viewer):
     return {
         "en": listing.localized(project.name, version.summary) if listing else None,
         "category": listing.category if listing else None,
+        "featured_rank": FEATURED.index(project.id) + 1
+        if listing and project.id in FEATURED
+        else None,
         "id": project.id,
         "name": project.name,
         "official": project.official,

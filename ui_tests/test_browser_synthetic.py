@@ -686,6 +686,22 @@ def test_range_race_and_home_disclosure(site, browser_page):
     page.route("**/api/daily", lambda route: route.fulfill(json={"ai": True}))
     page.goto(url)
     check_colors(find("#demoBacktest"), "green", "red")
+    order, labels = page.evaluate("""() => {
+        const candidates=Array.from({length:8},(_,i)=>({
+            id:'p'+i, name:'Z'+i, official:true, kind:'cross',
+            category:i%2?'Market timing':'Asset allocation',
+            featured_rank:i<2?null:8-i
+        }));
+        const chosen=homeSelection(candidates);
+        const tag=v=>{
+            const node=document.createElement('div');
+            node.innerHTML=identity(v);
+            return node.querySelector('small').textContent;
+        };
+        return [chosen.map(v=>v.id),chosen.map(tag)];
+    }""")
+    assert order == ["p7", "p6", "p5", "p4", "p3", "p2"]
+    assert labels == ["Official · Market timing", "Official · Asset allocation"] * 3
     expect(find("#askForm button")).to_have_attribute("aria-label", "Generate strategy")
     expect(find("#askInput")).to_have_attribute(
         "placeholder", "Describe an idea for an AI draft"
