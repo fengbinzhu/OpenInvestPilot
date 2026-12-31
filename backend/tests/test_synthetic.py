@@ -124,7 +124,7 @@ def test_synthetic_source_staging(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("example", ["trend", "rotation"])
-def test_weighted_examples(example):
+def test_weighted_examples(example, example_investable):
     params = {"count": 3} if example == "rotation" else None
     result = backtest(
         EXAMPLES / example, "2025-03-03", "2025-03-28", params, daily=True
@@ -147,9 +147,11 @@ def test_weighted_examples(example):
             for items in signals
         )
     for row in first:
-        expected = int(10_000_000 * 0.95 / len(first) / row["close"] / 100) * 100
+        expected = example_investable * (0.95 / len(first)) / row["close"]
         assert row["quantity_change"] == expected
         assert row["target_weight"] == pytest.approx(
             expected * row["close"] / 10_000_000
         )
-    assert sum(r["target_weight"] for r in first) == pytest.approx(0.95, abs=0.001)
+    assert sum(r["target_weight"] for r in first) == pytest.approx(
+        0.95 * example_investable / 10_000_000, rel=1e-12
+    )

@@ -94,7 +94,7 @@ def inputs(v):
     }
 
 
-async def test_isolation_and_worker():
+async def test_isolation_and_worker(example_investable):
     async with client() as a, client() as b:
         url = "/api/strategies"
         listing = (await a.get(url)).json()
@@ -148,8 +148,8 @@ async def test_isolation_and_worker():
         assert result["snapshot"]["missing_symbols"] == ["sz.000099"]
         assert result["snapshot"]["engine"] == response.json()["snapshot"]["engine"]
         day = (await a.get(path + "/result?day=2025-03-04")).json()
-        # First order sized at the preceding synthetic close, rounded to a board lot.
-        expected = int(10_000_000 * 0.95 / 16.70 / 100) * 100
+        # Size the order at the prior synthetic close after the cash reserve.
+        expected = example_investable * 0.95 / 16.70
         assert (
             day["positions"][0]["quantity"] == day["trades"][0]["quantity"] == expected
         )

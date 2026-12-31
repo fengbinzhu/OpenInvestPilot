@@ -22,7 +22,7 @@ async def create(c, version, start, cash=200000):
     )
 
 
-async def test_synthetic_daily(tmp_path, monkeypatch):
+async def test_synthetic_daily(tmp_path, monkeypatch, example_investable):
     market = tmp_path / "synthetic"
     generate(market)
     monkeypatch.setenv("OIP_DATA_DIR", str(market))
@@ -93,7 +93,7 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
             signal = close.signal
             assert signal["rebalance"]
             item = signal["items"][0]
-            shares = int(10_000_000 * 0.95 / 16.70 / 100) * 100
+            shares = example_investable * 0.95 / 16.70
             assert item["quantity_change"] == shares
             assert item["side"] == "buy" and item["target_weight"] == pytest.approx(
                 shares * 16.70 / 10_000_000
@@ -104,6 +104,14 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
             ).close_id
         assert first["signal"]["rebalance"]
         assert [r["side"] for r in first["signal"]["items"]] == ["buy", "sell"]
+        # An exit submitted at today's close is for the following open.
+        # A buy without the matching exit would double the intended exposure.
+        buy, sell = first["signal"]["items"]
+        assert sell["quantity_change"] == -shares
+        assert sell["target_weight"] == pytest.approx(0)
+        assert buy["target_weight"] == pytest.approx(
+            example_investable * 0.95 / 10_000_000
+        )
         # An incomplete OHLC row must also block the batch before publishing.
         stock = market / "CN/sh.600000.synthetic.csv"
         original = stock.read_text()

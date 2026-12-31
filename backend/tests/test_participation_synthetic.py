@@ -16,8 +16,8 @@ def proportional(small, large, *keys):
         assert small[k] * 1000 == pytest.approx(large[k], abs=1e-8, rel=1e-12)
 
 
-async def test_shared_execution_and_money(monkeypatch):
-    shares = int(10_000_000 * 0.95 / 16.70 / 100) * 100
+async def test_shared_execution_and_money(monkeypatch, example_investable):
+    shares = example_investable * 0.95 / 16.70
     start = "2025-03-03"
     end = "2025-03-04"
     for key, value in {

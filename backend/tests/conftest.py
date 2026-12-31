@@ -66,6 +66,14 @@ os.environ.update(
 )
 
 
+@pytest.fixture
+def example_investable():
+    # Adjusted-mode synthetic fills allow fractional quantities. Reserve the
+    # test market's cash margin, commission and percentage slippage in advance.
+    margin, commission, slippage = 0.0005, 0.0005, 0.0005
+    return 10_000_000 * (1 - (margin + commission + slippage))
+
+
 @pytest.fixture(scope="session", autouse=True)
 def setup():
     from oip.config import ROOT

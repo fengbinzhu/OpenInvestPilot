@@ -16,4 +16,12 @@ class Rotation(Strategy):
                 ranks.append((prices[-1] / prices.mean(), code))
         selected = {code for _, code in sorted(ranks, reverse=True)[: self.count]}
         weight = 0.95 / len(selected) if selected else 0.0
-        self.rebalance_weights({code: weight for code in sorted(selected)})
+        self.cancel_all_orders()
+        for code, shares in self.positions.items():
+            if code not in selected:
+                self.sell(code, shares)
+        self.rebalance_weights(
+            {code: weight for code in sorted(selected)},
+            liquidate_unmentioned=False,
+            cancel_open=False,
+        )
