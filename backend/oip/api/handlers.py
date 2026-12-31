@@ -170,13 +170,28 @@ def personal_metrics(metrics):
     return {"accounting_version": "akquant-legacy", **metrics}
 
 
-def summary(job):
+def execution(version):
+    runnable = version.engine == "aqtrader"
+    return {
+        "engine": version.engine,
+        "market": version.market,
+        "benchmark": version.benchmark,
+        "runnable": runnable,
+        "disabled_reason": None if runnable else LEGACY,
+    }
+
+
+def summary(job, version):
+    inputs = job.inputs
+    if version and version.locked and job.kind == "backtest":
+        inputs = dict(inputs, params={})
     return {
         "id": job.id,
         "status": job.status,
         "error": job.error,
-        "inputs": job.inputs,
+        "inputs": inputs,
         "snapshot": job.snapshot,
+        **(execution(version) if version else {}),
     }
 
 
@@ -242,7 +257,7 @@ async def describe_all(session, user, pairs):
                 "signal": present(close.signal),
             }
         if job := jobs.get(version.id):
-            latest = summary(job)
+            latest = summary(job, version)
             if job.status == "succeeded":
                 latest["metrics"] = personal_metrics(results[job.id])
         following = shown and project.id in follows
@@ -282,12 +297,8 @@ def entry(user, project, version, synthetic, public, latest, following, viewer):
         "standard_end": version.standard_end.isoformat()
         if version.standard_end
         else None,
-        "benchmark": version.benchmark,
-        "engine": version.engine,
-        "market": version.market,
+        **execution(version),
         "universe": version.universe,
-        "runnable": version.engine == "aqtrader",
-        "disabled_reason": LEGACY if version.engine != "aqtrader" else None,
         "synthetic": synthetic,
         "version_id": version.id,
         "revision": version.revision,
@@ -469,7 +480,7 @@ async def submit(body, user, **kwargs):
         )
         session.add(job)
         await session.flush()
-        return summary(job), 202
+        return summary(job, version), 202
 
 
 async def owned(session, id, user):
@@ -481,7 +492,9 @@ async def owned(session, id, user):
 async def status(id, user):
     async with Session() as session:
         job = await owned(session, id, user)
-        return summary(job) if job else missing
+        if not job:
+            return missing
+        return summary(job, await session.get(Version, job.version_id))
 
 
 def read_result(result, day, snapshot, start=None):
@@ -516,7 +529,11 @@ async def result(id, user, day=None, start=None):
         if job.status != "succeeded":
             return {"detail": job.error or job.status}, 409
         stored = await session.get(Result, id)
+        version = await session.get(Version, job.version_id)
     try:
-        return await asyncio.to_thread(read_result, stored, day, job.snapshot, start)
+        result = await asyncio.to_thread(read_result, stored, day, job.snapshot, start)
+        if not start and not day:
+            result.update(execution(version))
+        return result
     except (OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503

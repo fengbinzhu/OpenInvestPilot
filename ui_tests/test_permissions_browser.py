@@ -1,0 +1,230 @@
+"""Role transitions, guest execution and ETF creation through the live synthetic UI."""
+
+import secrets
+import sqlite3
+
+import test_browser_synthetic as ui
+from test_browser_synthetic import download, expect, mobile
+
+site = ui.site
+browser_page = ui.browser_page
+workspace = ui.workspace
+
+
+def lock(workspace):
+    with sqlite3.connect(workspace / "synthetic.db") as conn:
+        conn.execute(
+            "UPDATE strategy_versions SET locked=1, restricted=1 WHERE strategy_id='trend'"
+        )
+        conn.execute("UPDATE strategies SET code_public=0 WHERE id='trend'")
+        return conn.execute(
+            "SELECT id FROM strategy_versions WHERE strategy_id='trend'"
+        ).fetchone()[0]
+
+
+def register(page, url):
+    name = "u" + secrets.token_hex(6)
+    response = page.request.post(
+        url + "/api/auth/register",
+        headers={"X-OIP": "browser"},
+        data={"username": name, "password": secrets.token_urlsafe(18)},
+    )
+    assert response.status == 201
+    return name
+
+
+def role(workspace, name, value):
+    with sqlite3.connect(workspace / "synthetic.db") as conn:
+        changed = conn.execute(
+            "UPDATE users SET is_admin=? WHERE username=?", (value, name)
+        )
+        assert changed.rowcount == 1
+
+
+def test_guest_dates_paper_and_exports(site, browser_page, workspace):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    key = lock(workspace)
+    page.goto(url + "/#A-Shares/trend")
+    expect(find(".signals")).to_be_visible()
+    expect(find('[aria-label="Make private copy"]')).to_have_count(0)
+    for kind in ("held", "trades", "metrics", "curve"):
+        rows = download(page, kind)
+        assert rows and "class Trend" not in str(rows) and "self.buy" not in str(rows)
+    find('[aria-label="Run backtest"]').first.click()
+    expect(find("#paramsForm")).to_be_visible()
+    assert page.request.get(url + "/api/me").json()["guest"]
+    assert page.request.get(url + "/api/versions/" + key + "/code").status == 404
+    expect(find("#chatInput")).to_be_disabled()
+    expect(find("#chatInput")).to_have_attribute(
+        "placeholder", "Locked code is never sent to AI."
+    )
+    expect(find(".s-code")).to_have_count(0)
+    expect(find('#paramsForm input[type="number"]')).to_have_count(0)
+    expect(find('[data-do="panel:code"]')).to_have_count(0)
+    find('#paramsForm [name="start"]').fill("2025-03-05")
+    find('#paramsForm [name="end"]').fill("2025-03-25")
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/backtests") and r.status == 202
+    ) as job:
+        find("#paramsForm .dark").click()
+    submitted = job.value.json()
+    assert submitted["inputs"]["params"] == {}
+    expect(find("#runOutput .factLine")).to_contain_text(
+        "Personal backtest", timeout=45000
+    )
+    assert page.evaluate("activeRun.result.curve[0].date") == "2025-03-05"
+    assert page.evaluate("activeRun.result.curve.at(-1).date") == "2025-03-25"
+    assert not page.evaluate("document.body.innerText.includes('class Trend')")
+    mobile(page)
+    page.goto(url + "/#Compare/s:trend,b:" + submitted["id"])
+    expect(find("#overlap tbody tr")).to_have_count(1)
+    page.goto(url + "/#A-Shares/trend")
+    find("#language").select_option("zh-CN")
+    find("#themeToggle").click()
+    expect(find("html")).to_have_attribute("data-theme", "dark")
+    page.set_viewport_size({"width": 390, "height": 844})
+    find('[onclick="trialAction(openPaper)"]').click()
+    expect(find("#paperPreview")).to_be_visible()
+    expect(
+        find('#paperForm [data-tip*="按比例模拟，可能出现不足一手的数量"]')
+    ).to_have_count(1)
+    find('#paperForm [name="amount"]').fill("1000")
+    find("#paperForm .dark").click()
+    expect(find("[data-wallet=profit]")).to_be_visible()
+    paper = page.request.get(url + "/api/papers").json()[0]
+    assert paper["amount"] == 1000 and paper["start"] == "2025-03-17"
+    assert page.request.get(url + "/api/me").json()["guest"]
+
+    # Withdrawn legacy projects no longer have a Studio link. Keep the owner's
+    # historical run usable on a phone, including a reload and comparison.
+    with sqlite3.connect(workspace / "synthetic.db") as conn:
+        conn.execute("UPDATE strategies SET withdrawn=1 WHERE id='trend'")
+        conn.execute("UPDATE strategy_versions SET engine='akquant' WHERE id=?", (key,))
+    page.goto(url + "/#My-Pilot/runs")
+    expect(find("#runRows")).to_contain_text("旧引擎，不能再运行")
+    find("#runRows .planname").click()
+    expect(find("#runOutput .factLine")).to_contain_text("个人历史回测")
+    page.reload()
+    expect(find("#runOutput")).to_contain_text("旧引擎，不能再运行")
+    expect(find("#paramsForm")).to_have_count(0)
+    assert page.evaluate("activeRun.result.curve.at(-1).date") == "2025-03-25"
+    page.goto(url + "/#Compare/s:rotation,b:" + submitted["id"])
+    expect(find("#evenRun")).to_be_disabled()
+    expect(find("#compareBody")).to_contain_text("旧引擎，不能再运行")
+
+
+def test_guest_can_align_shared_dates(site, browser_page, workspace):
+    url, publish = site
+    page = browser_page
+    lock(workspace)
+    with sqlite3.connect(workspace / "synthetic.db") as conn:
+        conn.execute(
+            "UPDATE strategy_versions SET standard_start='2025-03-05' WHERE strategy_id='rotation'"
+        )
+    publish("2025-03-14")
+    page.goto(url + "/#Compare/s:trend,s:rotation")
+    page.locator("#evenRun").click()
+    page.wait_for_function(
+        "compareKeys.length===2 && compareKeys.every(key=>key.startsWith('b:'))",
+        timeout=45000,
+    )
+    expect(page.locator("#overlap tbody tr")).to_have_count(1)
+    assert page.request.get(url + "/api/me").json()["guest"]
+    jobs = page.request.get(url + "/api/backtests").json()["items"]
+    assert len(jobs) == 2
+    assert all(
+        job["inputs"]["start"] == "2025-03-05" and job["status"] == "succeeded"
+        for job in jobs
+    )
+
+
+def test_admin_readonly_copy_and_revocation(site, browser_page, workspace):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    key = lock(workspace)
+    name = register(page, url)
+    page.goto(url + "/#Studio/trend")
+    expect(find("#paramsForm")).to_be_visible()
+    expect(find(".s-code")).to_have_count(0)
+    assert page.request.get(url + "/api/versions/" + key + "/code").status == 404
+    role(workspace, name, True)
+    page.reload()
+    find('[data-do="mode:dev"]').click()
+    editor = find("textarea.s-code")
+    expect(editor).to_be_visible()
+    assert "class Trend" in editor.input_value()
+    assert editor.evaluate("el=>el.readOnly")
+    assert page.evaluate("ws.v.locked && !ws.v.ai_allowed")
+    expect(find("#chatInput")).to_be_disabled()
+    find('[data-do="copy"]:visible').first.click()
+    page.wait_for_function("ws.v?.mine && ws.v.locked && ws.src?.editable")
+    expect(editor).to_be_editable()
+    assert page.evaluate("!ws.v.code_public && !ws.v.ai_allowed")
+    copied = page.evaluate("ws.v.version_id")
+    editor.fill(editor.input_value() + "\n# private browser edit\n")
+    expect(find(".s-memo")).to_be_visible()
+    role(workspace, name, False)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_function("!feed.admin && !ws.src && !ws.v?.readable")
+    expect(find(".s-code")).to_have_count(0)
+    assert page.evaluate("!ws.draft && !ws.saved && !ws.drafts.size")
+    for version in (key, copied):
+        assert (
+            page.request.get(url + "/api/versions/" + version + "/code").status == 404
+        )
+    assert "private browser edit" not in page.content()
+    assert "class Trend" not in page.content()
+
+
+def test_etf_wizard_and_filter(site, browser_page):
+    url, _ = site
+    page = browser_page
+    find = page.locator
+    register(page, url)
+    page.goto(url + "/#Explore")
+    expect(find("#marketFilter")).to_be_visible()
+    expect(find("#pilotRows")).to_contain_text("Full-period metrics")
+    find("#marketFilter").select_option("AShareETF")
+    expect(find("#pilotRows .planname")).to_have_count(0)
+    find("#marketFilter").select_option("AShare")
+    expect(find("#pilotRows .planname")).to_have_count(2)
+    page.goto(url + "/#Studio/trend")
+    find('[data-do="mode:dev"]').click()
+    find('[data-do="generate"]:visible').first.click()
+    form = find("#generateForm")
+    expect(form).to_be_visible()
+    form.locator('[name="market"]').select_option("AShareETF")
+    form.locator('[name="kind"]').select_option("cross")
+    group = form.locator('[name="universe"]')
+    assert group.locator("option").count() > 1
+    group.select_option(index=1)
+    expect(find("#instrumentPicker")).not_to_be_visible()
+    group.select_option("")
+    expect(find("#instrumentPicker")).to_be_visible()
+    pool = form.locator('[name="pool"]')
+    choices = pool.locator("option").evaluate_all(
+        "rows=>rows.slice(0,2).map(r=>r.value)"
+    )
+    assert len(choices) == 2
+    form.locator('[name="filter"]').fill(choices[0])
+    assert pool.locator("option:not([hidden])").count() == 1
+    form.locator('[name="filter"]').fill("")
+    pool.select_option(choices)
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/generations") and r.status == 202
+    ) as sent:
+        form.locator(".dark").click()
+    body = sent.value.request.post_data_json
+    assert body["pool"] == choices and body["market"] == "AShareETF"
+    generated = find('#jobs [onclick^="modal.close"]')
+    expect(generated).to_be_visible(timeout=45000)
+    generated.first.click()
+    page.wait_for_function("ws.v?.mine && ws.v.market==='AShareETF'")
+    assert page.evaluate("ws.v.pool") == choices
+    expect(find("#runOutput .factLine")).to_contain_text(
+        "Personal backtest", timeout=45000
+    )
+    mobile(page)

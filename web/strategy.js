@@ -117,7 +117,7 @@ async function saveProfile(event,id){
   }catch(e){toast(e.message)}
 }
 function periodTable(m){
-  const legacy=m.accounting_version==='akquant-legacy'?'<p class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</p>':'';
+  const legacy=m.accounting_version!=='aqtrader-v1'?'<p class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</p>':'';
   if(!m.full)return legacy+'<p>'+tr('Historical results.','历史结果。')+'</p>';
   const fields=performanceFields();
   return legacy+`<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
@@ -392,12 +392,12 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const labels=performanceFields();
   if(range!=='All')Object.assign(labels,{cumulative:tr('Period return','区间收益'),benchmark_return:tr('Benchmark return','基准收益')});
   const keys=['cumulative',range==='All'?'annualized':'benchmark_return','excess','max_drawdown','sharpe'];
-  const benchmark=s.benchmark==='sh.000300'?tr('CSI 300','沪深 300'):s.names?.[s.benchmark]||s.benchmark;
+  const benchmark=s.benchmark?.startsWith('index/')?indexLabel(s.benchmark.slice(6)):s.benchmark==='sh.000300'?tr('CSI 300','沪深 300'):s.names?.[s.benchmark]||s.benchmark;
   const top=selected?`<div class="topMetrics">${keys.map(key=>`<div><small>${metricLabel(key,labels[key],selected[key],benchmark)}</small><b class="${['max_drawdown','sharpe'].includes(key)?'':signed(selected[key])}">${metricShort(key,selected[key])}</b></div>`).join('')}</div>`:'';
   $('runOutput').innerHTML=`
     <div class="report"><div class="panel chartPanel">
     <div class="factLine"><span>${kind}</span><span>${first} — ${last}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}${id.startsWith('/papers/')?'':downloadButton('run')}</div>
-    ${m.accounting_version?'':'<b class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</b>'}
+    ${m.accounting_version==='aqtrader-v1'&&result.runnable!==false?'':'<b class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</b>'}
     ${top}
     <div class="bar">
       <div class="row legend"><span><i></i>${tr('Strategy','策略')}</span><span class="base"><i></i>${instrument(s.benchmark)}</span><small id="hoverRead"></small></div>

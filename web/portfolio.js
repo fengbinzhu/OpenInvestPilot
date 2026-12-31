@@ -138,6 +138,13 @@ async function livePage(serial,quiet){
     if(feed?.admin&&!status.admin)dropPrivateCode();
     feed=status;
     if(page==='Studio')return await studioLive(serial);
+    if(page==='My Pilot'&&/^run-[a-f0-9]{32}$/.test(pilot||'')){
+      const id=pilot.slice(4),result=await api('/backtests/'+id+'/result');
+      if(serial!==viewSerial)return;
+      $('app').innerHTML=asOf()+`<section class="live detail"><div class="detailTop">${iconButton('back',tr('Backtest history','回测历史'),"openTab='runs';go('My Pilot')")}<h2>${tr('Saved backtest','已保存的回测')}</h2></div><div id="runOutput"></div></section>`;
+      paintResult(id,result);
+      return;
+    }
     if(pilot&&page==='My Pilot'){
       const path='/papers/'+pilot;
       const [result,accounts]=await Promise.all([api(path),api('/papers')]);

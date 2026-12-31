@@ -69,6 +69,7 @@ def site(workspace):
         OIP_TIME_START="2025-03-03",
         OIP_ASOF="2025-03-28",
         OIP_DISPATCH="local",
+        OIP_DAILY_WORKERS="1",
         OIP_GENERATOR_CMD="",
     )
 

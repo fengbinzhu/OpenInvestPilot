@@ -66,11 +66,11 @@ function paintRuns(){
   const {items,more,q}=runsView,f=performanceFields(),text=r=>paramText(r.inputs.params);
   $('runRows').innerHTML=!items.length?q||runsView.favorite?`<p class="none">${tr('No matches','没有匹配的回测')}</p>`:emptyPortfolio(tr('Backtests you run in Studio are kept here.','在工作台运行过的回测会保存在这里。'))
     :`<div class="rows runs">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),tr('Range','回测区间'),f.cumulative,f.max_drawdown,f.sharpe,tr('Run','运行时间'),'')}${items.map((r,n)=>{
-      const color=hash(r.color_id)%colors.length,m=r.metrics?.full||r.metrics,old=r.metrics&&!r.metrics.full;
-      const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${r.strategy_id?'':'disabled'}>${esc(r.name)}</button><small>v${r.revision}${text(r)?' · '+esc(text(r)):''}${r.strategy_id?'':tip('lock',tr('The strategy is no longer public. The result can still be compared.','策略已撤回，结果仍可用于对比。'),'warn')}${old?tip('alert',tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行'),'warn'):''}</small>
+      const color=hash(r.color_id)%colors.length,m=r.metrics?.full||r.metrics,old=r.runnable===false,open=!!(r.strategy_id||m);
+      const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${open?'':'disabled'}>${esc(r.name)}</button><small>v${r.revision}${text(r)?' · '+esc(text(r)):''}${r.strategy_id?'':tip('lock',tr('Strategy withdrawn. Open the saved result or compare it.','策略已撤回，可查看或对比已保存的结果。'),'warn')}${old?' · '+tr('Legacy engine · read only','旧引擎，不能再运行'):''}</small>
         ${runNotes(r,n)}</div></div>`;
       const range=rowCell(tr('Range','回测区间'),`<span class="span">${r.inputs.start}<i> — </i><br>${r.inputs.end}</span>`,'when'),go=`<div class="cell go">${runPick(r)}</div>`,time=rowCell(tr('Run','运行时间'),runTime(r),'ran');
-      return `<article class="rowItem ${m?'':'waiting'}" ${r.strategy_id?`style="cursor:pointer" onclick="if(!event.target.closest('.tip'))openRun(runsView.items[${n}])"`:'style="cursor:default"'}>${id}${m?`<div class="cell spark"><span data-path="/backtests/${r.id}/result" data-change="${m.cumulative}"></span></div>${range}${rowCell(f.cumulative,`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`,'key')}${rowCell(f.max_drawdown,percentShort(m.max_drawdown))}${rowCell(f.sharpe,metricShort('sharpe',m.sharpe))}`
+      return `<article class="rowItem ${m?'':'waiting'}" ${open?`style="cursor:pointer" onclick="if(!event.target.closest('.tip'))openRun(runsView.items[${n}])"`:'style="cursor:default"'}>${id}${m?`<div class="cell spark"><span data-path="/backtests/${r.id}/result" data-change="${m.cumulative}"></span></div>${range}${rowCell(f.cumulative,`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`,'key')}${rowCell(f.max_drawdown,percentShort(m.max_drawdown))}${rowCell(f.sharpe,metricShort('sharpe',m.sharpe))}`
         :`<div class="cell spark"></div>${range}<div class="cell state ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}${r.error?' '+tip('alert',r.error,'warn'):''}</div>`}${time}${go}</article>`}).join('')}</div>${more?`<button class="more" onclick="loadRuns()">${tr('Show more','显示更多')}</button>`:''}`;
   watchCurves();
 }
@@ -108,6 +108,10 @@ function noteRun(run){
 }
 // Shows an earlier run in Studio with the settings it used.
 async function openRun(r){
+  if(r.status==='succeeded'&&(!r.strategy_id||r.runnable===false)){
+    pilot='run-'+r.id;
+    return go('My Pilot',true);
+  }
   if(page!=='Studio'||ws.v?.id!==r.strategy_id){
     ws.want=r;return showPilot(r.strategy_id,true);
   }
@@ -210,6 +214,8 @@ function paintCompare(){
   const v=compareView,d=v.data,f=performanceFields(),items=d.items;
   const names={benchmark:tr('benchmark','基准'),fees:tr('fees','费率'),slippage:tr('slippage','滑点'),cash:tr('starting cash','初始资金'),accounting:tr('accounting','计算口径'),data:tr('market data','行情数据')};
   const uneven=items.some(i=>i.start!==items[0].start||i.end!==items[0].end),notes=[];
+  const legacy=items.some(i=>i.runnable===false);
+  if(legacy)notes.push(tr('Legacy engine · read only','旧引擎，不能再运行'));
   if(d.differs.length)notes.push(tr('Different settings: ','设置不同：')+d.differs.map(k=>names[k]).join(tr(', ','、')));
   if(uneven)notes.push(tr('Different ranges, common days shown','区间不同，仅对比共同日期'));
   const rows=['cumulative','annualized','excess','max_drawdown','sharpe','volatility','calmar','annual_turnover','cost_initial','trades'];
@@ -225,7 +231,7 @@ function paintCompare(){
     return all.every(n=>n===top)?null:top;
   };
   $('compareBody').innerHTML=`<div class="compared">${items.map(i=>`<div class="panel comparedItem">${slotMark(i.key)}<div class="identity"><button class="planname strategyName" ${i.strategy_id?`onclick="showPilot('${i.strategy_id}'${i.shared?'':',true'})"`:'disabled'}>${esc(i.name)}</button><small>${i.shared?tr('Shared','共享'):tr('My run','个人回测')} · v${i.revision}${paramText(i.params)?' · '+esc(paramText(i.params)):''}</small></div><button type="button" class="ib" data-tip="${tr('Remove','移除')}" aria-label="${tr('Remove','移除')}" onclick="changeCompare(compareKeys.filter(k=>k!=='${i.key}'))">${ic('close')}</button></div>`).join('')}</div>
-    ${notes.length?`<div class="compareNote ${d.differs.length?'warn':''}">${ic(d.differs.length?'alert':'info')}<span>${notes.join(tr('. ','；'))}</span>${tip('info',tr('A run that started earlier may already hold positions on the first common day. Running again gives every strategy the same range, fees and starting cash.','较早开始的回测在共同区间的第一天可能已有持仓。重新回测后，各策略的区间、费用和初始资金一致。'))}<button id="evenRun" onclick="evenOut()">${ic('play')}${tr('Run again with the same settings','按相同设置重新回测')}</button><small id="evenState" role="status"></small></div>`:''}
+    ${notes.length?`<div class="compareNote ${d.differs.length?'warn':''}">${ic(d.differs.length?'alert':'info')}<span>${notes.join(tr('. ','；'))}</span>${tip('info',tr('A run that started earlier may already hold positions on the first common day. Reruns align dates and starting cash. Each market keeps its fees and benchmark rules.','较早开始的回测在共同区间的第一天可能已有持仓。重新回测会对齐日期和初始资金，费用和基准仍按各自市场规则计算。'))}<button id="evenRun" ${legacy?'disabled':''} onclick="evenOut()">${ic('play')}${tr('Run again with the same settings','按相同设置重新回测')}</button><small id="evenState" role="status"></small></div>`:''}
     <div class="panel walletChart compareChart" id="compareChart"></div>
     <div class="panel compareTable"><div class="bar"><b>${tr('Aligned metrics','对齐指标')}</b>${downloadButton('compare')}</div><div class="scroll"><table><thead><tr><th>${tr('Metric','指标')} ${tip('info',tr(`Calculated for ${d.start} — ${d.end}, ${d.dates.length-1} trading days. The best figure in a row is highlighted.`,`按 ${d.start} — ${d.end} 共 ${d.dates.length-1} 个交易日计算，每行较好的数值会突出显示。`))}</th>${items.map(i=>`<th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>`).join('')}</tr></thead>
       <tbody>${rows.map(k=>{const top=best(k);return `<tr><td>${metricLabel(k,labels[k],items.map(item=>item.metrics[k]))}</td>${items.map(i=>`<td class="${top!=null&&i.metrics.trades&&i.metrics[k]===top?'best':''}">${show(k,i.metrics[k])}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></div>
@@ -273,8 +279,8 @@ let compareSize=innerWidth;
 window.addEventListener('resize',()=>{if(innerWidth!==compareSize){compareSize=innerWidth;if($('compareChart'))paintCompareChart()}});
 // Runs every strategy again over the common days with today's settings, then compares those runs.
 async function evenOut(){
-  if(!account)return backendAction(()=>{page='Compare';render()});
-  if($('evenRun').disabled)return;
+  if(!account)return trialAction(evenOut);
+  if(page!=='Compare'||!$('evenRun')||$('evenRun').disabled)return;
   const {bounds,items}=compareView.data,signal=stopTracking();
   const progress=done=>`${done} / ${items.length} · ${tr('you can leave, the runs are kept in the history','可以离开，结果会保存在回测历史')}`;
   compareView.repeat={signal,text:''};

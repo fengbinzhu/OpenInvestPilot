@@ -166,7 +166,7 @@ function taskRow(t,n){
     t.status==='failed'?tr('Failed','失败')+(t.error?tr(': ','：')+esc(e?evolveProblem(t.error):t.error):''):
     t.status==='cancelled'?tr('Cancelled','已取消'):
     (e?e.better?tr('Score ','得分 ')+`${e.from.toFixed(1)} → ${e.to.toFixed(1)}`:tr('Nothing better found','没有找到更好的版本'):m?`${tr('Return ','累计收益 ')}<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`:tr('Done','已完成'))+(t.started&&t.finished?` · ${tr('took ','用时 ')}${took(t.started,t.finished)}`:'');
-  const open=t.strategy_id?`onclick="openTask(${n})"`:'disabled';
+  const open=t.strategy_id||t.kind==='backtest'&&t.status==='succeeded'?`onclick="openTask(${n})"`:'disabled';
   return `<div class="taskRow ${t.status}"><button type="button" class="sb notice" ${open}>${ic(t.status==='failed'?'alert':icon)}<span><span><b class="strategyName">${esc(t.name||tr('New strategy','新策略'))}</b>${t.revision?`<span class="s-tag">v${t.revision}</span>`:''}</span><span>${kind}${about?' · '+about:''}</span>
     <small role="status">${state}</small>${active?`<progress ${t.status==='running'&&e?`max="${e.rounds}" value="${e.round}"`:t.status==='queued'?'max="1" value="0"':''}></progress>`:''}</span></button><time title="${esc(new Date(t.created).toLocaleString(currentLang))}">${ago(t.created)}</time>${active?`<button type="button" class="cancel" onclick="cancelTask('${t.id}',this)">${tr('Cancel','取消')}</button>`:''}</div>`;
 }

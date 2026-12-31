@@ -8,7 +8,14 @@ from statistics import StatisticsError, correlation
 
 from sqlalchemy import and_, or_, select
 
-from oip.api.handlers import missing, owned, personal_metrics, summary, visible
+from oip.api.handlers import (
+    execution,
+    missing,
+    owned,
+    personal_metrics,
+    summary,
+    visible,
+)
 from oip.config import strategy_dir
 from oip.db import Close, Job, Project, Result, Session, Shared, Version
 from oip.metrics import range_offset, summarize
@@ -76,7 +83,7 @@ async def history(user, strategy=None, q="", before=None, favorite=False):
     return {
         "items": [
             {
-                **summary(job),
+                **summary(job, version),
                 "favorite": job.favorite,
                 "memo": job.memo,
                 "metrics": personal_metrics(metrics) if metrics else None,
@@ -134,6 +141,7 @@ async def load(db, key, user):
 
     return {
         "about": {
+            **execution(version),
             "key": key,
             "strategy_id": project.id if open_to(user, project) else None,
             "color_id": project.id,

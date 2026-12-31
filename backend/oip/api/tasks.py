@@ -73,7 +73,7 @@ async def items(user, state="active", before=None):
             made = job.kind == "generate"
             target = (job.snapshot or {}).get("project_id") if made else project.id
             item = {
-                **summary(job),
+                **summary(job, version),
                 "snapshot": None,
                 "kind": job.kind,
                 "position": await place(db, job),

@@ -14,7 +14,7 @@ from starlette.responses import Response
 
 from oip import participation
 from oip.api.chat import configured
-from oip.api.handlers import describe, missing, visible
+from oip.api.handlers import describe, execution, missing, visible
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
 from oip.calendar_clock import next_investment, publish_time
 from oip.db import (
@@ -185,6 +185,7 @@ async def profile(id, user, body, **kwargs):
 
 def summary(p, project, version, close, fx):
     item = {
+        **execution(version),
         "id": p.id,
         "name": project.name,
         "version_id": p.version_id,

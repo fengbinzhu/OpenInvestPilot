@@ -424,7 +424,24 @@ paths:
       operationId: oip.api.portfolios.daily_status
       security: [{session: []}, {}]
       responses:
-        '200': {description: Last published session and feed status}
+        '200':
+          description: Last published session and dual-market feed status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  asof: {type: string, format: date, nullable: true}
+                  pending: {type: string, format: date, nullable: true}
+                  first: {type: string, format: date, nullable: true}
+                  available: {type: string, format: date, nullable: true}
+                  publish_time: {type: string, example: '19:30'}
+                  timezone: {type: string, example: Asia/Shanghai}
+                  data_dates: {type: object, additionalProperties: {type: string, format: date}}
+                  admin: {type: boolean}
+                  ai: {type: boolean}
+                  synthetic: {type: boolean}
+                  can_replay: {type: boolean}
         '404': {description: Resource not visible}
   /strategies/{id}/shared:
     get:
@@ -1196,6 +1213,11 @@ components:
         status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
         error: {type: string, nullable: true}
         inputs: {type: object}
+        engine: {type: string}
+        market: {type: string, nullable: true}
+        benchmark: {type: string, nullable: true}
+        runnable: {type: boolean}
+        disabled_reason: {type: string, nullable: true}
         favorite: {type: boolean}
         memo: {type: string, nullable: true, maxLength: 200}
         snapshot: {$ref: '#/components/schemas/Snapshot'}
@@ -1210,6 +1232,8 @@ components:
         engine: {type: object}
         engine_hash: {type: string}
         strategy_hash: {type: string}
+        standard_cash: {type: number, description: Standard capital before proportional simulation}
+        participation: {type: number, description: Paper investment share of standard capital}
         data_dates: {type: object}
         market: {type: string}
         pythonhashseed: {type: string, nullable: true}
