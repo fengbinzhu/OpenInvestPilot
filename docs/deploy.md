@@ -67,6 +67,8 @@ SHOW GRANTS FOR 'oip_migrate'@'%';
 
 在服务配置中单独注入业务、迁移、数据库初始化和会话所需的不同凭据。启用 HTTPS 时设置 `OIP_COOKIE_SECURE=1` 与 `OIP_CERT_DIR`。AI、邮箱、验证及登录服务可保持关闭。禁止把带有实际值的 Compose 渲染结果保存或贴到工单。
 
+访客免注册体验由 API 环境变量 `OIP_GUEST_ENABLED` 控制。默认为 `0`，仅专用预览环境设为 `1`。变更后重启 API，检查 `GET /api/daily` 的 `guest_enabled`。关闭时 `POST /api/auth/guest` 返回 404，已有访客身份也不能用于受限操作。浏览公开策略不需要登录，模拟投资和运行回测先弹出登录框。开启后可在当前浏览器体验 30 天。
+
 以下是以后经批准部署时使用的命令示例。自带库需支持卷内单文件 subpath。外部库在基础配置之后叠加 `-f deploy/external-mysql.yml`。生产覆盖文件的主机端口也仅绑定到回环地址。
 
 ```bash

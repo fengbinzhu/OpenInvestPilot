@@ -3,6 +3,7 @@
 import secrets
 import sqlite3
 
+import pytest
 import test_browser_synthetic as ui
 from test_browser_synthetic import download, expect, mobile
 
@@ -41,6 +42,7 @@ def role(workspace, name, value):
         assert changed.rowcount == 1
 
 
+@pytest.mark.parametrize("site", [True], indirect=True)
 def test_guest_dates_paper_and_exports(site, browser_page, workspace):
     url, _ = site
     page = browser_page
@@ -139,6 +141,7 @@ def test_guest_dates_paper_and_exports(site, browser_page, workspace):
     expect(find("#compareBody")).to_contain_text("旧引擎，不能再运行")
 
 
+@pytest.mark.parametrize("site", [True], indirect=True)
 def test_guest_can_align_shared_dates(site, browser_page, workspace):
     url, publish = site
     page = browser_page
@@ -252,3 +255,33 @@ def test_etf_wizard_and_filter(site, browser_page):
         "Personal backtest", timeout=45000
     )
     mobile(page)
+
+
+def test_guest_disabled_keeps_browsing_and_opens_login(site, browser_page, workspace):
+    url, _ = site
+    page = browser_page
+    lock(workspace)
+    attempts = []
+    page.on(
+        "request",
+        lambda r: (
+            attempts.append(r.method) if r.url.endswith("/api/auth/guest") else None
+        ),
+    )
+    assert not page.request.get(url + "/api/daily").json()["guest_enabled"]
+    page.goto(url + "/#A-Shares/trend")
+    expect(page.locator(".signals")).to_be_visible()
+    expect(page.locator("#loginForm")).to_have_count(0)
+    page.locator('[aria-label="Run backtest"]').first.click()
+    expect(page.locator("#loginForm")).to_be_visible()
+    expect(page.locator("#accountTitle")).to_contain_text("Log in")
+    page.keyboard.press("Escape")
+    expect(page.locator("#loginForm")).not_to_be_visible()
+    page.locator("#language").select_option("zh-CN")
+    mobile(page)
+    page.locator('[onclick="trialAction(openPaper)"]').click()
+    expect(page.locator("#loginForm")).to_be_visible()
+    expect(page.locator("#accountTitle")).to_contain_text("登录")
+    expect(page.locator("#paperForm")).not_to_be_visible()
+    assert attempts == []
+    assert page.request.get(url + "/api/me").status == 401

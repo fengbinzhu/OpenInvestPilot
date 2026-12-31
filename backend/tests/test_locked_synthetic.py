@@ -200,6 +200,7 @@ async def test_guest_and_member_result_exports(tmp_path, monkeypatch):
     from oip.db import Project
 
     key = await install(tmp_path, monkeypatch)
+    monkeypatch.setenv("OIP_GUEST_ENABLED", "1")
     # Use only the synthetic marker in this publishing run.
     async with Session.begin() as db:
         await db.execute(

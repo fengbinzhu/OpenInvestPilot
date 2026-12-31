@@ -42,7 +42,7 @@ def workspace():
 
 
 @pytest.fixture
-def site(workspace):
+def site(workspace, request):
     tmp_path = workspace
     env = {k: v for k, v in os.environ.items() if not k.startswith("OIP_")}
     db = tmp_path / "synthetic.db"
@@ -72,6 +72,9 @@ def site(workspace):
         OIP_DAILY_WORKERS="1",
         OIP_GENERATOR_CMD="",
     )
+
+    if getattr(request, "param", False):
+        env["OIP_GUEST_ENABLED"] = "1"
 
     def run(*args):
         subprocess.run(

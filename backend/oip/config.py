@@ -44,6 +44,10 @@ def secret():
     return key.encode()
 
 
+def guest_enabled():
+    return os.getenv("OIP_GUEST_ENABLED") == "1"
+
+
 def mail_enabled():
     return bool(os.getenv("OIP_MAIL_HOST", "").strip())
 

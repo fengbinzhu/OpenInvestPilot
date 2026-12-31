@@ -464,13 +464,21 @@ window.addEventListener('focus',refreshRole);
 window.addEventListener('pageshow',e=>{if(e.persisted)refreshRole()});
 setInterval(()=>{if(!document.hidden&&ws.v?.locked)refreshRole()},15000);
 async function trialAction(fn){
+  const login=()=>backendAction(async()=>{
+    if(page!=='Studio')await render();
+    return fn();
+  });
   if(!account){
+    if(!feed.guest_enabled)return login();
     try{
       signedIn(await api('/auth/guest',null));
       storage.setItem('oip-session',String(Date.now()));
       toast(tr('Guest trial · 30 days in this browser','访客体验 · 本浏览器保留 30 天'));
       if(page!=='Studio')await render();
-    }catch(e){toast(e.message);return}
+    }catch(e){
+      if(e.status===404){feed.guest_enabled=false;return login()}
+      toast(e.message);return;
+    }
   }
   return fn();
 }

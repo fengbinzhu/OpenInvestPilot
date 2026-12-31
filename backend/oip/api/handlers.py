@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse, Response
 
 from oip.calendar_clock import next_investment, next_rebalance, periodic
 from oip.catalog import CATALOG, FEATURED
-from oip.config import secret, slippage, strategy_dir
+from oip.config import guest_enabled, secret, slippage, strategy_dir
 from oip.data import feeds
 from oip.data.securities import snapshot_names
 from oip.db import (
@@ -54,7 +54,9 @@ async def authenticate(apikey, required_scopes=None):
                 DeviceSession.expires > now(),
             )
         )
-        if uid and (not uid.startswith("guest-") or guest_scope.get()):
+        if uid and (
+            not uid.startswith("guest-") or (guest_enabled() and guest_scope.get())
+        ):
             return {"sub": uid, "session": digest(apikey)}
 
 
@@ -66,6 +68,8 @@ def profile(account):
 
 
 async def guest(user=None, **kwargs):
+    if not guest_enabled():
+        return missing
     async with Session.begin() as db:
         if user:
             return profile(await db.get(User, user))

@@ -17,6 +17,7 @@ from oip.api.chat import configured
 from oip.api.handlers import describe, execution, missing, visible
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
 from oip.calendar_clock import next_investment, next_rebalance, periodic, publish_time
+from oip.config import guest_enabled
 from oip.db import (
     Close,
     DailyState,
@@ -56,6 +57,7 @@ async def daily_status(user=None):
         "first": market.first,
         "available": market.last,
         "admin": admin,
+        "guest_enabled": guest_enabled(),
         "can_replay": admin and os.getenv("OIP_REPLAY") == "1",
         "cost_threshold": float(os.getenv("OIP_COST_THRESHOLD", "0.05")),
         "signal_threshold": float(os.getenv("OIP_SIGNAL_THRESHOLD", "0.01")),

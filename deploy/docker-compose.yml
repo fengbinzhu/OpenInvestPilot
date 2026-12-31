@@ -205,6 +205,7 @@ services:
       <<: [*env, *mail]
       OIP_TURNSTILE_SITE: ${OIP_TURNSTILE_SITE:-}
       OIP_TURNSTILE_SECRET: ${OIP_TURNSTILE_SECRET:-}
+      OIP_GUEST_ENABLED: "${OIP_GUEST_ENABLED:-0}"
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
       # Anonymous, disk-backed scratch files for offline transfer commands.

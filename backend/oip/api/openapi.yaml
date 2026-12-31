@@ -451,6 +451,7 @@ paths:
                   ai: {type: boolean}
                   synthetic: {type: boolean}
                   can_replay: {type: boolean}
+                  guest_enabled: {type: boolean, default: false}
         '404': {description: Resource not visible}
   /strategies/{id}/shared:
     get:
@@ -590,6 +591,7 @@ paths:
       responses:
         '201': {description: Isolated temporary guest session}
         '200': {description: Keep current session}
+        '404': {description: Guest trials disabled}
   /auth/register:
     post:
       security: []
