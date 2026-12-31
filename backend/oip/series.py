@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -84,6 +85,12 @@ def prepare(version, start, cash, end, stamp):
                         if error.is_file()
                         else "EngineError"
                     )
+            # A retry inside the adapter can succeed on a newer feed. Never
+            # attach that result to the old digest, even temporarily.
+            snapshot = read(str((runs / tmp).relative_to(strategy_dir())), "snapshot")
+            if not snapshot["synthetic"] and snapshot["market_sha256"] != stamp:
+                shutil.rmtree(runs / tmp)
+                raise ValueError("Market data changed during backtest. Retry later.")
             (runs / tmp).rename(folder)
     return str(folder.relative_to(strategy_dir()).as_posix())
 

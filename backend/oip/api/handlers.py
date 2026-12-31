@@ -12,7 +12,8 @@ from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
 from oip.catalog import CATALOG
-from oip.config import secret, strategy_dir
+from oip.config import secret, slippage, strategy_dir
+from oip.data import feeds
 from oip.db import (
     Close,
     DeviceSession,
@@ -34,6 +35,7 @@ from oip.projects import create
 from oip.strategy import check_params
 
 lifetime = 86400
+TRIAL_DAYS = 30
 
 
 def digest(token):
@@ -77,12 +79,13 @@ async def grant(session, account, response):
     """Sign this browser in and attach the cookie to the response."""
     token = secrets.token_urlsafe(32)
     await session.flush()
+    ttl = lifetime * TRIAL_DAYS if account.id.startswith("guest-") else lifetime
     await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
     session.add(
         DeviceSession(
             user_id=account.id,
             token_hash=digest(token),
-            expires=now() + timedelta(seconds=lifetime),
+            expires=now() + timedelta(seconds=ttl),
         )
     )
     response.set_cookie(
@@ -91,7 +94,7 @@ async def grant(session, account, response):
         httponly=True,
         samesite="strict",
         secure=os.getenv("OIP_COOKIE_SECURE") == "1",
-        max_age=lifetime,
+        max_age=ttl,
     )
     return response
 
@@ -446,6 +449,11 @@ async def submit(body, user, **kwargs):
         inputs["benchmark"] = version.benchmark
         try:
             settings = options(version.market, inputs["start"], inputs["end"])
+            # Synthetic fixtures can exercise different historical assumptions.
+            # Real jobs always use the selected market profile.
+            if feeds.synthetic() and os.getenv("OIP_SLIPPAGE_BPS"):
+                inputs["slippage_bps"] = slippage()
+                settings["slippage"]["value"] = inputs["slippage_bps"] / 10000
         except ValueError as exc:
             return {"detail": str(exc)}, 503
         job = Job(

@@ -1,7 +1,6 @@
 """Single aqtrader path for backtests, published series and paper portfolios."""
 
 import gc
-import json
 from hashlib import sha256
 from math import isclose
 
@@ -89,7 +88,7 @@ def run(
                     kwargs["universe"] = meta["universe"]
                 dates = feeds.calendar(market)
                 capture = Capture(feeds.Adjustments(market), daily)
-                stamp = sha256(json.dumps(markers, sort_keys=True).encode()).hexdigest()
+                stamp = feeds.stamp(markers)
                 snap = {
                     "synthetic": False,
                     "market_sha256": stamp,

@@ -65,6 +65,10 @@ def read_feeds():
     return result
 
 
+def stamp(markers):
+    return hashlib.sha256(json.dumps(markers, sort_keys=True).encode()).hexdigest()
+
+
 def aliases(market, groups=None):
     """An ambiguous basename is never resolved by directory traversal order."""
     if groups is None:

@@ -182,7 +182,7 @@ async function auth(create=false,notice=''){
   closeAccount();
   const d=$('modal'),user=account;
   if(user?.guest){
-    d.innerHTML=`<div class="authBox">${accountTitle(tr('Guest','访客'))}<p>${tr('Your trial lasts 24 hours in this browser. Logging out ends the trial.','访客体验仅在本浏览器保留 24 小时，退出后即结束。')}</p>
+    d.innerHTML=`<div class="authBox">${accountTitle(tr('Guest','访客'))}<p>${tr('Your trial lasts 30 days in this browser. Logging out ends the trial.','访客体验仅在本浏览器保留 30 天，退出后即结束。')}</p>
       <button class="dark" id="leaveGuest">${tr('Leave trial','退出体验')}</button></div>`;
     if(!d.open)d.showModal();
     $('leaveGuest').onclick=()=>logout();
@@ -468,7 +468,7 @@ async function trialAction(fn){
     try{
       signedIn(await api('/auth/guest',null));
       storage.setItem('oip-session',String(Date.now()));
-      toast(tr('Guest trial · 24 hours in this browser','访客体验 · 本浏览器保留 24 小时'));
+      toast(tr('Guest trial · 30 days in this browser','访客体验 · 本浏览器保留 30 天'));
       if(page!=='Studio')await render();
     }catch(e){toast(e.message);return}
   }

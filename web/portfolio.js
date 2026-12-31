@@ -5,6 +5,9 @@ function asOf(){
   const stamp=feed.asof?tr('Data through ','数据截至 ')+feed.asof:tr('Awaiting first close','等待首次盘后更新');
   return `<div class="asof"><b>${stamp}</b> · ${feed.synthetic?tr('Synthetic','合成数据'):tr('Daily data','日线行情')}${feed.pending?' · '+feed.pending+' '+tr('Data pending','数据待更新'):''}</div>`;
 }
+const proportionalHint=()=>tr('Simulated proportionally. Quantities may be smaller than one lot.','按比例模拟，可能出现不足一手的数量');
+const quoteHint=()=>tr('Price in yuan, converted using the adjustment factor for that day.','按当日复权因子换算的实际价格，单位为人民币。');
+const displayQuantity=value=>Number(value).toLocaleString('en-US',{maximumFractionDigits:6});
 const signalSides=()=>({buy:tr('Buy','买入'),sell:tr('Sell','卖出'),hold:tr('Hold','持有'),entry:tr('New buy','新买入'),exit:tr('Exit','清仓')});
 const signalTitle=()=>tr('Rebalance signal','调仓信号');
 const signalDate=day=>tr(`Next trading day after the ${day} close`,`${day} 收盘后的下一交易日`);
@@ -31,7 +34,7 @@ function signalPanel(s){
   const sides=signalSides(),{major,minor,held}=signalGroups(s);
   const table=items=>`<div class="scroll"><table class="directory"><thead><tr><th>${tr('Instrument','标的')}</th><th>${tr('Side','方向')}</th><th>${tr('Current','当前权重')}</th><th>${tr('Target','目标权重')}</th><th>${tr('Change','权重变化')}</th></tr></thead>
     <tbody>${items.map(i=>`<tr><td>${instrument(i.symbol,{[i.symbol]:i.name})}</td><td>${sides[i.level]||sides[i.side]}</td><td>${percentPlain(i.current_weight)}</td><td>${percentPlain(i.target_weight)}</td><td class="${signed(i.weight_change)}">${percentShort(i.weight_change)}</td></tr>`).join('')}</tbody></table></div>`;
-  const note=tr('For reference only. Not investment advice. No live trading.','仅供参考，不构成投资建议，平台不执行实盘交易。')+'\n'+tr('Estimated at the adjusted close. Fills may differ.','按收盘后复权价估算，实际模拟成交可能不同。');
+  const note=tr('For reference only. Not investment advice. No live trading.','仅供参考，不构成投资建议，平台不执行实盘交易。')+'\n'+tr('Weights use closing prices. Simulated fills may differ.','权重按收盘价估算，实际模拟成交可能不同。');
   const head=`${ic('bell')}<b>${signalTitle()}</b><span>${esc(signalDate(s.asof))}</span>${signalChips(s,false)}${tip('info',signalHint(s.asof)+'\n'+note)}`;
   if(!s.items.length)return `<div class="fold signals"><div class="foldHead">${head}</div></div>`;
   return `<details class="fold signals"><summary>${head}${ic('down')}</summary>${major.length?table(major):''}
@@ -54,8 +57,8 @@ function paperForm(v){
   const drawdown=metrics?.full?.max_drawdown;
   return `
     <form class="panel runform" id="paperForm" ${Number.isFinite(drawdown)?`data-drawdown="${drawdown}"`:''} hidden>
-    <strong>${tr('Simulated investment','模拟投资')} · v${v.revision}<small id="paperCash"></small></strong>
-    ${feed.can_replay?`<label>${tr('Replay start · leave empty to start next session','回放起始日 · 留空从下一交易日开始')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts next session after the last published close','从数据截至日的下一交易日开始')}
+    <strong>${tr('Simulated investment','模拟投资')} · v${v.revision} ${tip('info',proportionalHint())}<small id="paperCash"></small></strong>
+    ${feed.can_replay?`<label>${tr('Replay start · leave empty to start next session','回放起始日 · 留空从下一交易日开始')}<input type="date" name="start" min="${feed.first||''}" max="${end}"></label>`:tr('Starts on the next trading day after you invest','从投入后的下一交易日开始')}
     <label>${tr('Amount','投入金额')} · USD<input type="number" required name="amount" min="1000" step="0.01" value="100000"><span id="paperShares" class="paperShares"></span></label>
     <div class="paperPreview" id="paperPreview" aria-live="polite"></div>
     <button class="dark">${tr('Invest','确认投资')}</button></form>`;

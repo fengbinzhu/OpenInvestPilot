@@ -5,16 +5,18 @@ import hashlib
 import json
 import os
 from collections import OrderedDict
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from connexion import request
 from sqlalchemy import delete, select
 from starlette.responses import Response
 
+from oip import participation
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, visible
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
+from oip.calendar_clock import next_investment, publish_time
 from oip.db import (
     Close,
     DailyState,
@@ -45,6 +47,12 @@ async def daily_status(user=None):
     return {
         "asof": iso(state.asof),
         "pending": iso(state.pending),
+        "publish_time": publish_time().strftime("%H:%M"),
+        "timezone": "Asia/Shanghai",
+        "data_dates": {
+            name: item["last_date"]
+            for name, item in getattr(market, "markers", {}).items()
+        },
         "first": market.first,
         "available": market.last,
         "admin": admin,
@@ -56,11 +64,14 @@ async def daily_status(user=None):
     }
 
 
-async def result(close, day, start=None):
+async def result(close, day, start=None, paper=None):
     if not close:
         return missing
     try:
-        return (await asyncio.to_thread(payload, close, day, start)) or missing
+        doc = await asyncio.to_thread(payload, close, day, start)
+        if doc and paper:
+            doc = participation.project(doc, paper, close)
+        return doc or missing
     except OSError:
         return {"detail": "Portfolio files unavailable"}, 503
 
@@ -191,11 +202,14 @@ def summary(p, project, version, close, fx):
         "closed": iso(p.closed),
     }
     if close:
+        factor = participation.fraction(p, close)
         item.update(
             asof=iso(close.day),
-            cash=close.cash,
-            metrics=close.metrics,
-            signal=present(close.signal),
+            cash=close.cash * factor,
+            metrics=participation.metrics(close.metrics, factor)
+            if participation.proportional(close)
+            else close.metrics,
+            signal=present(participation.signal(close.signal, factor)),
         )
     return item
 
@@ -262,12 +276,14 @@ async def create_account(user, body, **kwargs):
                 <= (iso(state.asof) if state and state.asof else market.last)
             ):
                 return {"detail": "Start outside available data"}, 400
+            limit = iso(state.asof) if state and state.asof else market.last
+            start = min((d for d in market.dates if start <= d <= limit), default=None)
+            if not start:
+                return {"detail": "No trading session in requested range"}, 400
         else:
             if not state or not state.asof:
                 return {"detail": "Wait for the first published close"}, 409
-            start = min((d for d in market.dates if d > iso(state.asof)), default=None)
-            pending = not start
-            start = start or iso(state.asof + timedelta(days=1))
+            start, pending = next_investment(market, state.asof)
         account = Paper(
             owner=user,
             version_id=pair[1].id,
@@ -292,4 +308,4 @@ async def account(id, user, day=None, start=None):
         if not p.close_id:
             return {"detail": p.error or "queued"}, 409
         close = await db.get(Close, p.close_id)
-    return await result(close, day, start)
+    return await result(close, day, start, p)

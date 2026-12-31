@@ -512,16 +512,17 @@ async function selectDay(i){
     panel.classList.remove('waiting');
     const names=run.result.snapshot.names;
     const label=s=>s==='sh.000300'?tr('CSI 300 Index','沪深300指数')+' '+tip('info',tr('Simulated instrument','模拟标的，不是可交易的股票')):instrument(s,names);
-    const adjusted=tip('info',tr('Back-adjusted price','后复权价格'));
+    const proportional=run.result.snapshot.participation!=null;
+    const priceInfo=tip('info',run.result.snapshot.engine?.name==='aqtrader'?quoteHint():tr('Historical engine price in yuan','旧引擎价格，人民币'));
     const ledger=(icon,title,head,rows,empty)=>`<section><h3>${ic(icon)}${title}<span class="label">${rows.length}</span></h3>${rows.length?
       `<div class="scroll"><table><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:`<p class="none">${empty}</p>`}</section>`;
-    const symbol=tr('Instrument','标的'),quantity=tr('Quantity','数量');
+    const symbol=tr('Instrument','标的'),quantity=tr('Quantity','数量')+(proportional?' '+tip('info',proportionalHint()):'');
     const held=[...d.positions].sort((a,b)=>b.weight-a.weight),most=Math.max(.0001,...held.map(p=>p.weight));
-    panel.innerHTML=`<div class="dayGrid">${ledger('layers',tr('Holdings','持仓'),[symbol,tr('Weight','权重'),quantity,tr('Close','收盘价')+adjusted],
-      held.map(p=>[label(p.symbol),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`,Number(p.quantity).toLocaleString('en-US')+' '+(p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')),Number(p.close).toFixed(2)]),tr('No positions','空仓'))}
-      ${ledger('diff',tr('Trades','成交'),[symbol,tr('Side','方向'),quantity,tr('Price','价格')+adjusted,tr('Cost','成本')],
+    panel.innerHTML=`<div class="dayGrid">${ledger('layers',tr('Holdings','持仓'),[symbol,tr('Weight','权重'),quantity,tr('Close','收盘价')+priceInfo],
+      held.map(p=>[label(p.symbol),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`,displayQuantity(p.quantity)+' '+(p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')),Number(p.close).toFixed(2)]),tr('No positions','空仓'))}
+      ${ledger('diff',tr('Trades','成交'),[symbol,tr('Side','方向'),quantity,tr('Price','价格')+priceInfo,tr('Cost','成本')],
       d.trades.map(t=>[label(t.symbol),t.side==='buy'?'<span class="pos">'+tr('Buy','买入')+'</span>':'<span class="neg">'+tr('Sell','卖出')+'</span>',
-        t.symbol==='sh.000300'?esc(t.quantity)+tr(' units',' 份'):esc(t.lots)+tr(' lots',' 手'),Number(t.price).toFixed(2),
+        t.symbol==='sh.000300'?displayQuantity(t.quantity)+tr(' units',' 份'):displayQuantity(t.lots)+tr(' lots',' 手'),Number(t.price).toFixed(2),
         `<span data-tip="${tr('Fees','费用')} ${t.fee.toFixed(2)}\n${tr('Slippage','滑点')} ${t.slippage?.toFixed(2)??'—'}">${(t.fee+(t.slippage||0)).toFixed(2)}</span>`]),tr('No trades','无成交'))}</div>`;
     if(d.cash!=null)$('dayFacts').insertAdjacentHTML('beforeend',`<span><small>${tr('Cash','现金')}</small><b>${whole(d.cash)}</b></span>`);
   }catch(e){if(serial===requestDay){panel.classList.remove('waiting');panel.textContent=e.message}}

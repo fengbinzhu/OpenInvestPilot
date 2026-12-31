@@ -10,6 +10,7 @@ from datetime import date
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from oip.calendar_clock import publish_time
 from oip.config import (
     database_settings,
     generation_timeout,
@@ -109,6 +110,7 @@ def validate(role):
         providers()
     if os.getenv("OIP_EVOLVE_EFFORT") not in {None, "", "low", "medium", "high"}:
         raise ValueError("Invalid OIP_EVOLVE_EFFORT")
+    publish_time()
     tolerance()
     engine_hash()
     generation_timeout()
@@ -185,7 +187,7 @@ if __name__ == "__main__":
             or time.time() - path.stat().st_mtime
             > max(
                 60,
-                float(os.getenv("OIP_WATCH_SECONDS", "60")) * 2 + 20,
+                float(os.getenv("OIP_WATCH_SECONDS", "180")) * 2 + 20,
                 float(os.getenv("OIP_TIMEOUT", "900")) + 30
                 if sys.argv[1] != "mail"
                 else 0,

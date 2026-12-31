@@ -1,4 +1,4 @@
-"""Synthetic settlements exercise both SQL backends and actual AKQuant workers."""
+"""Synthetic settlements exercise both SQL backends and actual aqtrader workers."""
 
 from datetime import date
 
@@ -67,7 +67,14 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
         notes = (await a.get("/api/alerts")).json()["items"]
         found = [n for n in notes if n["strategy_id"] == "rotation"]
         # Two accounts and a follow of the same strategy give one notice.
-        assert [(n["day"], n["account"]) for n in found] == [(day(3), True)]
+        assert [(n["day"], n["account"]) for n in found] == [
+            (day(4), True),
+            (day(3), True),
+        ]
+        assert [(n["buys"], n["sells"], n["count"]) for n in found] == [
+            (1, 1, 2),
+            (1, 0, 2),
+        ]
         assert (await b.get("/api/alerts")).json()["items"] == []
         public = url + "rotation/shared"
         first = (await guest.get(public)).json()
@@ -80,20 +87,21 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
                 select(Close).where(
                     Close.day == date.fromisoformat(day(3)),
                     Close.version_id == rotation["version_id"],
-                    Close.cash == 200000,
+                    Close.cash == 10_000_000,
                 )
             )
             signal = close.signal
             assert signal["rebalance"]
             item = signal["items"][0]
             assert item["side"] == "buy" and item["target_weight"] == pytest.approx(
-                100 * 16.36 / 200000
+                100 * 16.70 / 10_000_000
             )
             assert item["weight_change"] == item["target_weight"]
             assert (await db.get(Paper, ids[1])).close_id == (
                 await db.get(Paper, ids[2])
             ).close_id
-        assert not first["signal"]["rebalance"]
+        assert first["signal"]["rebalance"]
+        assert [r["side"] for r in first["signal"]["items"]] == ["buy", "sell"]
         # An incomplete OHLC row must also block the batch before publishing.
         stock = market / "CN/sh.600000.synthetic.csv"
         original = stock.read_text()
@@ -146,10 +154,25 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
                 day(3),
                 day(7),
                 daily=True,
-                initial_cash=200000.0,
+                initial_cash=10_000_000.0,
             )
             output = (await a.get("/api/papers/" + pid)).json()
-            assert output["metrics"] == direct["metrics"]
+            # Independent projection for a 200,000 yuan investment.
+            fraction = 200_000 / 10_000_000
+            expected = direct["metrics"].copy()
+            for key in (
+                "initial_cash",
+                "final_value",
+                "total_fees",
+                "total_slippage",
+                "total_cost",
+            ):
+                expected[key] *= fraction
+            expected["fees"] = dict(
+                expected["fees"],
+                min_commission=expected["fees"]["min_commission"] * fraction,
+            )
+            assert output["metrics"] == expected
             assert output["curve"] == direct["curve"]
             path = f"/api/papers/{pid}?start={day(4)}"
             assert (await a.get(path)).json() == {"range": period(direct["curve"][1:])}
@@ -157,10 +180,21 @@ async def test_synthetic_daily(tmp_path, monkeypatch):
             assert (await guest.get(path)).status_code == 401
             for d in range(3, 8):
                 detail = (await a.get("/api/papers/" + pid + "?day=" + day(d))).json()
-                assert detail["cash"] == direct["ledger"][day(d)]["cash"]
-                assert detail["positions"] == direct["positions"][day(d)]
+                assert detail["cash"] == direct["ledger"][day(d)]["cash"] * fraction
+                assert detail["positions"] == [
+                    dict(row, quantity=row["quantity"] * fraction)
+                    for row in direct["positions"][day(d)]
+                ]
                 assert detail["trades"] == [
-                    t for t in direct["trades"] if t["date"] == day(d)
+                    dict(
+                        t,
+                        **{
+                            key: t[key] * fraction
+                            for key in ("fee", "slippage", "lots", "quantity")
+                        },
+                    )
+                    for t in direct["trades"]
+                    if t["date"] == day(d)
                 ]
         admin = url + "rotation/profile"
         fields = {
@@ -253,6 +287,20 @@ async def test_failed_strategy_is_isolated(tmp_path, monkeypatch):
         assert found[bad]["error"] and not found[bad]["asof"]
         assert found[fine]["asof"] == day(11) and found[fine]["error"] is None
 
+        # With no new session, the next poll still repairs the stale accounts.
+        monkeypatch.setattr(daily, "prepare", original)
+        monkeypatch.setattr(daily, "due", lambda market: day(11))
+        assert await process(watch=True) == 1
+        found = await papers()
+        assert all(
+            found[k]["asof"] == day(11) and not found[k]["error"]
+            for k in (old, good, bad, fine)
+        )
+        assert (await a.get(shared.format("trend"))).json()["snapshot"]["end"] == day(
+            11
+        )
+        assert await process(watch=True) == 0
+
         # When nothing can be calculated the day is not published at all.
         def broken(*args):
             raise OSError("no workers")
@@ -260,7 +308,8 @@ async def test_failed_strategy_is_isolated(tmp_path, monkeypatch):
         monkeypatch.setattr(daily, "prepare", broken)
         with pytest.raises(RuntimeError):
             await process(end=day(12))
-        assert (await a.get("/api/daily")).json()["asof"] == day(11)
+        feed = (await a.get("/api/daily")).json()
+        assert feed["asof"] == day(11) and feed["pending"] == day(12)
 
         # The next successful day catches up and clears the message.
         monkeypatch.setattr(daily, "prepare", original)

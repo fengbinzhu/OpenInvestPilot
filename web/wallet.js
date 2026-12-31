@@ -45,9 +45,9 @@ function walletTab(k){
 const plain=(head,rows)=>`<div class="scroll"><table class="directory walletTable"><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 function heldTable(w){
   if(!w.positions.length)return `<p class="none">${tr('No positions','空仓')}</p>`;
-  const yuan=tip('info',tr('Back-adjusted price in yuan','后复权价格，人民币')),most=w.positions[0].weight||1;
+  const yuan=tip('info',quoteHint()+'\n'+proportionalHint()),most=w.positions[0].weight||1;
   return plain([tr('Instrument','标的'),tr('Quantity','数量'),tr('Average cost','成本价')+' '+yuan,tr('Close','收盘价')+' '+yuan,tr('Market value','市值')+' USD',tr('Unrealized P/L','浮动盈亏'),tr('Of total assets','占总资产')],
-    w.positions.map(p=>[instrument(p.symbol,{[p.symbol]:p.name})+(p.strategies>1?` <small>${p.strategies} ${tr('strategies','个策略')}</small>`:''),p.quantity.toLocaleString('en-US'),p.average.toFixed(2),p.price.toFixed(2),usd(p.value,0),gainCell(p.pnl,p.cost),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`]));
+    w.positions.map(p=>[instrument(p.symbol,{[p.symbol]:p.name})+(p.strategies>1?` <small>${p.strategies} ${tr('strategies','个策略')}</small>`:''),displayQuantity(p.quantity),p.average.toFixed(2),p.price.toFixed(2),usd(p.value,0),gainCell(p.pnl,p.cost),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`]));
 }
 function gainBars(rows){
   const top=Math.max(1,...rows.map(r=>Math.abs(r.pnl)));
@@ -81,9 +81,9 @@ async function walletLog(kind=walletView.kind){
   }catch(e){if(turn===v.turn){toast(e.message);if(more)more.disabled=false}return}
   finally{if(turn===v.turn)v.turn=null}
   const names={invest:['arrow',tr('Invest','投入策略')],redeem:['reply',tr('Sell and return','卖出收回')],cancel:['close',tr('Cancelled','取消投资')],buy:['',tr('Buy','买入')],sell:['',tr('Sell','卖出')]};
-  const rows=v.items.map(i=>[i.date||tr('Next session','下一交易日'),`<span class="${i.kind==='buy'?'pos':i.kind==='sell'?'neg':''}">${names[i.kind][0]?ic(names[i.kind][0])+' ':''}${names[i.kind][1]}</span>`,i.symbol?instrument(i.symbol,{[i.symbol]:i.name}):'—',i.symbol?Number(i.quantity).toLocaleString('en-US')+' × '+i.price.toFixed(2):'—',usd(i.value),i.symbol?usd(i.fee):'—',`<span class="strategyName">${esc(i.strategy)}</span>`]);
+  const rows=v.items.map(i=>[i.date||tr('Next session','下一交易日'),`<span class="${i.kind==='buy'?'pos':i.kind==='sell'?'neg':''}">${names[i.kind][0]?ic(names[i.kind][0])+' ':''}${names[i.kind][1]}</span>`,i.symbol?instrument(i.symbol,{[i.symbol]:i.name}):'—',i.symbol?displayQuantity(i.quantity)+' × '+i.price.toFixed(2):'—',usd(i.value),i.symbol?usd(i.fee):'—',`<span class="strategyName">${esc(i.strategy)}</span>`]);
   $('walletLog').innerHTML=`<div class="bar"><div class="row presets">${[['',tr('All','全部')],['cash',tr('Money','资金')],['trade',tr('Trades','成交')]].map(([k,n])=>`<button class="${k===v.kind?'on':''}" aria-pressed="${k===v.kind}" onclick="walletLog('${k}')">${n}</button>`).join('')}</div><small>${v.count.toLocaleString('en-US')} ${tr('records','条记录')}</small></div>
-    ${rows.length?plain([tr('Date','日期'),tr('Type','类型'),tr('Instrument','标的'),tr('Quantity × price','数量 × 价格')+' '+tip('info',tr('Back-adjusted price in yuan','后复权价格，人民币')),tr('Amount','金额')+' USD',tr('Fee','费用')+' USD',tr('Strategy','策略')],rows):`<p class="none">${tr('No records yet','暂无记录')}</p>`}
+    ${rows.length?plain([tr('Date','日期'),tr('Type','类型'),tr('Instrument','标的'),tr('Quantity × price','数量 × 价格')+' '+tip('info',quoteHint()+'\n'+proportionalHint()),tr('Amount','金额')+' USD',tr('Fee','费用')+' USD',tr('Strategy','策略')],rows):`<p class="none">${tr('No records yet','暂无记录')}</p>`}
     ${v.items.length<v.count?`<button class="more" onclick="walletLog()">${tr('Show more','显示更多')}</button>`:''}`;
 }
 // Round steps, and one unit with enough digits that no two labels are the same.
@@ -156,7 +156,7 @@ function paintInvestment(form,w){
     <div class="walletFacts">${fact(tr('Share of total assets','占总资产'),percentPlain(amount/w.total))}${fact(tr('Cash afterwards','投资后可用现金'),usd(Math.max(0,left)))}${fact(tr('In yuan','折合人民币'),'¥'+(amount*w.rate).toLocaleString('en-US',{maximumFractionDigits:0}))}${fact(tr('Starts','开始时间'),start||tr('Next session','下一交易日'))}</div>${risk?`<small>${risk}</small>`:''}`;
 }
 async function redeemPaper(id,day,value,back){
-  if(!confirm(day?tr(`Sell everything at the close of ${day}?`,`按 ${day} 收盘价全部卖出？`)+'\n\n'+[[tr('Market value','市值'),value],[tr('Commission, stamp tax and slippage','佣金、印花税和滑点'),back-value],[tr('Returned to your cash','回到可用现金'),back]].map(([k,n])=>k+tr(': ','：')+usd(n)).join('\n'):tr('Cancel this investment and return ','取消这笔投资，退回 ')+usd(value)+tr('?','？')))return;
+  if(!confirm(day?tr(`Sell everything at the close of ${day}?`,`按 ${day} 收盘价全部卖出？`)+'\n\n'+[[tr('Market value','市值'),value],[tr('Fees and slippage','交易费用和滑点'),back-value],[tr('Returned to your cash','回到可用现金'),back]].map(([k,n])=>k+tr(': ','：')+usd(n)).join('\n'):tr('Cancel this investment and return ','取消这笔投资，退回 ')+usd(value)+tr('?','？')))return;
   try{
     const got=await api('/papers/'+id+'/redeem',null);
     toast(usd(got.proceeds)+tr(' returned to your cash',' 已回到可用现金'));

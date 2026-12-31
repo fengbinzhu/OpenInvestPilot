@@ -211,6 +211,4 @@ class Market:
         return days, failures
 
     def identity(self, extra=()):
-        return hashlib.sha256(
-            json.dumps(self.markers, sort_keys=True).encode()
-        ).hexdigest()
+        return feeds.stamp(self.markers)

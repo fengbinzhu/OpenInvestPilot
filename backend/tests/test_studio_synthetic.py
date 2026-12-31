@@ -172,7 +172,20 @@ async def test_paths_and_dates(monkeypatch):
         cli = json.loads(raw.splitlines()[-1])
         assert cli["curve"] == sim["curve"] == shared["curve"] == data["curve"]
         assert cli["metrics"]["accounting_version"] == "aqtrader-v1"
-        assert data["metrics"] == shared["metrics"] == sim["metrics"]
+        assert data["metrics"] == shared["metrics"] == cli["metrics"]
+        expected = cli["metrics"].copy()
+        for key in (
+            "initial_cash",
+            "final_value",
+            "total_fees",
+            "total_slippage",
+            "total_cost",
+        ):
+            expected[key] *= 0.1
+        expected["fees"] = dict(
+            expected["fees"], min_commission=expected["fees"]["min_commission"] * 0.1
+        )
+        assert sim["metrics"] == expected
         assert (
             await a.patch(path + "/profile", json={"standard_end": "2025-03-10"})
         ).status_code == 200

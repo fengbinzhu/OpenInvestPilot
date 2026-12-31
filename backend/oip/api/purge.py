@@ -133,7 +133,7 @@ async def erase(db, projects, user):
             continue
         try:
             detail = (
-                await asyncio.to_thread(extract, closes[p.close_id])
+                await asyncio.to_thread(extract, closes[p.close_id], p)
                 if p.close_id
                 else None
             )

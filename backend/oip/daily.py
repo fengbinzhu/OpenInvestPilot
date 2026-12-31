@@ -8,12 +8,25 @@ from datetime import date, timedelta
 from time import perf_counter
 
 from filelock import FileLock
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
+from oip.calendar_clock import due, local_now, poll_delay, publish_time
 from oip.config import strategy_dir
-from oip.db import Close, DailyLog, DailyState, Paper, Session, Shared, Version, engine
+from oip.data import feeds
+from oip.db import (
+    Close,
+    DailyLog,
+    DailyState,
+    DeviceSession,
+    Paper,
+    Session,
+    Shared,
+    Version,
+    engine,
+    now,
+)
 from oip.engine.bundle import STANDARD_CASH
 from oip.errors import public_error
 from oip.market import Market
@@ -34,7 +47,18 @@ def standard_start(version):
 
 
 async def plans(only_accounts):
-    async with Session() as db:
+    async with Session.begin() as db:
+        await db.execute(
+            update(Paper)
+            .where(
+                Paper.owner.startswith("guest-"),
+                ~Paper.frozen,
+                Paper.owner.not_in(
+                    select(DeviceSession.user_id).where(DeviceSession.expires > now())
+                ),
+            )
+            .values(frozen=True)
+        )
         official = [] if only_accounts else (await db.execute(visible(None))).all()
         accounts = (
             await db.execute(
@@ -52,10 +76,9 @@ async def plans(only_accounts):
             if v.kind and v.engine == "aqtrader"
         ],
         [
-            (v, p.start.isoformat(), float(p.initial_cash), p.id)
+            (v, p.start.isoformat(), STANDARD_CASH, p.id)
             for p, v in accounts
-            if v.engine == "aqtrader"
-            and (not only_accounts or (not p.close_id and not p.error))
+            if v.engine == "aqtrader" and (not only_accounts or not p.close_id)
         ],
     )
 
@@ -68,7 +91,9 @@ class Batch:
         self.stamp = stamp
         self.series = {}
         self.failed = {}
-        self.limit = asyncio.Semaphore(max(1, int(os.getenv("OIP_DAILY_WORKERS", "2"))))
+        self.limit = asyncio.Semaphore(
+            min(2, max(1, int(os.getenv("OIP_DAILY_WORKERS", "2"))))
+        )
 
     def fail(self, k, exc):
         # One strategy must not hold back the others. Its last result stays visible.
@@ -81,10 +106,29 @@ class Batch:
         async def get(k, v):
             async with self.limit:
                 try:
-                    ref = await asyncio.to_thread(
-                        prepare, v, k[1], k[2], k[3], self.stamp
-                    )
-                    self.series[k] = await asyncio.to_thread(Series, ref)
+                    series = self.series.get(k)
+                    if not series:
+                        ref = await asyncio.to_thread(
+                            prepare, v, k[1], k[2], k[3], self.stamp
+                        )
+                        series = await asyncio.to_thread(Series, ref)
+                    asof = min(day, date.fromisoformat(series.curve[-1]["date"]))
+                    close = await asyncio.to_thread(series.close, v, asof)
+                    if close.signal["asof"] != close.day.isoformat():
+                        raise ValueError("Missing signal on trading day")
+                    if (
+                        not close.snapshot["synthetic"]
+                        and close.snapshot["market_sha256"] != self.stamp
+                    ):
+                        raise ValueError(
+                            "Market data changed during backtest. Retry later."
+                        )
+                    closes[k] = close
+                    # Do not retain every order ledger for a single-day update.
+                    if day.isoformat() < self.end:
+                        self.series[k] = series
+                    else:
+                        self.series.pop(k, None)
                 except Exception as exc:  # noqa: BLE001 - isolate each strategy
                     self.fail(k, exc)
 
@@ -106,21 +150,67 @@ class Batch:
             *(
                 get(k, v)
                 for k, v in wanted.items()
-                if k not in self.series and k not in self.failed
+                if k not in closes and k not in self.failed
             )
         )
-        for k, v in wanted.items():
-            if k in closes or k in self.failed:
-                continue
-            try:
-                series = self.series[k]
-                asof = min(day, date.fromisoformat(series.curve[-1]["date"]))
-                close = series.close(v, asof)
-                if close.signal["asof"] != close.day.isoformat():
-                    raise ValueError("Missing signal on trading day")
-                closes[k] = close
-            except Exception as exc:  # noqa: BLE001 - isolate each strategy
-                self.fail(k, exc)
+
+
+async def behind(day, official, papers):
+    """Retry an incomplete publication on the next poll, including stale shares."""
+    async with Session() as db:
+        published = dict(
+            (
+                await db.execute(
+                    select(Shared.version_id, Close.day).join(
+                        Close, Shared.close_id == Close.id
+                    )
+                )
+            ).all()
+        )
+        if any(
+            start <= day.isoformat()
+            and published.get(v.id, date.min) < min(day, v.standard_end or day)
+            for v, start, _, _ in official
+        ):
+            return True
+        if papers:
+            return bool(
+                await db.scalar(
+                    select(Paper.id)
+                    .outerjoin(Close, Paper.close_id == Close.id)
+                    .join(Version, Paper.version_id == Version.id)
+                    .where(
+                        Version.engine == "aqtrader",
+                        ~Paper.frozen,
+                        Paper.start <= day,
+                        (
+                            Paper.error.is_not(None)
+                            | Paper.close_id.is_(None)
+                            | (Close.day < day)
+                        ),
+                    )
+                    .limit(1)
+                )
+            )
+    return False
+
+
+async def pending(day, seconds, reason):
+    async with Session.begin() as db:
+        state = await db.get(DailyState, 1)
+        if not state:
+            state = DailyState(id=1)
+            db.add(state)
+        previous = await db.scalar(
+            select(DailyLog.error)
+            .where(DailyLog.day == day, DailyLog.status == "pending")
+            .order_by(DailyLog.id.desc())
+            .limit(1)
+        )
+        if state.pending != day or previous != reason:
+            db.add(log(day, "check", seconds, "pending", reason))
+        state.pending = day
+    return False
 
 
 async def publish(
@@ -178,14 +268,7 @@ async def run(
     )
     logs = Steps()
     if problem:
-        async with Session.begin() as db:
-            state = await db.get(DailyState, 1)
-            if not state:
-                state = DailyState(id=1)
-                db.add(state)
-            state.pending = day
-            db.add(log(day, "check", check_time, "pending", problem))
-        return False
+        return await pending(day, check_time, problem)
     logs.append(log(day, "check", check_time))
     closes, links = {}, []
     try:
@@ -197,6 +280,13 @@ async def run(
             for k in dict.fromkeys(k for _, _, k in links[seen:] if k not in closes):
                 error = f"{k[0]} from {k[1]}: {batch.failed[k]}"[:500]
                 logs.append(log(day, step, 0, "failed", error))
+        if (
+            not feeds.synthetic()
+            and feeds.stamp(await asyncio.to_thread(feeds.read_feeds)) != batch.stamp
+        ):
+            return await pending(
+                day, check_time, "Market data changed during publication"
+            )
         logs.start("signals")
         if links and not closes:
             # Nothing worked, so the fault is in the service rather than a strategy.
@@ -214,7 +304,13 @@ async def run(
         )
         async with Session.begin() as db:
             db.add_all(logs)
-            if only_accounts:
+            if not only_accounts:
+                state = await db.get(DailyState, 1)
+                if not state:
+                    state = DailyState(id=1)
+                    db.add(state)
+                state.pending = day
+            else:
                 for _, _, _, account in papers:
                     (await db.get(Paper, account)).error = START_FAILED
         raise
@@ -235,10 +331,14 @@ async def process(
 
 async def replay(start, end, explicit, only_accounts, watch):
     before = perf_counter()
+    market = await asyncio.to_thread(Market)
+    if watch:
+        end = due(market)
+        if not end:
+            return 0
     state, official, papers = await plans(only_accounts)
     if only_accounts and (not state.asof or not papers):
         return 0
-    market = await asyncio.to_thread(Market)
     end = state.asof.isoformat() if only_accounts else end or market.last
     if not end or (market.cap and end > market.cap):
         raise ValueError("Date is outside OIP_ASOF or benchmark is unavailable")
@@ -247,11 +347,19 @@ async def replay(start, end, explicit, only_accounts, watch):
         raise ValueError("Invalid replay interval")
     if state.asof and end < state.asof.isoformat():
         return 0
+    if not market.synthetic and explicit and end not in market.calendar:
+        return 0
     low = start or end
+    if watch and not state.asof and market.last and end > market.last:
+        low = market.last
     if state.asof and end > state.asof.isoformat():
         low = (state.asof + timedelta(days=1)).isoformat()
     elif state.asof:
-        if watch and not state.pending:
+        if (
+            watch
+            and not state.pending
+            and not await behind(state.asof, official, papers)
+        ):
             return 0
         low = end
     if state.pending and not only_accounts:
@@ -264,12 +372,12 @@ async def replay(start, end, explicit, only_accounts, watch):
     if market.synthetic:
         fixed.discard("sh.000300")
     days, failures = await asyncio.to_thread(market.inspect, low, end, fixed)
-    if explicit and end not in market.dates:
+    if explicit and end in market.calendar and end not in market.dates:
         failures[end] = "Missing benchmark session"
         days = sorted(set(days) | {end})
     if state.pending and low <= state.pending.isoformat() <= end and not only_accounts:
         pending = state.pending.isoformat()
-        if pending not in days:
+        if pending not in days and (market.synthetic or pending in market.calendar):
             failures[pending] = "Missing benchmark session"
             days = sorted([*days, pending])
     if not days:
@@ -312,10 +420,13 @@ async def main():
             while True:
                 beat("daily")
                 try:
-                    await process(watch=True)
-                except Exception:
-                    logging.getLogger(__name__).exception("Daily watch retry")
-                await asyncio.sleep(float(os.getenv("OIP_WATCH_SECONDS", "60")))
+                    if local_now().time() >= publish_time():
+                        await process(watch=True)
+                except Exception:  # noqa: BLE001 - keep retrying without leaking worker input
+                    logging.getLogger(__name__).error(
+                        "Daily watch retry", exc_info=False
+                    )
+                await asyncio.sleep(poll_delay())
         elif args.action == "run":
             print("Published days", await process(end=args.date, explicit=True))
         else:
