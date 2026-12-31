@@ -39,6 +39,41 @@ def digest(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
 
 
+def check_metrics(output, reference):
+    """Keep the website's signed drawdown and arithmetic return spread."""
+    m = output["metrics"]
+    full = m["full"]
+    previous = base = compounded = 1.0
+    for point in output["curve"]:
+        nav, benchmark = point["nav"], point["benchmark"]
+        compounded *= 1 + (nav / previous - benchmark / base)
+        previous, base = nav, benchmark
+    scaled = reference["initial_cash"] / m["initial_cash"]
+    expected = {
+        "n_days": full["observations"],
+        "n_trades": m["trades"],
+        "total_commission": m["total_fees"] * scaled,
+        "total_return": full["cumulative"],
+        "annualized_return": full["annualized"],
+        "max_drawdown": -full["max_drawdown"],
+        "volatility": full["volatility"],
+        "alpha": full["alpha"],
+        "beta": full["beta"],
+        "sharpe_ratio": full["sharpe"],
+        "calmar_ratio": full["calmar"],
+        "total_excess": compounded - 1,
+    }
+    return all(
+        math.isclose(reference[key], value, abs_tol=1e-10, rel_tol=1e-10)
+        for key, value in expected.items()
+    ) and math.isclose(
+        full["excess"],
+        reference["total_return"] - reference["benchmark_total_return"],
+        abs_tol=1e-10,
+        rel_tol=1e-10,
+    )
+
+
 def child(market, source, end, use_reference):
     from oip.engine import run
     from oip.engine.bundle import STANDARD_CASH
@@ -85,6 +120,7 @@ def child(market, source, end, use_reference):
             abs_tol=1e-10,
             rel_tol=1e-10,
         ),
+        "metrics": check_metrics(result, metrics) if end == END else None,
         "points": data,
         "peak_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     }
@@ -137,6 +173,7 @@ def verify(pair, cuts=True):
         "standard_equity": full["equity"],
         "normalized": full["normalized"],
         "benchmark": full["benchmark"] and matched["benchmark"],
+        "metrics": full["metrics"] and matched["metrics"],
         "cuts": len(CUTS) - len(failures) if cuts else None,
         "failures": failures,
         "peak_kib": full["peak_kib"],
@@ -190,6 +227,7 @@ def main():
                     not (
                         row["normalized"]
                         and row["benchmark"]
+                        and row["metrics"]
                         and (row["equity"] or (args.standard and not row["same_cash"]))
                         and not row.get("failures")
                     )
@@ -202,6 +240,7 @@ def main():
                 "seconds": round(time.monotonic() - start, 2),
                 "failed": failed,
                 "standard_equity_matches": standard_equity,
+                "standard_equity_mismatches": len(pairs) - standard_equity,
                 "reference_cash_differs": reference_cash_differs,
                 "peak_combined_kib": peak,
             }

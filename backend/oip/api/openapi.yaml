@@ -243,13 +243,22 @@ paths:
       operationId: oip.api.studio.studio
       responses:
         '200':
-          description: Historical CSI300 members and recent owned generation tasks
+          description: Available instruments and dynamic universes by market, plus recent generation tasks
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  pool: {type: array, items: {type: string}}
+                  pool: {type: array, items: {type: string}, description: AShare instruments for older clients}
+                  markets:
+                    type: object
+                    description: AShare and AShareETF
+                    additionalProperties:
+                      type: object
+                      required: [pool, universes]
+                      properties:
+                        pool: {type: array, items: {type: string}}
+                        universes: {type: array, items: {type: string}}
                   placeholder: {type: boolean}
                   jobs: {type: array, items: {$ref: '#/components/schemas/Generation'}}
         '404': {description: Resource not visible}
@@ -1242,7 +1251,7 @@ components:
         end: {type: string, format: date}
         benchmark: {type: string}
         sha256: {type: string}
-        market_sha256: {type: string, description: Benchmark calendar and file identity}
+        market_sha256: {type: string, description: Combined identity of both market manifests and calendars}
     Metrics:
       type: object
       required: [nav, cumulative, excess, max_drawdown, sharpe, trades]
@@ -1257,6 +1266,7 @@ components:
         fees: {type: object}
         final_value: {type: number}
         accounting_version: {type: string}
+        benchmark: {type: string}
         annual_turnover: {type: number}
         annual_trades: {type: number}
         total_cost: {type: number}

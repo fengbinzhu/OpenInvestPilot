@@ -101,12 +101,21 @@ def read(ref, name):
 
 
 class Series:
-    def __init__(self, ref):
+    def __init__(self, ref, since=None):
         self.ref = ref
+        self.file_bytes = sum(
+            (strategy_dir() / ref / f"{name}.json").stat().st_size
+            for name in ("curve", "trades", "snapshot", "ledger")
+        )
         self.curve = read(ref, "curve")
         self.trades = read(ref, "trades")
         self.snapshot = read(ref, "snapshot")
         self.ledger = read(ref, "ledger")
+        if since:
+            # Curves and fills are cumulative, but only the relevant daily
+            # balances and pending orders are needed to publish a missed week.
+            first = min(since.isoformat(), self.curve[-1]["date"])
+            self.ledger = {d: item for d, item in self.ledger.items() if d >= first}
 
     def close(self, version, day):
         from oip.db import Close

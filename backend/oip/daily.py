@@ -84,12 +84,17 @@ async def plans(only_accounts):
 
 
 class Batch:
-    """Cache one full, causal series per version, start and capital for a replay."""
+    """Compute each distinct series once. Limit decoded files during catch-up."""
+
+    # Serialized input size. Leave room for Python objects and two active readers.
+    CACHE_BYTES = 96 * 1024**2
 
     def __init__(self, end, stamp):
         self.end = end
         self.stamp = stamp
         self.series = {}
+        self.refs = {}
+        self.cached_bytes = 0
         self.failed = {}
         self.limit = asyncio.Semaphore(
             min(2, max(1, int(os.getenv("OIP_DAILY_WORKERS", "2"))))
@@ -108,10 +113,11 @@ class Batch:
                 try:
                     series = self.series.get(k)
                     if not series:
-                        ref = await asyncio.to_thread(
-                            prepare, v, k[1], k[2], k[3], self.stamp
-                        )
-                        series = await asyncio.to_thread(Series, ref)
+                        if k not in self.refs:
+                            self.refs[k] = await asyncio.to_thread(
+                                prepare, v, k[1], k[2], k[3], self.stamp
+                            )
+                        series = await asyncio.to_thread(Series, self.refs[k], day)
                     asof = min(day, date.fromisoformat(series.curve[-1]["date"]))
                     close = await asyncio.to_thread(series.close, v, asof)
                     if close.signal["asof"] != close.day.isoformat():
@@ -124,11 +130,18 @@ class Batch:
                             "Market data changed during backtest. Retry later."
                         )
                     closes[k] = close
-                    # Do not retain every order ledger for a single-day update.
+                    # Single-day runs keep no decoded series. Extra combinations
+                    # can be read from their immutable files on subsequent days.
                     if day.isoformat() < self.end:
-                        self.series[k] = series
-                    else:
-                        self.series.pop(k, None)
+                        if (
+                            k not in self.series
+                            and self.cached_bytes + series.file_bytes
+                            <= self.CACHE_BYTES
+                        ):
+                            self.series[k] = series
+                            self.cached_bytes += series.file_bytes
+                    elif self.series.pop(k, None) is not None:
+                        self.cached_bytes -= series.file_bytes
                 except Exception as exc:  # noqa: BLE001 - isolate each strategy
                     self.fail(k, exc)
 

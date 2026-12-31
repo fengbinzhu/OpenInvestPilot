@@ -169,6 +169,9 @@ async def test_shared_execution_and_money(monkeypatch):
         after = (await a.get("/api/portfolio")).json()
         assert after["waiting"] == 3000 and before["total"] == after["total"]
         assert before["curve"] == after["curve"]
+        # Simulate a saturated publisher during a multi-day catch-up. Only
+        # decoded files may be read again, never rerun the same combination.
+        monkeypatch.setattr(daily.Batch, "CACHE_BYTES", 0)
         assert await daily.process(end="2025-03-10") == 4
         assert [x for x in seen if x[:2] == (vid, "2025-03-05")] == [
             (vid, "2025-03-05", 10_000_000, "2025-03-10")
