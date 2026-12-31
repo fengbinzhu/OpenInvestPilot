@@ -9,6 +9,7 @@ import time
 from datetime import date
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from tempfile import gettempdir
 
 from oip.calendar_clock import publish_time
 from oip.config import (
@@ -176,11 +177,11 @@ def setup(role):
 
 def beat(role):
     if os.getenv("OIP_HEARTBEAT"):
-        Path("/tmp/oip-" + role).touch()
+        (Path(gettempdir()) / ("oip-" + role)).touch()
 
 
 if __name__ == "__main__":
-    path = Path("/tmp/oip-" + sys.argv[1])
+    path = Path(gettempdir()) / ("oip-" + sys.argv[1])
     sys.exit(
         int(
             not path.is_file()

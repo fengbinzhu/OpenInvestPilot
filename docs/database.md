@@ -2,9 +2,30 @@
 
 本文供组内评审使用，说明有哪些表、表之间的关系、敏感数据怎样保存，以及上线前需要处理的安全问题。
 
-- 对应迁移版本：`042aa81b65c9`，共 29 张业务表，另有 Alembic 自用的 `alembic_version`。
+- 当前唯一 head 为 `43b1f209ce62`，共 29 张业务表，另有 Alembic 自用的 `alembic_version`。
 - 服务器使用 MySQL 8.4（InnoDB），本地开发使用 SQLite，两者共用同一套定义。
 - 表定义在 [`backend/oip/db.py`](../backend/oip/db.py)，结构变更通过 [`backend/migrations`](../backend/migrations/versions) 执行。
+
+## aqtrader 迁移
+
+先停止写入并备份数据库、策略及运行目录。不要用旧程序打开已导入新目录的库。旧版本的权限模型无法识别锁定标志。
+
+1. `042aa81b65c9 → 386c926db320` 为版本增加引擎、市场、动态池、基准和源码锁。原有记录由服务端默认值标记为 `akquant`，保留历史结果，禁止再运行。新版本由应用显式写入 `aqtrader`。执行 `scripts/seed_official.py` 后，旧官方项目撤下，旧引擎模拟账户冻结。
+2. `386c926db320 → 43b1f209ce62` 允许生成任务没有源版本。约束 `version_required_for_execution` 仍要求回测和自我进化任务关联版本。生成使用独立的公开模板。回退时只接受仍然存在的输出版本，遇到无输出或已清理的生成任务会停止，需先单独归档。降级到旧版本会丢失新的权限和执行元数据，恢复服务应使用升级前的成套备份。
+3. 以同一套临时库分别在 SQLite 和 MySQL 8.4 核对。仅对隔离库执行下述往返命令。
+
+```bash
+python -m alembic -c backend/alembic.ini heads
+python -m alembic -c backend/alembic.ini upgrade head
+python -m alembic -c backend/alembic.ini check
+python -m alembic -c backend/alembic.ini downgrade 042aa81b65c9
+python -m alembic -c backend/alembic.ini upgrade head
+python -m alembic -c backend/alembic.ini check
+```
+
+共享结算 `Close` 以标准资金存储。相同版本、起点、终点与行情快照的模拟账户可引用同一个结算，按各自 `initial_cash` 换算。冻结、赎回与收据仍归各账户所有。账户读取和通知规则见[记账方法](accounting.md)。
+
+访客试用使用独立的临时用户与设备会话。有效期 30 天，登出即失效，过期账户在下一次结算计划中冻结。不会自动合并到注册账户。保留期限及过期数据清理策略须在正式开放前确认。
 
 ## 评审要点
 
@@ -100,7 +121,7 @@ erDiagram
     strategies ||--|{ strategy_versions : "版本"
     strategy_versions |o--o{ strategy_versions : "复制来源"
     users ||--o{ jobs : "提交"
-    strategy_versions ||--o{ jobs : "运行"
+    strategy_versions |o--o{ jobs : "运行或生成"
     jobs ||--o| backtest_results : "结果"
     users ||--o{ follows : "关注"
     strategies ||--o{ follows : "被关注"
@@ -119,6 +140,11 @@ erDiagram
         string strategy_id FK
         string source_id FK
         int revision
+        string engine
+        string market
+        string universe
+        string benchmark
+        bool locked
         string code_ref "代码路径"
         string digest
     }
@@ -278,7 +304,7 @@ erDiagram
 |---|---|---|---|
 | `token_hash` | varchar(64) | | 主键，登录令牌的 HMAC-SHA256 摘要 |
 | `user_id` | varchar(64) | | 用户，外键 |
-| `expires` | datetime | | 过期时间，登录后 24 小时 |
+| `expires` | datetime | | 过期时间，普通登录 24 小时，访客会话 30 天 |
 
 **`identities`　第三方登录绑定**
 
@@ -379,11 +405,16 @@ erDiagram
 | `source_id` | varchar(64) | 是 | 复制来源的版本，外键，指向本表 |
 | `revision` | int | | 版本号 |
 | `kind` | varchar(64) | 是 | `time` 为单标的择时，`cross` 为多标的选股 |
+| `engine` | varchar(64) | | 新版本 aqtrader，迁移前版本 akquant |
+| `market` | varchar(64) | 是 | AShare 或 AShareETF，旧版本可空 |
+| `universe` | varchar(64) | 是 | 动态池名，使用固定标的时为空 |
+| `benchmark` | varchar(64) | 是 | 该版本由引擎解析的基准 |
+| `locked` | bool | | 官方来源及其派生版本的锁定标志。按数据库当前管理员身份判断，不允许公开代码或交给模型 |
 | `code_ref` | varchar(200) | | 代码所在文件夹的相对路径 |
 | `digest` | varchar(64) | | 代码内容摘要 |
 | `pool` | json | | 股票池 |
 | `params`、`limits` | json | | 策略参数，以及参数允许的范围 |
-| `restricted` | bool | | 复制自未公开源码的策略，不能查看代码 |
+| `restricted` | bool | | 受限来源，禁止公开。锁定版本另按管理员身份检查 |
 | `placeholder` | bool | | 由内置模板生成 |
 | `note` | text | 是 | 版本备注 |
 | `standard_start`、`standard_end` | date | 是 | 标准回测区间 |
@@ -399,7 +430,7 @@ erDiagram
 |---|---|---|---|
 | `id` | varchar(64) | | 主键，以时间开头，可按提交顺序排序 |
 | `owner` | varchar(64) | | 用户，外键 |
-| `version_id` | varchar(64) | | 运行的策略版本，外键 |
+| `version_id` | varchar(64) | 是 | 运行的策略版本，外键。仅生成任务可空 |
 | `kind` | varchar(64) | | `backtest` 回测、`generate` 生成策略、`evolve` 自进化 |
 | `status` | varchar(64) | | `queued`、`running`、`succeeded`、`failed` 或 `cancelled` |
 | `slot` | int | 是 | 仅运行中有值。`owner` 和 `slot` 联合唯一，由数据库保证每人同时最多一个回测或生成、一个自进化 |

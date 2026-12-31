@@ -1,7 +1,50 @@
-# Disposable local verification only.
+# Disposable synthetic project only. Replace every real mount, including the importer.
+x-acceptance-engine: &engine "/pan1/web/engine/${OIP_ENGINE_HASH:?set OIP_ENGINE_HASH}:/engine/${OIP_ENGINE_HASH}:ro"
+x-fixture: &fixture "${OIP_DATA_DIR:?set a synthetic data directory}:/market:ro"
+x-acceptance-db-ca: &db-ca
+  type: volume
+  source: database
+  target: /run/oip-ca
+  read_only: true
+  volume: {subpath: ca.pem, nocopy: true}
+x-acceptance-scheduler: &scheduler
+  volumes: !override
+    - *db-ca
+    - *engine
+    - *fixture
+    - strategies:/strategies
+    - logs:/logs
+    - inbox:/inbox
+    - outbox:/outbox:ro
 services:
   mysql:
     networks: [private, testdb]
     ports: ["127.0.0.1:${OIP_TEST_PORT:-33484}:3306"]
+  migrate:
+    command: ["sh", "-ec", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py --fixtures"]
+    volumes: !override
+      - *db-ca
+      - *engine
+      - *fixture
+      - strategies:/strategies
+      - logs:/logs
+  api:
+    volumes: !override
+      - *db-ca
+      - *engine
+      - *fixture
+      - strategies:/strategies
+      - logs:/logs
+  queue: *scheduler
+  daily: *scheduler
+  evolve: *scheduler
+  worker:
+    volumes: !override
+      - *engine
+      - *fixture
+      - inbox:/inbox:ro
+      - outbox:/outbox
+      - cache:/cache
+      - workerlogs:/logs
 networks:
   testdb: {}

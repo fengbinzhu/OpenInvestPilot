@@ -128,12 +128,13 @@ def verify(pair, cuts=True):
         part = calculate(pair, day)
         e, *orders = full["points"][day]
         other, *pending = part["points"][day]
-        if not math.isclose(e, other, rel_tol=1e-12, abs_tol=1e-7) or orders != pending:
+        if e != other or orders != pending:
             failures.append(day)
     return {
         "name": pair[1].parent.name,
         "same_cash": same_cash,
         "equity": matched["equity"],
+        "standard_equity": full["equity"],
         "normalized": full["normalized"],
         "benchmark": full["benchmark"] and matched["benchmark"],
         "cuts": len(CUTS) - len(failures) if cuts else None,
@@ -157,7 +158,7 @@ def main():
     if len(pairs) != 28:
         raise SystemExit("Expected 28 strategies")
     start = time.monotonic()
-    failed = peak = 0
+    failed = peak = standard_equity = reference_cash_differs = 0
 
     def check(pair):
         if not args.standard:
@@ -182,6 +183,8 @@ def main():
                 if not task.done():
                     continue
                 row = task.result()
+                standard_equity += int(row.get("standard_equity", row["equity"]))
+                reference_cash_differs += int(not row["same_cash"])
                 print(json.dumps(row), flush=True)
                 failed += int(
                     not (
@@ -198,6 +201,8 @@ def main():
             {
                 "seconds": round(time.monotonic() - start, 2),
                 "failed": failed,
+                "standard_equity_matches": standard_equity,
+                "reference_cash_differs": reference_cash_differs,
                 "peak_combined_kib": peak,
             }
         )

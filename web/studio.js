@@ -221,7 +221,7 @@ async function studioLive(serial){
     mountCode();
   }
   studioLayout();paintChat();paintSend();paintBell();
-  if(aiOn()){paintEvolve();loadEvolution(serial)}
+  if(aiOn()&&!account?.guest&&(!v||v.ai_allowed)){paintEvolve();loadEvolution(serial)}
   if(flight)requestAnimationFrame(()=>{if(serial===viewSerial&&$('studio'))flyNav(flight,true)});
   if(!v){
     heroWave(serial);
@@ -248,7 +248,7 @@ function studioLibrary(){
 const legalLinks=()=>[['Terms','Terms'],['Privacy','Privacy'],['Feedback',tr('Feedback','反馈')]].map(([k,n])=>sb('site:'+k,n,'')).join('');
 function settingsForm(v){
   const inputs=v.latest?.inputs,kept=ws.forms.get(v.id)||{},params=inputs?.params||v.params;
-  const start=kept.start||inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01');
+  const start=kept.start||inputs?.start||(v.synthetic?'2025-03-03':v.standard_start||'2021-01-01');
   const end=kept.end||inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available);
   return `<form id="paramsForm" class="runform"><h3>${tr('Backtest settings','回测参数')}</h3>
     ${Object.keys(v.limits).length?'':`<small>${tr('Read-only parameters. Choose a date range to run.','参数只读，可选择日期区间回测。')}</small>`}
@@ -278,7 +278,7 @@ function studioShell(v){
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
       <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" ${locked||account?.guest?'disabled':''} rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${locked?tr('Locked code is never sent to AI.','锁定代码不会发送给 AI。'):account?.guest?tr('Guest trial','访客体验'):v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
         <div class="s-bar">${locked?'':aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-shares & ETFs, data to ','A股和 ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
-        <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
+        <div class="s-note">${!locked&&!account?.guest&&aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
@@ -289,7 +289,7 @@ function studioShell(v){
   </div><div class="s-status"></div></div>`;
 }
 function studioSamples(){
-  const mine=ws.list.filter(s=>s.mine&&!s.community).slice(0,2),official=ws.list.find(s=>s.official&&s.readable);
+  const mine=ws.list.filter(s=>s.mine&&!s.community&&!s.locked).slice(0,2),official=ws.list.find(s=>s.official&&s.ai_allowed);
   const row=(act,label,hint)=>sb(act,`<span>${label}</span><span>${hint}</span>`,'');
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')

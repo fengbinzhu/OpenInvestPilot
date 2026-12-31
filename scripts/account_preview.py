@@ -182,7 +182,7 @@ def main():
     temp.mkdir(exist_ok=True)
     sys.dont_write_bytecode = True
     for key in list(os.environ):
-        if key.startswith("OIP_"):
+        if key.startswith("OIP_") and key != "OIP_ENGINE_DIR":
             del os.environ[key]
     sys.path.insert(0, str(ROOT / "backend"))
     os.environ.update(

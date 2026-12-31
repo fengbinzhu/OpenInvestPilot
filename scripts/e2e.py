@@ -338,7 +338,6 @@ def local(root, port):
         OIP_AI_URL="",
         OIP_AI_KEY="",
         OIP_COLUMNS="{}",
-        OIP_BENCHMARK="sh.000300",
         OIP_SHA=subprocess.check_output(
             ["git", "-c", "safe.directory=*", "rev-parse", "HEAD"], text=True
         ).strip(),
@@ -390,14 +389,18 @@ def main():
     def run(*args):
         subprocess.run([*dc, *args], check=True)
 
+    # The real wall clock may be outside the synthetic date range.
+    run("exec", "-T", "daily", "python", "-m", "oip.daily", "run", "--date", FIRST)
+
     def advance():
-        # Move the feed cap together for all readers and let watch pick up the session.
+        # Move the cap for all readers, then explicitly publish the synthetic day.
         subprocess.run(
             [*dc, "up", "-d", "--wait", "--no-deps", "api", "daily", "queue", "evolve"],
             env={**os.environ, "OIP_ASOF": NEXT},
             check=True,
         )
         run("restart", "nginx")
+        run("exec", "-T", "daily", "python", "-m", "oip.daily", "run", "--date", NEXT)
         wait(lambda: guest_ready(env["OIP_PORT"]))
 
     exercise(

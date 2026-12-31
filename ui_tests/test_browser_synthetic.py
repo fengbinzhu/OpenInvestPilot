@@ -340,7 +340,7 @@ def test_workflow(site, browser_page):
     shared = download(p, "curve")
     assert shared[0][:2] == ["Date", "NAV"] and shared[-1][0] == "2025-03-14"
     assert "sz.000001" in download(p, "held")[1]
-    find('[onclick="backendAction(openPaper)"]').click()
+    find('[onclick="trialAction(openPaper)"]').click()
     expect(find("#paperPreview")).to_contain_text("Historical max drawdown")
     assert p.evaluate(
         "Number($('paperForm').dataset.drawdown) === activeRun.result.metrics.full.max_drawdown"

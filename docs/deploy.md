@@ -1,23 +1,27 @@
-# Linux 部署指南 · 1.0.0-rc1
+# Linux 部署准备
 
-先完成[服务器清单](server-checklist.md)，阅读[已知限制](known-issues.md)和[验收记录](acceptance.md)。适用范围是受控试用。正式域名、证书、外部数据授权与开放范围由负责人确认。
+本次仅维护文件，未在服务器启动 Docker 或正式部署。先完成[服务器检查表](server-checklist.md)。Windows 可作为浏览器客户端，不能直接运行当前的 Linux 原生回测。旧引擎的部署配置不再适用。
 
-本地用 Docker Desktop 的 Linux 容器验证了下述 Compose 组合、升级、服务和转储流程。**本页 Bash 函数、`/srv` 路径、正式 80/443、密码生成、管理员交互、旧卷改权和定时任务是服务器示例，未在目标主机执行**。实际本地命令见验收记录。不要将 `deploy/acceptance.yml` 用于生产。
+## 平台、文件和挂载
 
-## 准备
+镜像基于 `python:3.13-slim-trixie`，目标 `linux/amd64`。两份原生库的 ELF 版本依赖上限分别为 GLIBC 2.30 和 2.34，镜像显式安装 `libgcc-s1` 与时区数据。必须在目标主机验证原生导入、文件权限和 Landlock。不要把引擎、行情或策略私有材料放入镜像构建上下文。
 
-使用 Docker Engine 和 Compose v2，需支持卷的 `subpath`、`!reset` 和 `!override`。本地验证版本为 28.3.3 和 2.39.2。检查镜像源、时钟、磁盘、网络和 Docker 权限，只向获准访问者开放 80/443。为 4 GiB、2 核的 worker 另留数据库、应用和系统资源。
-
-| 位置 | 内容和权限 |
+| 路径 | 用途 |
 | --- | --- |
-| `/srv/oip/app` | 审核后的代码，在此执行命令 |
-| `/srv/oip/service.env` | 仅部署人可读。配置项、默认值及来源见[清单](server-checklist.md) |
-| `/srv/oip/market` | 完整行情，UID 10001 只读，见[数据接口](strategy-interface.md) |
-| `/srv/oip/private` | 经审核的外部策略及资料，仅导入时只读挂载 |
-| `/srv/oip/certs` | fullchain.pem 和 privkey.pem，私钥仅部署人及 nginx 用户可读 |
-| `/srv/oip/backup`、`/srv/oip/keys` | UID 10001 可写的备份暂存区和单独保管的只读密钥。不要将两者一起归档 |
+| `/pan1/web/OpenInvestPilot` | 公开仓库，构建上下文由白名单限制 |
+| `/pan1/web/service.env` | 受限服务配置，权限 600，不写入版本库 |
+| `/pan1/web/engine/<内容哈希>` | 挂载选定版本到同名哈希目录。只读，缺少或损坏时拒绝启动 |
+| `/pan1/{AShare,AShareETF}/data/cache`、两份 `data/raw/trade_calendar.csv` | 四个独立的只读挂载。禁止把整个数据根或采集代码交给计算进程 |
+| `/pan1/{AShare,AShareETF}/strategy/library` | 只有一次性 `migrate` 服务以只读方式取得。其他服务没有原始库挂载 |
+| `/pan1/web/stacks/<项目名>/database` | 自带 MySQL 的专用数据目录 |
+| 同项目下 `strategies` | 版本文件、各版本 `runs` 结果、`media` 上传和自我进化中间文件，须与数据库一起备份 |
+| 同项目下 `backups` | 仅在备份和恢复时按需挂载，密钥分开保存 |
+| 同项目下 `logs`、`workerlogs`、`cache` | 服务日志、计算日志和可再生的缓存。临时目录为各服务私有内存盘 |
+| 同项目下 `inbox`、`outbox` | 独占交接槽，调度端只写入本次版本，计算端读取单个输入，结果交回后清理 |
 
-自带 MySQL 使用 database 卷。strategies 卷含源码、运行结果、论坛附件和自进化文件，须与数据库同时备份。cache 可重建，logs、workerlogs 保存日志，inbox、outbox 只做任务交接。离线工具在 logs 卷暂存数据，空间要求见[运维手册](operations.md)。固定项目名并记录对应卷。
+先在主机上准备上述空目录并分配最小权限。应用使用 UID/GID 10001，数据库目录由镜像的 mysql 用户独占。静态文件须对 nginx 用户可读，行情、预组装引擎和相应日历对计算服务只读。不要递归改变原始目录的权限。计算服务无网、无数据库凭据、无完整策略卷。管理 API 与调度进程为受信组件，不在这些进程运行用户策略。
+
+`/pan1/web` 应在数据盘上。若将来使用 Docker，还应提前确认 Docker 的镜像、构建缓存和容器日志存储位置，避免系统盘写满。不要在行情更新时间段启动全量计算。
 
 ## 两种数据库方式
 
@@ -25,7 +29,7 @@
 
 | 使用者 | 默认账号 | 专用库权限 |
 | --- | --- | --- |
-| migrate（Alembic 升级、初始模板） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
+| migrate（Alembic 升级、官方目录登记） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
 | API、queue、daily、evolve、mail 及逻辑导入导出 | oip | SELECT、INSERT、UPDATE、DELETE |
 
 自带服务只挂在 internal 网络。六个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
@@ -59,43 +63,25 @@ SHOW GRANTS FOR 'oip_migrate'@'%';
 
 ## 构建和首启
 
-以下为自带库首次配置示例。已有环境不能重新生成数据库密码。保持受限环境文件在仓库外。发布新版本时换用新镜像标签并更新提交号，保留旧标签供回退。
+先在受控环境执行[组装与核验](dev-setup.md)。在独立配置中设置 `OIP_ENGINE_HASH` 为引擎路径最后的 64 位目录名。不要把 `OIP_ENGINE_DIR` 当作主机整棵引擎仓库来挂载。迁移程序会完成 Alembic 升级和官方库的幂等登记。升级已有项目务必先停写、备份、核实权限及迁移版本。
+
+在服务配置中单独注入业务、迁移、数据库初始化和会话所需的不同凭据。启用 HTTPS 时设置 `OIP_COOKIE_SECURE=1` 与 `OIP_CERT_DIR`。AI、邮箱、验证及登录服务可保持关闭。禁止把带有实际值的 Compose 渲染结果保存或贴到工单。
+
+以下是以后经批准部署时使用的命令示例。自带库需支持卷内单文件 subpath。外部库在基础配置之后叠加 `-f deploy/external-mysql.yml`。生产覆盖文件的主机端口也仅绑定到回环地址。
 
 ```bash
-cd /srv/oip/app
-umask 077
-test ! -e /srv/oip/service.env && cat > /srv/oip/service.env <<EOF
-MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)
-MYSQL_PASSWORD=$(openssl rand -hex 32)
-MYSQL_MIGRATE_PASSWORD=$(openssl rand -hex 32)
-OIP_SECRET_KEY=$(openssl rand -hex 32)
-OIP_ENV=production
-OIP_COOKIE_SECURE=1
-OIP_SHA=$(git rev-parse HEAD)
-OIP_IMAGE=oip-release:$(git rev-parse --short HEAD)
-OIP_DATA_DIR=/srv/oip/market
-OIP_CERT_DIR=/srv/oip/certs
-EOF
-dc() { docker compose -p oip --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
-# 使用外部库时，改用下面的函数并配置外部库字段。
-# dc() { docker compose -p oip --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml "$@"; }
-dc config -q
+cd /pan1/web/OpenInvestPilot
+dc() { docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
+dc config --quiet
 dc build api
-dc up -d --wait mysql  # 外部库跳过
-dc run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini upgrade head
-dc run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini check
-```
-
-**迁移或恢复时在此停下**，按[运维手册](operations.md)使用未 seed 的空库和空策略卷。新安装或核对通过后再执行下述操作。不要打印完整 Compose 配置或容器环境。
-
-```bash
+dc up -d --wait mysql
+dc run --rm --no-deps -T migrate python scripts/seed_official.py --check
 dc up -d --wait
-dc ps -a
-dc run --rm --no-deps api python -m oip.admin local_operator --create
 dc exec -T daily python -m oip.daily run
+dc ps -a
 ```
 
-migrate 自动升级并登记内置模板，正常退出码为 0。自带库有八个常驻服务，外部库有七个，均应 healthy。已有用户授权去掉 `--create`，撤销用 `--revoke`。核对 `/api/health`、`/api/daily` 和 `/api/version` 的有效日、待补日期和提交号，检查 HTTPS 跳转与 Cookie。对照[账号和登录](sign-in.md)及 [AI 对话](ai-chat.md)按需启用服务。
+自带 MySQL 的 CA 由数据库首次启动生成，首次使用前须执行 `dc up -d --wait mysql`，再启动依赖它的检查或迁移。若要导入旧库，按[运维手册](operations.md)单独建表并导入，完成核对前不能 seed。验收覆盖文件 `deploy/acceptance.yml` 仅用于独立测试项目，替换全部真实市场与原始库挂载，使用显式的合成样例登记。
 
 ### 邮件和人机验证
 
@@ -127,27 +113,22 @@ dc exec -T mail python -m oip.mail --test "${recipient:?必须填写收件人}" 
 
 本地服务和两份 nginx 配置均以 `font/woff2` 提供字体。带内容哈希的 WOFF2 使用 `Cache-Control: public, max-age=31536000, immutable`。`fonts.css`、其他网页文件和首页使用 `no-cache`，每次访问都要校验。检查 HTTP 或 HTTPS 响应时确认 `X-Content-Type-Options: nosniff` 仍在。
 
-## 先检查再导入
+## 资源和隔离
 
-默认发现方式沿用 `time/*.py`、`cross/*.py`、根目录 Python 文件、一级子目录的 `strategy.py` 和父目录 `strategy_*.py`。父目录也要受信任。可用 `OIP_PROFILE_DIR` 另给同名 JSON 资料。`--check` 只读静态校验，不连接数据库，不安装、不执行策略。逐项列出 OK、SKIP 及原因、ERROR 与行号。没有有效策略或存在错误时返回非零。
+实测全市场单个计算进程的 RSS 约 3.6 GiB，双任务合计峰值约 6.9 GiB。旧的 4 GiB 服务上限只为解释器、文件映射、输出和监控留下很少余量。Linux 子进程默认 RSS 4,608 MiB，另设 6,912 MiB 虚拟地址空间上限。服务设置按 14 GiB 无交换空间的主机估算，实际容器仍需压测。
 
-服务器布局不同时把 JSON 清单放在仓库外，例如 `/srv/oip/private/import.json`。文件、资料和可选参数路径都相对 `--source`，只处理列出的文件。拒绝绝对路径、上级路径、越界链接和重复 id 或代码文件。
+| 服务 | 内存上限 MiB |
+| --- | ---: |
+| 单槽禁网 worker | 5,632 |
+| API，默认两个进程 | 1,792 |
+| daily | 1,536 |
+| MySQL | 1,408 |
+| queue | 768 |
+| evolve | 640 |
+| mail | 256 |
+| nginx | 192 |
+| 一次性 migrate | 896 |
 
-```json
-[{"id":"stable-key","file":"team/a/main.py","profile":"notes/a.json","version":"meta/a.json","params":"inputs/a.json"}]
-```
+常驻合计 12,224 MiB。不要水平扩容同一个交接槽。daily 每个交易日上海时间 19:30 开始，等待双市场清单，详见[盘后更新](daily.md)。首次初始化手动发布最新可用日。队列、每日发布和进化都经 `OIP_DISPATCH=offline` 交给同一个受限计算服务。
 
-仅 `id`、`file` 必填。稳定 id 用来生成项目编号。切换旧布局时用原文件相对于源目录父级的路径作为 id，分隔符用 `/`。同一项目相同输入重复导入复用版本，代码和参数等输入变化创建新版本。确定名称可写入版本文件的 name。确认资料公开范围、样本外起点和代码可见性后再导入。以下 Linux 挂载示例未在目标主机执行，使用默认布局时去掉 `--manifest`。
-
-```bash
-official() { dc run --rm --no-deps -T -v /srv/oip/private:/import:ro -e OIP_OFFICIAL_DIR=/import/source api python scripts/seed_official.py --source /import/source --manifest /import/import.json "$@"; }
-official --check
-official
-dc exec -T daily python -m oip.daily run
-```
-
-## 盘后与隔离
-
-daily 默认 watch，行情完整交付后自动处理，生产留空 OIP_ASOF。若改用主机定时任务，停用 watch，按服务器时区执行 `dc run --rm --no-deps daily python -m oip.daily run`，确保 queue 和 worker 在线。
-
-queue、daily、evolve 通过 inbox 交给单槽 worker。worker 以 UID 10001 运行，禁网、只读根目录，只读挂载行情与 inbox，可写缓存、独立日志和 outbox。它不挂载密钥、数据库、策略总目录或 Docker 套接字。不要扩容共用同一交接卷的 worker。API 和 evolve 需要访问获准使用的模型服务。mail 连接 private 和 front，只读挂载自带库 CA 并写独立日志文件。daily 不直接发信。生产出口按主机防火墙策略限制。
+验收只在一次性环境进行。正式开放前应在目标容器和内核上完成隔离测试，包括只读挂载、禁止访问相邻版本、清除遗留输入、拒绝联网、超时、取消与资源限制。Landlock 缺失时应拒绝计算，不能通过移除限制来绕过。仍须评审容器边界、系统调用限制、备份恢复与对外访问政策。

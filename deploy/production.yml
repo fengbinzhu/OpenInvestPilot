@@ -1,4 +1,6 @@
 services:
+  worker:
+    environment: {OIP_ENV: production}
   migrate:
     environment: {OIP_ENV: production}
   queue:
@@ -14,7 +16,7 @@ services:
       OIP_ENV: production
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:?require secure cookies}
   nginx:
-    ports: !override ["80:8080", "443:8443"]
+    ports: !override ["127.0.0.1:80:8080", "127.0.0.1:443:8443"]
     volumes:
       - ./nginx-tls.conf:/etc/nginx/nginx.conf:ro
       - ${OIP_CERT_DIR:?set OIP_CERT_DIR}:/certs:ro

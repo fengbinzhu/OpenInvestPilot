@@ -1068,7 +1068,7 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 #feedbackList>h3{margin:34px 0 14px}
 /* Password sign-in, email verification and linked accounts */
 #modal:has(.authBox){
- width:min(420px,92%);max-height:calc(var(--auth-height,100dvh) - 32px);
+ width:min(420px,92%);max-height:calc(min(100dvh,var(--auth-height,100dvh)) - 32px);
  top:var(--auth-top,0px);bottom:calc(100dvh - var(--auth-height,100dvh) - var(--auth-top,0px));
  overflow:auto;overscroll-behavior:contain
 }
