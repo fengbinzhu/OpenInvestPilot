@@ -97,7 +97,11 @@ x-probe: &probe
   timeout: 4s
   retries: 12
   start_period: 10s
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
 x-app: &app
+  logging: *logging
   image: ${OIP_IMAGE:-oip-release:rc1}
   platform: linux/amd64
   user: "10001:10001"
@@ -140,6 +144,7 @@ x-scheduler: &scheduler
 
 services:
   mysql:
+    logging: *logging
     mem_limit: 1408m
     image: mysql:8.4
     user: mysql
@@ -316,6 +321,7 @@ services:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","worker"]
   nginx:
+    logging: *logging
     mem_limit: 192m
     image: nginx:alpine
     user: nginx
