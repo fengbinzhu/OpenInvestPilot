@@ -43,6 +43,14 @@ transfer verify_migration
 
 图片和已发布的音视频文件保存在策略目录的 `media` 子目录，随目录迁移备份。历史音视频支持分段读取和删除。总限额 `OIP_MEDIA_TOTAL_MB` 默认 5120 MiB，每用户滚动 24 小时 100 MiB。达到上限后已有附件仍可查看。上传满 24 小时仍未发帖的附件在后续上传时回收。每个连接下载首个 MiB 后，nginx 将下载速度限制为每秒 1 MiB。
 
+## 代理和 API 重建
+
+两个 Nginx 配置都在页面、API、重定向和错误响应上拒绝被嵌入其他页面。CSP 只增加 `frame-ancestors 'none'`，不限制网页内部加载 Turnstile 或跳转到授权方。API 响应采用 `no-referrer`，普通页面用 `strict-origin-when-cross-origin`。保留退订页本身的脚本、表单和样式限制。Nginx 不发送版本号，访问日志不包含查询参数。
+
+重建 API 后，Nginx 使用 Docker 内置 DNS 重新解析服务名 `api`，成功解析缓存 5 秒，单次查询超时 2 秒。容器离线和 DNS 切换期间可能短暂返回 502。待 `api` 健康后访问 `/api/health` 确认恢复，无需重启代理。仅修改 Nginx 配置本身时才需要验证配置并重新加载。
+
+在已准备依赖和引擎的 Linux CPython 3.13 虚拟环境中执行 `python scripts/check_proxy_recreation.py`，需要 Docker 权限及本地缓存的 `python:3.13-slim-trixie` 和 `nginx:alpine`。该检查在内部网络用临时自签证书和合成 SQLite 启动 API，更换容器 IP，核对版本、健康、授权回调及退订响应，不发布宿主机端口。
+
 ## 管理员权限
 
 在受控终端按已验证邮箱授权或撤权。请使用可信终端输入，避免将实际地址写入命令历史，运行时本机进程参数仍可能被有权限的用户看到。正式环境在 API 容器内使用同一命令。
@@ -125,4 +133,4 @@ fresh run --rm --no-deps -T -v /pan1/web/import:/source:ro -e OIP_SOURCE_URL=sql
 
 ## 密钥轮换
 
-通知用户重新登录，停止 API 和 mail，使用密码管理器或 openssl rand -hex 32 生成新 OIP_SECRET_KEY，原子替换受限 env 文件并重新创建所有 API 和 mail 实例，随后重启 nginx。验证旧 Cookie 返回 401，新登录可用。旧验证码及退订链接也会失效，不要回滚到旧密钥。单独轮换数据库密码必须先在 MySQL 内更新对应账号，不能只改 env。证书轮换后检查 nginx 配置并重新加载。
+通知用户重新登录，停止 API 和 mail，使用密码管理器或 openssl rand -hex 32 生成新 OIP_SECRET_KEY，原子替换受限 env 文件并重新创建所有 API 和 mail 实例，Nginx 将自动重新解析 API 地址。验证旧 Cookie 返回 401，新登录可用。旧验证码及退订链接也会失效，不要回滚到旧密钥。单独轮换数据库密码必须先在 MySQL 内更新对应账号，不能只改 env。证书轮换后检查 nginx 配置并重新加载。

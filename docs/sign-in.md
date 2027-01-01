@@ -20,7 +20,7 @@
 
 在 Turnstile 创建站点并登记允许的实际主机名。将 `OIP_PUBLIC_URL` 设为站点根地址。`OIP_TURNSTILE_SITE` 是公开站点密钥，`OIP_TURNSTILE_SECRET` 只交给 API，两项一起填写或一起留空。浏览器和 API 需允许通过 HTTPS 访问 `challenges.cloudflare.com`。
 
-密码登录、注册和发码（包括登录后绑定）分别校验 `login`、`register` 和 `send_code`，核对主机名。令牌只能用一次。验证失败或服务不可达都要重新验证。临时关闭时同时清空两项，执行 `dc up -d --no-deps --force-recreate api` 和 `dc restart nginx`，保留登录限速。服务恢复后填回密钥并重新创建 API。
+密码登录、注册和发码（包括登录后绑定）分别校验 `login`、`register` 和 `send_code`，核对主机名。令牌只能用一次。验证失败或服务不可达都要重新验证。临时关闭时同时清空两项，执行 `dc up -d --no-deps --force-recreate api`，保留登录限速。Nginx 会通过 Docker DNS 重新解析 API 地址。服务恢复后填回密钥并重新创建 API。
 
 本机验收用 `scripts/account_preview.py` 的假组件、假校验服务和假 SMTP。生产环境拒绝[官方测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)。服务端按 [Siteverify 说明](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)校验，并在数据库中短期保留已用令牌摘要。
 

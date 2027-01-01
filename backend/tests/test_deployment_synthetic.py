@@ -148,7 +148,14 @@ def test_real_ip_only_trusts_cloudflare():
 
 class EchoVisitor(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
+        self.send_response(401 if self.path == "/api/me" else 200)
+        self.send_header("X-Synthetic-URI", self.path)
+        if self.path.startswith("/api/mail/unsubscribe"):
+            self.send_header(
+                "Content-Security-Policy", "form-action 'self'; frame-ancestors 'none'"
+            )
+            self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
         for name in ("X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP"):
             self.send_header(name, self.headers.get(name, "missing"))
         self.end_headers()
@@ -279,6 +286,22 @@ def test_nginx_edge_and_direct_clients(tmp_path):
                 )
                 res = conn.getresponse()
                 res.read()
+                assert res.headers["Server"] == "nginx"
+                assert res.headers["X-Frame-Options"] == "DENY"
+                assert "frame-ancestors 'none'" in res.headers.get_all(
+                    "Content-Security-Policy"
+                )
+                expected = (
+                    "no-referrer"
+                    if path.startswith("/api/")
+                    else "strict-origin-when-cross-origin"
+                )
+                assert res.headers.get_all("Referrer-Policy") == [expected]
+                assert res.headers["X-Content-Type-Options"] == "nosniff"
+                if secure:
+                    assert (
+                        res.headers["Strict-Transport-Security"] == "max-age=31536000"
+                    )
                 return res
             finally:
                 conn.close()
@@ -305,6 +328,34 @@ def test_nginx_edge_and_direct_clients(tmp_path):
             )
             assert res.status == 308
             assert res.headers["Location"] == "https://openinvestpilot.ai/hello?demo=1"
+        for path, code in [
+            ("/", 200),
+            ("/privacy", 200),
+            ("/terms", 200),
+            ("/web/main.js", 200),
+            ("/web/unknown", 404),
+            ("/api/me", 401),
+        ]:
+            response = request("127.0.0.1", "192.0.2.11", path)
+            assert response.status == code
+            if path == "/":
+                assert response.headers.get_all("Content-Security-Policy") == [
+                    "frame-ancestors 'none'"
+                ]
+        for path in [
+            "/api/auth/google/callback?state=demo%2B1",
+            "/api/ai/openrouter/callback?state=demo%2B1",
+            "/api/mail/unsubscribe?token=demo%2B1",
+        ]:
+            response = request("127.0.0.1", "192.0.2.11", path)
+            assert (
+                response.status == 200 and response.headers["X-Synthetic-URI"] == path
+            )
+            if "unsubscribe" in path:
+                assert any(
+                    "form-action 'self'" in csp
+                    for csp in response.headers.get_all("Content-Security-Policy")
+                )
         login = "/api/auth/login"
         assert request("127.0.0.2", "192.0.2.9", login).status == 200
         for i in range(18):
@@ -313,7 +364,7 @@ def test_nginx_edge_and_direct_clients(tmp_path):
         assert direct.status == edge.status == 429
         assert request("127.0.0.2", "192.0.2.10", login).status == 200
     log = (tmp_path / "access.log").read_text()
-    assert "demo=1" not in log
+    assert "demo=1" not in log and "demo%2B1" not in log
     assert "198.51.100.4 [" in log and "127.0.0.1 [" in log
 
 
