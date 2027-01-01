@@ -147,3 +147,39 @@ async def test_privacy_describes_both_lifetimes(locale):
             ]
         ):
             assert text in doc
+
+
+async def test_admin_by_verified_mail_normalizes_and_never_creates():
+    creds = credentials()
+    address = creds["username"] + "@example.test"
+    async with client() as c:
+        assert (await create_legacy(c, creds)).status_code == 201
+        async with Session.begin() as db:
+            user = await db.scalar(select(User).filter_by(username=creds["username"]))
+            user.email = address
+            ident = user.id
+        assert await cli("--email", address) != 0
+        assert (await c.get("/api/me")).status_code == 200
+        async with Session.begin() as db:
+            saved = await db.get(User, ident)
+            assert not saved.is_admin
+            saved.email_verified = now()
+        assert await cli("--email", " " + address.upper() + " ") == 0
+        assert (await c.get("/api/me")).status_code == 401
+        async with Session() as db:
+            assert (await db.get(User, ident)).is_admin
+            count = len(list(await db.scalars(select(User.id))))
+        await relogin(c, creds)
+        assert await cli("--revoke", "--email", address) == 0
+        assert (await c.get("/api/me")).status_code == 401
+        missing = "unknown-" + address
+        for params in (
+            ("--email", missing),
+            ("--email", "invalid"),
+            ("--create", "--email", missing),
+            (creds["username"], "--email", address),
+        ):
+            assert await cli(*params) != 0
+        async with Session() as db:
+            assert not (await db.get(User, ident)).is_admin
+            assert len(list(await db.scalars(select(User.id)))) == count
