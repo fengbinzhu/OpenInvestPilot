@@ -416,6 +416,57 @@ def test_fixed_market_strip_and_sector(site, browser_page):
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 
+@pytest.mark.parametrize(
+    "browser_page", [{}, {"is_mobile": True, "has_touch": True}], indirect=True
+)
+def test_quote_arrival_preserves_focused_metric(site, browser_page):
+    """Hold a response until focus (or a tap) has opened the placeholder's hint."""
+    url, _ = site
+    p = browser_page
+    mobile = p.evaluate("navigator.maxTouchPoints > 0")
+    p.set_viewport_size({"width": 390 if mobile else 1440, "height": 870})
+    p.add_init_script("""
+      localStorage.setItem('oip-language','zh-CN');
+      const network=window.fetch;
+      window.fetch=async (input,opts)=>{
+        const response=await network(input,opts);
+        if(new URL(input,location.href).pathname==='/api/markets/SH.603409/bars')
+          await new Promise(resolve=>window.releaseQuote=resolve);
+        return response;
+      };
+    """)
+    p.goto(url + "/#Markets/SH.600036")
+    f = p.locator
+    pe = f('[data-field="pe_ttm"]')
+    expect(pe.locator("b")).to_have_text("68.44")
+    pe.evaluate("""el=>{
+        window.keptMetric=el;
+        window.keptFields=[...document.querySelectorAll('.mkDatum')];
+    }""")
+    if mobile:
+        f("#mkSearch").tap()
+    f('[data-code="SH.603409"]').click()
+    p.wait_for_function("!!window.releaseQuote")
+    expect(pe.locator("b")).to_have_text("—")
+    if mobile:
+        pe.tap()
+    else:
+        pe.focus()
+    expect(pe).to_be_focused()
+    expect(f("#hint")).to_be_visible()
+    p.evaluate("""()=>{
+        window.keptTip=document.getElementById('hint');
+        window.releaseQuote();
+    }""")
+    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.603409")
+    expect(pe).to_be_focused()
+    expect(f("#hint")).to_have_text("公司近一年亏损或暂无数据")
+    assert pe.evaluate("""el=>el===keptMetric && keptTip===document.getElementById('hint')
+        && keptTip.textContent===el.getAttribute('aria-description')
+        && el.dataset.tip===keptTip.textContent && keptFields.every(n=>n.isConnected)""")
+    expect(f("#hint")).to_be_visible()
+
+
 def test_market_intraday_and_five_day_modes(site, browser_page):
     url, _ = site
     p = browser_page

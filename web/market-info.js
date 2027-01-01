@@ -42,7 +42,7 @@ export function showNumbers(quote,market,stats={}){
     low:[tr('Low','最低'),tr('Lowest traded price this session.','该交易日的最低成交价。')],
     amount:[tr('Value','成交额'),tr('Total value traded this session, in CNY.','该交易日所有成交的总金额，单位为元。')],
     market_cap:[tr('Mkt cap','总市值'),tr('All shares valued at the closing price, in CNY.','按收盘价计算的全部股份价值，单位为元。')],
-    pe_ttm:[tr('P/E TTM','市盈率 TTM'),stats.pe_ttm>0?
+    pe_ttm:[tr('P/E TTM','市盈率 TTM'),quote.price==null||stats.pe_ttm>0?
       tr('Market value divided by earnings over the last four quarters.','总市值是最近四个季度净利润的多少倍。'):
       tr('The company reported a loss over the past year or data is unavailable.','公司近一年亏损或暂无数据')],
     size:[tr('Assets','规模'),tr('Total assets of the fund, in CNY.','基金资产总规模，单位为元。')],
@@ -56,7 +56,7 @@ export function showNumbers(quote,market,stats={}){
     nav:[tr('NAV','单位净值'),tr('Net assets per fund share, in CNY.','每份基金对应的净资产，单位为元。')],
     volume_ratio:[tr('Vol ratio','量比'),tr('Volume relative to the average of the previous five sessions.','该交易日成交量是此前五个交易日平均成交量的多少倍。')],
   };
-  function stat(key){
+  function updateStat(el,key){
     const [label,hint]=fields[key],v=stats[key];
     let text='—',color='';
     if(Number.isFinite(v)&&!(key==='pe_ttm'&&v<=0)){
@@ -68,11 +68,22 @@ export function showNumbers(quote,market,stats={}){
       else if(['turnover','dividend_ttm'].includes(key))text=v.toFixed(2)+'%';
       else text=v.toFixed(key==='nav'?4:2);
     }
-    return `<span class="tip mkDatum" role="note" tabindex="0" data-field="${key}"
-      data-tip="${esc(hint)}" aria-description="${esc(hint)}"><span>${label}</span><b class="${color}">${text}</b></span>`;
+    const value=el.lastElementChild;
+    el.firstElementChild.textContent=label;
+    value.textContent=text;
+    value.className=color;
+    updateHint(el,hint);
   }
-  $('mkStats').innerHTML=['open','high','low','amount',...(fund?['size','premium']:['market_cap','pe_ttm'])].map(stat).join('');
-  $('mkExtra').innerHTML=(fund?['turnover','nav','volume_ratio']:['turnover','float_cap','pb','dividend_ttm','volume_ratio']).map(stat).join('');
+  function fill(host,keys){
+    const cells=host.children;
+    if(cells.length!==keys.length||keys.some((k,i)=>cells[i].dataset.field!==k)){
+      if(host.contains(tipFor))hideTip();
+      host.innerHTML=keys.map(key=>`<span class="tip mkDatum" role="note" tabindex="0" data-field="${key}"><span></span><b></b></span>`).join('');
+    }
+    keys.forEach((key,i)=>updateStat(cells[i],key));
+  }
+  fill($('mkStats'),['open','high','low','amount',...(fund?['size','premium']:['market_cap','pe_ttm'])]);
+  fill($('mkExtra'),fund?['turnover','nav','volume_ratio']:['turnover','float_cap','pb','dividend_ttm','volume_ratio']);
   const context=$('mkContext'),group=stats.industry;
   context.textContent='';
   if(!fund&&group){

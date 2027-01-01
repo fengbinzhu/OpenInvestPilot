@@ -88,6 +88,14 @@ function showTip(el,pin=false){
   (el.closest('dialog')||document.body).append(box);
   positionTip(box);
 }
+// Update the open tooltip in place, including a pinned touch or keyboard hint.
+function updateHint(el,text){
+  el.dataset.tip=text;
+  el.setAttribute('aria-description',text);
+  if(tipFor!==el)return;
+  const box=$('hint');
+  if(box){box.textContent=text;positionTip(box)}
+}
 function tipTarget(e){
   const el=e.target.closest?.('[data-tip],.ib[title],.round[title],.sceneBtn[title]');
   if(el?.title){el.dataset.tip=el.title;if(!el.getAttribute('aria-label'))el.setAttribute('aria-label',el.title);el.removeAttribute('title')}
