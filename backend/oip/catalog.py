@@ -110,28 +110,16 @@ STOCKS = {
 def listings():
     result = {}
     for key, (cn, en, pool, pool_en, risk, risk_en) in STOCKS.items():
-        for period, suffix, suffix_en, cadence, cadence_en in (
-            (
-                "1d",
-                "每日",
-                "Daily",
-                "每个交易日收盘后重新选股",
-                "It reviews holdings after each trading day",
-            ),
-            (
-                "5d",
-                "5日",
-                "5-day",
-                "按五个交易日的周期分批调整，每天都可能有买卖",
-                "It rotates holdings in stages over five trading days, so trades can occur daily",
-            ),
+        for period, suffix, suffix_en in (
+            ("1d", "每日", "Daily"),
+            ("5d", "5日", "5-day"),
         ):
             result[f"{key}_{period}"] = Listing(
                 "AShare",
                 f"{cn}多因子·{suffix}",
                 f"{en} Multi-Factor · {suffix_en}",
-                f"综合多项市场信号，在{pool}中挑选相对占优的股票。{cadence}，{risk}。",
-                f"Combines market signals to select among {pool_en}. {cadence_en}, and {risk_en}.",
+                f"综合多项市场信号，在{pool}中挑选相对占优的股票。{risk}。",
+                f"Combines market signals to select among {pool_en}. {risk_en[0].upper()}{risk_en[1:]}.",
                 "多因子选股",
                 "Multi-factor stock selection",
                 "cross_sectional",
@@ -150,8 +138,8 @@ FUNDS = {
         "Permanent Portfolio",
         "资产配置",
         "Asset allocation",
-        "用不同资产的 ETF 分散风险，每月末将组合调回预定配置。多类资产同时下跌时，分散投资仍会亏损。",
-        "Spreads exposure across asset classes through ETFs and restores the allocation at month-end. Several asset classes can fall together.",
+        "用不同资产的 ETF 分散风险，将组合调回预定配置。多类资产同时下跌时，分散投资仍会亏损。",
+        "Spreads exposure across asset classes through ETFs and restores the allocation. Several asset classes can fall together.",
     ),
     "contrarian_mr_alloc": (
         "cross_sectional",
@@ -159,8 +147,8 @@ FUNDS = {
         "Contrarian Reversion",
         "资产配置",
         "Asset allocation",
-        "每月末比较不同资产 ETF 的近期表现，寻找落后品种的修复机会。弱势延续时，过早买入可能扩大亏损。",
-        "Reviews ETFs across asset classes at month-end for a potential recovery in laggards. Buying too early can deepen losses if weakness persists.",
+        "比较不同资产 ETF 的近期表现，寻找落后品种的修复机会。弱势延续时，过早买入可能扩大亏损。",
+        "Reviews ETFs across asset classes for a potential recovery in laggards. Buying too early can deepen losses if weakness persists.",
     ),
     "core_satellite_vg": (
         "cross_sectional",
@@ -168,8 +156,8 @@ FUNDS = {
         "Core and Satellite",
         "资产配置",
         "Asset allocation",
-        "以核心 ETF 持仓为基础，每周末调整用于争取额外收益的搭配。市场风格反转时，搭配部分可能拖累表现。",
-        "Pairs a core ETF allocation with smaller positions reviewed at the end of each trading week. A change in market leadership can hurt those positions.",
+        "以核心 ETF 持仓为基础，搭配其他品种争取额外收益。市场风格反转时，搭配部分可能拖累表现。",
+        "Pairs a core ETF allocation with smaller positions to seek additional returns. A change in market leadership can hurt those positions.",
     ),
     "equity_alpha_bond_defense": (
         "cross_sectional",
@@ -177,8 +165,8 @@ FUNDS = {
         "Equity and Bond Allocation",
         "资产配置",
         "Asset allocation",
-        "在股票和债券 ETF 之间分配资金，按三个交易日的周期分批调整，兼顾增长与防守。股债同跌时，债券也难以抵消损失。",
-        "Balances equity and bond ETFs in stages over three trading days. Bonds may offer little protection if both markets decline.",
+        "在股票和债券 ETF 之间分配资金，兼顾增长与防守。股债同跌时，债券也难以抵消损失。",
+        "Balances equity and bond ETFs. Bonds may offer little protection if both markets decline.",
     ),
     "global_dual_momentum": (
         "cross_sectional",
@@ -186,8 +174,8 @@ FUNDS = {
         "Global Dual Momentum",
         "轮动",
         "Rotation",
-        "每月末结合自身趋势和相对强弱，在跟踪不同市场的 ETF 中轮动。行情突然反转或汇率波动都可能带来损失。",
-        "Reviews ETFs across markets at month-end using their own trends and relative strength. Sudden reversals or currency swings can hurt returns.",
+        "结合自身趋势和相对强弱，在跟踪不同市场的 ETF 中轮动。行情突然反转或汇率波动都可能带来损失。",
+        "Reviews ETFs across markets using their own trends and relative strength. Sudden reversals or currency swings can hurt returns.",
     ),
     "global_slope_r2": (
         "cross_sectional",
@@ -195,8 +183,8 @@ FUNDS = {
         "Global Trends",
         "轮动",
         "Rotation",
-        "每周末比较不同市场 ETF 的上涨方向和稳定程度，倾向趋势较稳的品种。震荡行情下可能频繁追涨后回落。",
-        "Compares the direction and consistency of ETF trends across markets at each week-end. Choppy conditions can lead to buying near short-lived peaks.",
+        "比较不同市场 ETF 的上涨方向和稳定程度，倾向趋势较稳的品种。震荡行情下可能频繁追涨后回落。",
+        "Compares the direction and consistency of ETF trends across markets. Choppy conditions can lead to buying near short-lived peaks.",
     ),
     "min_variance_macro": (
         "cross_sectional",
@@ -204,8 +192,8 @@ FUNDS = {
         "Macro Minimum Variance",
         "资产配置",
         "Asset allocation",
-        "每月末根据不同资产 ETF 过去的波动和联动情况调整配置，力求减小整体起伏。市场关系突变时，历史估计可能失准。",
-        "Uses past volatility and co-movement across ETFs to seek a smoother allocation at month-end. Historical relationships may change abruptly.",
+        "根据不同资产 ETF 过去的波动和联动情况调整配置，力求减小整体起伏。市场关系突变时，历史估计可能失准。",
+        "Uses past volatility and co-movement across ETFs to seek a smoother allocation. Historical relationships may change abruptly.",
     ),
     "risk_parity_allweather": (
         "cross_sectional",
@@ -213,8 +201,8 @@ FUNDS = {
         "All-Weather Risk Parity",
         "资产配置",
         "Asset allocation",
-        "每月末调整多类资产 ETF 的比例，尽量让风险由不同资产共同承担。多类资产一起剧烈波动时仍可能出现较大回撤。",
-        "Adjusts a mix of ETFs at month-end to spread risk across asset classes. Simultaneous market shocks can still produce a large drawdown.",
+        "调整多类资产 ETF 的比例，尽量让风险由不同资产共同承担。多类资产一起剧烈波动时仍可能出现较大回撤。",
+        "Adjusts a mix of ETFs to spread risk across asset classes. Simultaneous market shocks can still produce a large drawdown.",
     ),
     "sector_vol_managed": (
         "cross_sectional",

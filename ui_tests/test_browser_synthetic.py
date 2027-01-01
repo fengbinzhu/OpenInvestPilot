@@ -1000,6 +1000,47 @@ def test_scope_filters_and_navigation(site, browser_page):
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 
+def test_rebalance_descriptions(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.goto(url + "/#Explore")
+    expect(page.locator("#pilotRows .planname").first).to_be_visible()
+    descriptions = [
+        ("1d", "每个交易日开盘时调仓", "open of every trading day"),
+        ("3d", "资金分成3份，每天调一份，3日调仓", "3 equal parts"),
+        ("5d", "资金分成5份，每天调一份，5日调仓", "5 equal parts"),
+        (
+            "weekly:last",
+            "每周最后一个交易日收盘后计算，次日开盘调仓",
+            "last trading day of each week",
+        ),
+        (
+            "monthly:last",
+            "每月最后一个交易日收盘后计算，次日开盘调仓",
+            "last trading day of each month",
+        ),
+        ("1d", "每个交易日检查一次，需要买卖时在次日开盘调仓", "only when needed"),
+    ]
+    for lang in ("en", "zh-CN"):
+        page.select_option("#language", lang)
+        expect(page.locator("#pilotRows .planname").first).to_be_visible()
+        for i, (key, cn, en) in enumerate(descriptions):
+            sample = dict(
+                official=True,
+                id="single_broad_timing_510500" if i == 5 else "sample",
+                rebalance_frequency=key,
+                tags=[],
+            )
+            hint, badge, profile = page.evaluate(
+                "v => [cadenceHint(v), cadenceTag(v), plainProfile(v)]", sample
+            )
+            assert hint == cn if lang == "zh-CN" else en in hint
+            assert hint in badge and hint in profile
+            assert (
+                page.evaluate("v => cadenceHint({...v,official:false})", sample) == ""
+            )
+
+
 def test_oos_cohorts_and_markers(site, browser_page):
     url, _ = site
     p = browser_page

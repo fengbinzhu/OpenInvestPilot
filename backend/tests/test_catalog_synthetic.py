@@ -46,6 +46,12 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         entry = await db.scalar(select(Version).where(Version.strategy_id == edited))
         entry.summary = "Custom text"
         entry.tags = ["Custom tag"]
+    assert await refresh_boundaries() == 0
+    async with Session() as db:
+        current = await db.scalar(select(Version).where(Version.strategy_id == changed))
+        custom = await db.scalar(select(Version).where(Version.strategy_id == edited))
+        assert current.summary == CATALOG[changed].summary
+        assert custom.summary == "Custom text"
     assert await seed_library() == await seed_library() == 28
     async with Session() as db:
         items = list(
@@ -132,6 +138,14 @@ def test_labels():
         assert item.localized(item.name, item.summary)["name"] == item.english
         assert item.localized("Custom", "Text")["summary"] == "Text"
         assert len(item.tags) == 2
+        assert not any(
+            term in item.summary
+            for term in ("每日收盘", "每个交易日收盘后重新选股", "每月末", "每周末")
+        )
+        assert not any(
+            term in item.translation
+            for term in ("at month-end", "after each trading day", "at each week-end")
+        )
 
 
 def test_categories_and_bilingual_descriptions():

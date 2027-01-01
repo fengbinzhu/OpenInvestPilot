@@ -131,6 +131,7 @@ async def refresh_boundaries():
             raise ValueError("Expected the complete, installed official catalogue")
         changes = 0
         for _, version in rows:
+            refresh_listing(version, CATALOG[version.strategy_id])
             changes += await apply_boundary(db, version)
         return changes
 

@@ -94,6 +94,7 @@ function plainProfile(v){
   const text=k=>tr(v[k],exampleText[v[k]]||v[k])||'',brief=s=>s.length>160?s.slice(0,160)+'…':s;
   const more=(k,icon)=>text(k)?`<button type="button" class="chip sb" aria-expanded="false" data-text="${esc(text(k))}" data-tip="${esc(brief(text(k)))}" onclick="toggleAbout(this)">${ic(icon)}${fields[k]}</button>`:'';
   return `<div class="about"><p class="lead">${esc(text('summary')||tr('No description yet','暂无说明'))}</p>
+    ${cadenceHint(v)?`<p class="muted rebalanceNote">${esc(cadenceHint(v))}</p>`:''}
     <div class="chips">${more('how_it_works','layers')}${more('highlights','shield')}
      ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.map(tagLabel).join(' · '))):''}
      ${v.oos_start?tip('clock',metricHint('oos'),'chip',esc(v.oos_start)):''}</div>

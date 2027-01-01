@@ -170,9 +170,24 @@ function scopeTag(v){
     :tr('Compare several assets at the same time and select the stronger ones.','同时比较多只标的，选出相对更好的');
  return value?`<span class="scopeLabel" tabindex="0" role="note" aria-description="${esc(help)}" data-tip="${esc(help)}">${value}</span>`:'—';
 }
+function cadenceHint(v){
+ if(!v.official)return '';
+ if(v.id==='single_broad_timing_510500')return tr('Checks each trading day and trades at the next open only when needed.','每个交易日检查一次，需要买卖时在次日开盘调仓');
+ const key=cadenceKey(v);
+ if(key==='1d')return tr('Rebalances at the open of every trading day.','每个交易日开盘时调仓');
+ if(key==='3d'||key==='5d'){
+   const parts=key[0];
+   return tr(`Splits the capital into ${parts} equal parts and rebalances one per trading day over a ${parts}-day cycle.`,`资金分成${parts}份，每天调一份，${parts}日调仓`);
+ }
+ if(key==='weekly:last')return tr('Calculates after the close on the last trading day of each week and rebalances at the next open.','每周最后一个交易日收盘后计算，次日开盘调仓');
+ if(key==='monthly:last')return tr('Calculates after the close on the last trading day of each month and rebalances at the next open.','每月最后一个交易日收盘后计算，次日开盘调仓');
+ return '';
+}
 function cadenceTag(v){
  const key=cadenceKey(v),label=cadenceNames()[key]||{'quarterly:last':tr('Quarter-end','季末'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[key]||key;
- return label?`<span class="cadenceLabel">${esc(label)}</span>`:'—';
+ const hint=cadenceHint(v);
+ const attr=hint?` tabindex="0" role="note" aria-description="${esc(hint)}" data-tip="${esc(hint)}"`:'';
+ return label?`<span class="cadenceLabel"${attr}>${esc(label)}</span>`:'—';
 }
 function strategyBadges(v){
  return `<div class="strategyBadges">${scopeTag(v)}${cadenceTag(v)}</div>`;
@@ -293,7 +308,7 @@ function filterPilots(){
     else if(m&&!m.full)note=tr('Historical record','历史记录');
     else if(m&&!m.oos)note=tr('Full period','全区间');
     else if(m&&!enough)note=tr('Short sample','样本外过短')+' '+m.oos.observations+'/'+m.min_oos_observations;
-    return `<tr onclick="if(!event.target.closest('.tip,.scopeLabel'))showPilot('${v.id}')">
+    return `<tr onclick="if(!event.target.closest('.tip,.scopeLabel,.cadenceLabel[data-tip]'))showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Made from a built-in template, not edited yet','由内置模板生成，尚未修改'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
