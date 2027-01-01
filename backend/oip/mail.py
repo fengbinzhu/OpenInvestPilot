@@ -55,7 +55,7 @@ async def quota(db):
 
 
 def reserve(row):
-    if row.used >= int(os.getenv("OIP_MAIL_DAILY", "500")):
+    if row.used >= int(os.getenv("OIP_MAIL_DAILY", "400")):
         return False
     row.used += 1
     return True

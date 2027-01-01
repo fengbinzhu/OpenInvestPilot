@@ -91,7 +91,7 @@ def validate_mail():
         raise ValueError("Invalid OIP_MAIL_FROM") from None
     for key, default, maximum in (
         ("OIP_MAIL_PORT", "587", 65535),
-        ("OIP_MAIL_DAILY", "500", 2**31 - 1),
+        ("OIP_MAIL_DAILY", "400", 2**31 - 1),
     ):
         try:
             if not 1 <= int(os.getenv(key, default)) <= maximum:

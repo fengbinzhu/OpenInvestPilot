@@ -89,23 +89,36 @@ dc ps -a
 
 生产环境未配置邮件时，注册暂未开放，已有用户仍能登录。开发环境未启用邮件时可用用户名注册。开通前在发信服务商验证发件域名，按服务商提供的记录配置 SPF、DKIM 和 DMARC，检查发件域对齐。先用受控邮箱验证收件、垃圾邮件分类和邮件原文中的认证结果，确认服务商会给[一键退订的两个邮件头](https://www.rfc-editor.org/rfc/rfc8058.html)签 DKIM。参考[邮件发件人指南](https://support.google.com/a/answer/81126?hl=zh-Hans)。
 
+#### Gmail 发信
+
+- **Google Workspace**　使用组织域下已开通 Gmail 的完整发件地址。先确认管理员允许两步验证和应用专用密码。域名的邮件记录不能替代账号授权。请管理员核对自有域的 SPF、DKIM 和 DMARC，发信后检查邮件原文的认证结果。
+- **个人 Gmail**　使用实际的个人 Gmail 完整地址。请在该账号启用两步验证并创建应用专用密码。个人 Gmail 不需要配置网站域名的邮件记录。
+
+两种方式使用相同的 [Gmail SMTP 服务器](https://support.google.com/a/answer/176600?hl=en) 和 [应用专用密码](https://support.google.com/accounts/answer/185833?hl=zh-Hans)。在 `/pan1/web/service.env` 填写下列七项，`OIP_MAIL_FROM` 和 `OIP_MAIL_USER` 必须为同一个完整地址。应用内每日限额先用 400，提供商还可能另设额度。
+
 ```dotenv
-OIP_PUBLIC_URL=https://openinvestpilot.ai
-OIP_MAIL_HOST=smtp.example.net
+OIP_MAIL_HOST=smtp.gmail.com
 OIP_MAIL_PORT=587
 OIP_MAIL_SECURITY=starttls
-OIP_MAIL_FROM=no-reply@openinvestpilot.ai
-OIP_MAIL_DAILY=500
+OIP_MAIL_USER=
+OIP_MAIL_FROM=
+OIP_MAIL_PASSWORD=
+OIP_MAIL_DAILY=400
 ```
 
-另在受限配置里同时填写 `OIP_MAIL_USER`、`OIP_MAIL_PASSWORD`，无认证中继可同时留空。API 和 mail 要能出站访问服务商的 SMTP 端口，通常为 587（`starttls`）或 465（`ssl`），两种方式都验证证书和主机名。生产仅允许本机回环地址用 `none`。日限额按 UTC 统计。调整发信配置后重新创建 api、mail 和 daily，再重启 nginx。
+两个配置文件应为文件所有者私有的普通文件，权限 `600`。含空格、`$`、`#` 等字符的值使用单引号包围，值内的单引号写成 `\'`。不要用 shell 加载配置。工具使用 `check-env.py` 的解析器，只选取需要的字段。试发脚本通过终端隐藏输入收件人，凭据和收件人不会出现在命令行中，不访问数据库，也不消耗应用内配额。
 
 ```bash
-dc up -d --no-deps --force-recreate api mail daily
-dc restart nginx
-read -r -p '测试收件地址 ' recipient
-dc exec -T mail python -m oip.mail --test "${recipient:?必须填写收件人}" --lang zh
+cd /pan1/web
+tools/test-mail.sh
+# 确认收信后，由配置文件所有者执行
+tools/sync-preview-mail.sh
+tools/test-mail.sh preview-mail.env
+./preview-stop.sh
+./preview-start.sh
 ```
+
+预览 API 启动时运行 `/pan1/web/venv/bin/python -IB /pan1/web/tools/mail_tools.py preview-api`，只读取可选的 `/pan1/web/preview-mail.env` 中的 `OIP_MAIL_*` 与 `OIP_TURNSTILE_*`。文件缺失或模板为空时不启用邮件。主机工具由仓库 `deploy/host/` 安装到 `/pan1/web/tools/`，空模板为 `/pan1/web/preview-mail.env.example`。同步只覆盖七个邮件项，保留预览专用的 Turnstile 配置。没有从正式配置复制数据库、会话、Turnstile 或其他字段。任一邮件项缺失时原预览文件保持不变。重启后在预览登录框中点“注册”，收取验证码，设置密码和可选昵称，再用邮箱登录。
 
 试发命令只确认 SMTP 接收，还需检查实际送达。收件服务商的一键退订要能访问公开 HTTPS 的 `/api/mail/unsubscribe`。仅此 POST 可省略 `X-OIP`。人机验证另在 Cloudflare 登记站点主机名，按[登录设置](sign-in.md)同时填写两项密钥，允许 API 和浏览器出站访问 HTTPS 443。
 

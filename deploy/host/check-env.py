@@ -47,25 +47,35 @@ OPTIONAL = {"邮件", "Turnstile", "AI", "Google 登录"}
 EMPTY, OK, BAD = "未填", "已填", "格式不对"
 
 
-def parse(path):
-    info = path.lstat()
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_nlink != 1
-        or stat.S_IMODE(info.st_mode) != 0o600
-        or info.st_size > 65536
-    ):
-        raise ValueError
+def parse(path, *, literals=None):
+    """Read one restricted file, preserving original literals for safe subsets."""
+    with os.fdopen(
+        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+    ) as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_size > 65536
+        ):
+            raise ValueError
+        content = stream.read(65537)
+        after = os.fstat(stream.fileno())
+        if len(content) != info.st_size or info.st_mtime_ns != after.st_mtime_ns:
+            raise ValueError
     allowed = {key for group in GROUPS.values() for key in group}
     env = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in content.decode("utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         key, sep, value = line.partition("=")
         if not sep or key not in allowed or key in env:
             raise ValueError
+        if literals is not None:
+            literals[key] = value
         # Compose single quotes keep $, # and spaces literal. No shell evaluation.
         if re.fullmatch(r"'(?:[^'\\]|\\.)*'", value):
             value = value[1:-1].replace("\\'", "'")
@@ -165,7 +175,7 @@ def valid(group, values, env, base):
             and bool(user) == bool(password)
             and number(port or "587")
             and security in {"", "starttls", "ssl"}
-            and number(daily or "500", 2**31 - 1)
+            and number(daily or "400", 2**31 - 1)
         )
     if any(re.search(r"\s", token) for token in values):
         return False

@@ -91,7 +91,7 @@ x-mail: &mail
   OIP_MAIL_USER: ${OIP_MAIL_USER:-}
   OIP_MAIL_PASSWORD: ${OIP_MAIL_PASSWORD:-}
   OIP_MAIL_FROM: ${OIP_MAIL_FROM:-}
-  OIP_MAIL_DAILY: ${OIP_MAIL_DAILY:-500}
+  OIP_MAIL_DAILY: ${OIP_MAIL_DAILY:-400}
 x-probe: &probe
   interval: 5s
   timeout: 4s
