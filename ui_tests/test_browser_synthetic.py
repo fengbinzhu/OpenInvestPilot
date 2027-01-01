@@ -1046,3 +1046,31 @@ def test_oos_cohorts_and_markers(site, browser_page):
     p.goto(url + "/#Compare/s:trend,s:rotation")
     expect(p.locator("#compareChart .oosMark")).to_have_count(1)
     expect(p.locator("#compareChart")).to_contain_text(cutoff)
+
+
+def test_pixiu_smile_sizes_and_motion(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.goto(url + "/#Explore")
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("""() => {
+        document.querySelector('#app').innerHTML = '<div class="busy" id="pets">'+
+        [40,46,112].map(n=>`<span style="--pet:${n}px">${pixiu()}</span>`).join('')+'</div>';
+    }""")
+    for theme in ("light", "dark"):
+        page.evaluate("v=>document.documentElement.dataset.theme=v", theme)
+        for index, side in enumerate([40, 46, 112]):
+            icon = page.locator("#pets svg.pixiu").nth(index)
+            expect(icon.locator(".teeth")).to_have_count(0)
+            mouth = icon.locator(".cut.smile")
+            expect(mouth).to_have_attribute(
+                "d", "M31 138H48V154H66V169H134V154H152V138H169"
+            )
+            assert round(icon.bounding_box()["width"]) == side
+            assert mouth.evaluate("""mouth=>{
+                const style=getComputedStyle(mouth),matrix=new DOMMatrix(style.transform);
+                return style.stroke!==getComputedStyle(mouth.closest('svg').querySelector('.stone')).fill &&
+                  style.animationName==='petSmile' && matrix.a===1 && matrix.d===1 && Math.abs(matrix.f)<=1.51;
+            }""")
+    page.emulate_media(reduced_motion="reduce")
+    expect(page.locator("#pets .smile").first).to_have_css("animation-name", "none")

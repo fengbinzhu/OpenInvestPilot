@@ -1585,15 +1585,15 @@ html[data-theme=dark]{--com:#6a9955;--str:#ce9178;--num:#b5cea8;--fn:#dcdcaa;--c
 .pixiu .stone{fill:var(--ink)}
 .pixiu .cut{fill:none;stroke:var(--bg);stroke-width:9}
 .pixiu .look{fill:var(--bg);transform:translate(var(--x,0),var(--y,0));transition:transform .12s}
-.pixiu :is(.all,.eye,.teeth){transform-box:fill-box;transform-origin:50% 50%}
+.pixiu :is(.all,.eye,.smile){transform-box:fill-box;transform-origin:50% 50%}
 .pixiu .eye{animation:petBlink 4.6s infinite}
 .pixiu.hop .all{transform-origin:50% 100%;animation:petStamp .55s cubic-bezier(.3,.7,.3,1)}
 .busy .pixiu .look{animation:petRead 1.4s ease-in-out infinite}
-.busy .pixiu .teeth{animation:petChew .7s ease-in-out infinite}
+.busy .pixiu .smile{animation:petSmile 1.2s ease-in-out infinite}
 @keyframes petBlink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
 @keyframes petStamp{30%{transform:translateY(-16px) rotate(-5deg)}60%{transform:translateY(0) scale(1.05,.93)}80%{transform:scale(.99,1.01)}}
 @keyframes petRead{0%,100%{transform:translateX(-7px)}50%{transform:translateX(7px)}}
-@keyframes petChew{50%{transform:translateY(3px)}}
+@keyframes petSmile{50%{transform:translateY(-1.5px)}}
 @media(prefers-reduced-motion:reduce){.pixiu *{animation:none!important}}
 .s-hero .pixiu{--pet:clamp(96px,14vh,128px);display:block;margin:0 auto 14px}
 /* In a conversation it sits on the edge of the input box. */

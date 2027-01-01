@@ -9,8 +9,7 @@ function pixiu(cls=''){
     <path class="cut" d="M100 90V124M88 124H112"/>
     <g class="eye"><path class="cut" d="M35 94H79V120H35Z"/><rect class="look" x="51" y="101" width="12" height="12"/></g>
     <g class="eye"><path class="cut" d="M121 94H165V120H121Z"/><rect class="look" x="137" y="101" width="12" height="12"/></g>
-    <path class="cut" d="M31 134V168H169V134"/>
-    <path class="cut teeth" d="M48 142H152M72 142V157M128 142V157"/>
+    <path class="cut smile" d="M31 138H48V154H66V169H134V154H152V138H169"/>
   </g>
 </svg>`;
 }
