@@ -38,13 +38,15 @@ function signInResult(){
   if(!result)return;
   let to='';
   try{to=sessionStorage.getItem('oip-return')||'';sessionStorage.removeItem('oip-return')}catch{/* Not available */}
-  history.replaceState(null,'',location.pathname+(to||(account?'#Explore':'')));
+  // Recover the requested route before starting its public requests. The
+  // callback outcome controls navigation only. /me still establishes identity.
+  const success=['ok','new','linked','used'].includes(result);
+  history.replaceState(null,'',location.pathname+(to.startsWith('#')?to:success?'#Explore':''));
   storage.setItem('oip-session',String(Date.now()));
   return ()=>{
     const text={closed:tr('Registration is not available yet','注册暂未开放'),linked:tr('Linked','已绑定'),used:tr('Already linked to another account here','该账号已绑定其他用户'),expired:tr('Sign-in expired. Try again.','登录已过期，请重试'),cancelled:tr('Sign-in cancelled','已取消登录'),failed:tr('Sign-in failed. Try again.','登录失败，请重试')}[result];
-    if(result==='new'&&account)return render();
     if(account&&['linked','used'].includes(result))auth();
-    else if(!account)return auth(false,text);
+    else if(!account&&!$('modal').open)return auth(false,text);
     if(text)toast(text);
   };
 }
@@ -420,7 +422,7 @@ function sessionLost(){
   if(!account)return;
   account=null;ws.reply?.abort();clearModels();
   if(ws.v?.locked||feed?.admin)dropPrivateCode();
-  $('account').className='guest';$('account').textContent=tr('Log in','登录');
+  paintAccount();
 }
 function loginAgain(){
   const who=owner,to=page,at=pilot,about=forum.strategy;
@@ -434,6 +436,7 @@ function loginAgain(){
 // Tabs share one login. Follow a login or logout made in another tab.
 window.addEventListener('storage',async e=>{
   if(e.key!=='oip-session')return;
+  if(identityPending)return checkIdentity();
   const before=account?.username;
   let user=null;
   try{user=await api('/me')}catch(err){if(err.status!==401)return}
@@ -453,8 +456,10 @@ async function logout(){
 }
 // `to` is where a sign-in at another site returns, because it reloads the page.
 function backendAction(fn,to=location.hash){
+  if(identityPending)return afterIdentity(()=>backendAction(fn,to));
   if(account)return fn();
-  afterLogin=fn;wanted=to;auth();
+  afterLogin=fn;wanted=to;
+  if(!$('modal').open||!find('#modal .authBox'))auth();
 }
 
 // Check the current role again when returning to an open editor. Never restore a
@@ -477,6 +482,7 @@ window.addEventListener('focus',refreshRole);
 window.addEventListener('pageshow',e=>{if(e.persisted)refreshRole()});
 setInterval(()=>{if(!document.hidden&&(ws.v?.locked||document.querySelector('.libraryPath')))refreshRole()},15000);
 async function trialAction(fn){
+  if(identityPending)return afterIdentity(()=>trialAction(fn));
   const login=()=>backendAction(async()=>{
     if(page!=='Studio')await render();
     return fn();

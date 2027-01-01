@@ -435,25 +435,55 @@ function watchPosts(serial,newest){
 function postOrder(sort){
   return `<div class="tabs postOrder" role="group" aria-label="${tr('Order','排序')}">${[['hot',tr('Popular','热门')],['new',tr('Latest','最新')]].map(([k,n])=>`<button class="sb ${sort===k?'on':''}" aria-pressed="${sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>`;
 }
+async function forumProfile(serial){
+  const [a,b]=hues[hash(account.username)%hues.length];
+  const card=find('.feedMe');
+  card.innerHTML=`<div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button>`;
+  card.removeAttribute('data-pending');
+  $('myName').onclick=()=>nameDialog(render);
+  try{
+    const mine=await api('/posts/mine');
+    if(serial!==viewSerial||!account)return;
+    $('mySums').innerHTML=[[mine.posts,tr('Posts','帖子'),'posts'],[mine.replies,tr('Replies','回复'),'replies'],[mine.likes,tr('Likes','获赞')]].map(([n,l,k])=>k?`<button type="button" class="sb" onclick="openMine('${k}')"><b>${n}</b><small>${l}</small></button>`:`<span><b>${n}</b><small>${l}</small></span>`).join('');
+  }catch{/* The feed remains usable when profile totals are unavailable. */}
+}
 async function forumPage(serial){
-  const app=$('app'),id=pilot,[a,b]=hues[hash(account.username)%hues.length];
-  app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
+  const app=$('app'),id=pilot;
+  app.innerHTML=`<div class="forum"><aside class="feedMe" data-pending></aside>
     <section class="feed" aria-label="${tr('Forum','论坛')}"><div class="feedHead">${id||forum.strategy?iconButton('back',tr('All posts','返回论坛'),"go('Forum')"):''}<h2 id="feedTitle">${id?tr('Post','帖子'):tr('Forum','论坛')}</h2>
-     ${id?'':`${postOrder(forum.sort)}${iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink')}`}</div>
-     <div id="feedNew"></div><div id="feedTop">${id?'':composer('')}</div><div id="feedList"></div></section>
+     ${id?'':postOrder(forum.sort)}</div>
+     <div id="feedNew"></div><div id="feedTop"></div><div id="feedList"></div></section>
     <aside class="feedSide" id="feedSide"></aside></div>`;
   app.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{forum.sort=b.dataset.sort;render()});
-  $('myName').onclick=()=>nameDialog(render);
-  const root=composerOf('');
-  if(root)bindComposer(root);
   const finish=loadingState($('feedList'),'posts');
   const query=offset=>'/posts?sort='+forum.sort+'&offset='+offset+(forum.strategy?'&strategy='+encodeURIComponent(forum.strategy):'');
-  try{
-    const [data,top,list,mine]=await Promise.all([api(id?'/posts/'+id:query(0)),api('/posts/trending'),api('/strategies'),api('/posts/mine')]).finally(finish);
+  // Start the list immediately. Its response can include per-user flags, so
+  // let the server check the cookie and wait for the profile before using it.
+  const feedRequest=identityPending||account&&!account.guest?
+    Promise.all([api(id?'/posts/'+id:query(0)),api('/posts/trending'),api('/strategies')])
+      .then(values=>({values}),error=>({error})):null;
+  if(identityPending)await identityReady;
+  if(serial!==viewSerial)return;
+  if(!account||account.guest){
+    await finish();
     if(serial!==viewSerial)return;
+    $('feedList').innerHTML=`<p class="feedNote">${tr('Sign in with a registered account to view posts.','请使用注册账号登录后查看帖子。')} <button class="sb" onclick="auth()">${account?tr('Guest','访客'):tr('Log in','登录')}</button></p>`;
+    if(!account&&!$('modal').open)backendAction(()=>render());
+    return;
+  }
+  forumProfile(serial);
+  if(!id){
+    find('.feedHead').insertAdjacentHTML('beforeend',iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink'));
+    $('feedTop').innerHTML=composer('');
+    bindComposer(composerOf(''));
+  }
+  try{
+    const {values,error}=await feedRequest.finally(finish);
+    if(serial!==viewSerial)return;
+    if(error)throw error;
+    const [data,top,list]=values;
     pilotCatalog=list;
     forum.catalog=list.filter(v=>isPublic(v)&&!v.hidden);
-    $('mySums').innerHTML=[[mine.posts,tr('Posts','帖子'),'posts'],[mine.replies,tr('Replies','回复'),'replies'],[mine.likes,tr('Likes','获赞')]].map(([n,l,k])=>k?`<button type="button" class="sb" onclick="openMine('${k}')"><b>${n}</b><small>${l}</small></button>`:`<span><b>${n}</b><small>${l}</small></span>`).join('');
     $('feedSide').innerHTML=top.length?`<h3>${ic('trend')}${tr('Being discussed','正在热议')}</h3>${top.map((s,i)=>`<button class="sb" data-about="${esc(s.id)}"><i>${i+1}</i><span><b class="strategyName">${esc(s.name)}</b><small>${tr(s.posts+(s.posts===1?' post':' posts'),s.posts+' 条帖子')}</small></span>${curveOf(forum.catalog.find(v=>v.id===s.id))}</button>`).join('')}`:'';
     $('feedSide').onclick=e=>{const b=e.target.closest('[data-about]');if(b)forumAbout(b.dataset.about)};
     if(id){
@@ -481,7 +511,6 @@ async function forumPage(serial){
       $('feedTitle').textContent=v?v.name:tr('Strategy','策略');$('feedTitle').className='strategyName';
       if(v)$('feedTop').insertAdjacentHTML('afterbegin',strategyQuote(v.id));
     }
-    bindComposer(composerOf(''));
     const show=({items,next},more)=>{
       const box=$('feedList'),seen=new Set([...box.querySelectorAll('.post')].map(n=>n.dataset.post));
       if(!more)box.innerHTML='';

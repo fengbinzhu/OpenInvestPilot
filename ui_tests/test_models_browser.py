@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import test_browser_synthetic as ui
+from test_boot_browser import HOLD_SESSION
 from test_browser_synthetic import expect
 from test_permissions_browser import register, role
 
@@ -248,13 +249,27 @@ def test_chat_and_evolve_share_selection_without_requiring_editor(site, browser_
 
     p.route("**/api/versions/*/evolve", job_start)
     p.on("request", lambda request: requests.append(request.url.split("?")[0]))
-    p.goto(url + "/#Studio/" + v["id"])
+    # Reopen this private route from a cold page. Do not mount the editor
+    # or fetch its model selection before the account has been confirmed.
+    p.add_init_script(HOLD_SESSION)
+    p.goto(url + "/?entry=evolve#Studio/" + v["id"])
+    p.wait_for_function("!!window.letMeFinish")
+    expect(find("#account")).to_be_disabled()
+    expect(find("#modelPick,#studio")).to_have_count(0)
+    expect(find("#modal")).not_to_be_visible()
+    assert p.evaluate("bootCalls") == ["/api/me"]
+    p.evaluate("letMeFinish()")
     expect(find("#modelPick")).to_have_text("Qwen4 35B")
     p.wait_for_function("!!ws.evolve.info")
     find("#evolveSwitch").click()
     find(".s-send").click()
     expect(find(".s-evo .modelName")).to_have_text("Qwen4 35B")
-    expect(find(".s-evo .bad")).to_contain_text("改用自己的模型")
+    expect(find(".s-evo .bad")).to_have_text("剩余额度不足以完成这一轮进化。")
+    switch = find(".s-evo").get_by_role("button", name="改用自己的模型")
+    switch.press("Enter")
+    expect(find("#modelPanel [data-kind=openai] .modelHead")).to_be_focused()
+    p.keyboard.press("Escape")
+    expect(find("#modelPick")).to_have_text("Qwen4 35B")
     assert revisions == [data["revision"]]
     assert not any(req.endswith("/code") for req in requests)
     find("#chatInput").fill("Explain this file.")

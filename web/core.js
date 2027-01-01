@@ -2,7 +2,18 @@
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const storage={getItem(k){try{return localStorage.getItem(k)}catch{return null}},setItem(k,v){try{localStorage.setItem(k,v)}catch{}}};
+// Start the Chinese interface font with the first script. Titles can use
+// the same file as navigation while the separate serif face is arriving.
+if(storage.getItem('oip-language')==='zh-CN')document.fonts?.load('400 14px "OIP Han Sans"','首页').catch(()=>{});
 let page='Home',afterLogin=null;
+// Unknown is distinct from a confirmed signed-out session.
+let identityPending=true,identityFailed=false;
+let confirmIdentity;
+const identityReady=new Promise(done=>{confirmIdentity=done});
+function afterIdentity(fn){
+ const current=viewSerial;
+ return identityReady.then(()=>{if(current===viewSerial)return fn()});
+}
 const membersOnly=['Studio','My Pilot','Forum','Notifications'];
 function toast(s){
   const box=$('notice');
@@ -13,7 +24,8 @@ function toast(s){
   clearTimeout(toast.t);toast.t=setTimeout(()=>box.hidePopover(),2600);
 }
 function go(n,keepPilot=false){
- if(!account&&membersOnly.includes(n))return backendAction(()=>go(n),'#'+n.replace(' ','-'));
+ if(identityPending&&membersOnly.includes(n)&&n!=='Forum')return afterIdentity(()=>go(n,keepPilot));
+ if(!account&&!identityPending&&membersOnly.includes(n))return backendAction(()=>go(n),'#'+n.replace(' ','-'));
  if(!keepPilot){pilot=null;forum.strategy=null;if(forum.drafts['']===forum.prefill)delete forum.drafts['']}
  page=n;render();scrollTo(0,0)}
 $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
@@ -141,19 +153,30 @@ function marketLabel(market){
   return market==='AShareETF'?tr('A-share ETF','A股ETF'):tr('A-shares','A股');
 }
 function tagLabel(tag){return tag==='ETF'?marketLabel('AShareETF'):tag}
+// Home, Explore and the forum can overlap when someone navigates during
+// startup. Reuse only in-flight reads, never a previous session's result.
+const initialReads=new Map();
 async function api(path,body,method='POST'){
   const stop=busyButton(actionButton);
-  try{return await sendRequest(path,body,method)}
-  finally{stop()}
+  const share=identityPending&&body===undefined&&['/daily','/strategies'].includes(path);
+  const request=share&&initialReads.get(path)||sendRequest(path,body,method);
+  if(share)initialReads.set(path,request);
+  try{return await request}
+  finally{
+    if(share&&initialReads.get(path)===request)initialReads.delete(path);
+    stop();
+  }
 }
 async function sendRequest(path,body,method){
+  const session=account;
   const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')||path==='/daily'||path.split('?')[0]==='/strategies'?'no-cache':'no-store'}:{
     method,headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
     body:body===null?undefined:JSON.stringify(body)
   });
   if(r.status===204)return;
   const data=r.ok?await r.json():await r.json().catch(()=>({}));
-  if(r.status===401)sessionLost();
+  // A response belonging to a previous session cannot sign the new one out.
+  if(r.status===401&&session===account)sessionLost();
   if(r.status===202)loadAlerts();  // A task was queued
   if(!r.ok){
     const detail=data.detail==='End date includes an unpublished trading day'
@@ -183,12 +206,12 @@ function placeholder(kind){
   if(kind==='editor')return '<div class="loadEditor">'+'<b></b>'.repeat(8)+'</div>';
   return '<div class="loadRow"><i></i><b></b><b></b><b></b><b></b></div>'.repeat(kind==='compact'?3:6);
 }
-function loadingState(host,kind='rows',markup=''){
+function loadingState(host,kind='rows',markup='',slot=host){
   stopLoading(host);
   const pane=document.createElement('div');
   pane.className='oipLoad load-'+kind;
   pane.innerHTML=`<span class="oipReader" role="status">${tr('Loading','加载中')}</span><div aria-hidden="true">${markup||placeholder(kind)}</div>`;
-  host.replaceChildren(pane);host.setAttribute('aria-busy','true');
+  slot.replaceChildren(pane);host.setAttribute('aria-busy','true');
   let shown=null,linger,promise,resolve;
   const timer=setTimeout(()=>{
     if(pane.isConnected){shown=performance.now();pane.classList.add('visible')}

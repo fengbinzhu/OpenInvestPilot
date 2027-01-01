@@ -13,7 +13,7 @@
 }
 :root:lang(zh){
  --sans:"OIP Sans CN","OIP Han Sans","PingFang SC","Microsoft YaHei",sans-serif;
- --display:"OIP Serif CN","OIP Han Serif","OIP Sans CN","PingFang SC","Microsoft YaHei",serif;
+ --display:"OIP Serif CN","OIP Han Serif","OIP Sans CN","OIP Han Sans","PingFang SC","Microsoft YaHei",serif;
  --title-track:.01em;--display-track:.01em;--name-track:.01em
 }
 
@@ -736,6 +736,7 @@ main.wrap{padding-block:26px 80px}
 }
 .titleRow h2,.plain>h2,.inboxMain h2,.s-hero h2,.comparePage .detailTop h2{font-size:var(--page-size);line-height:1.25}
 .asof{width:fit-content}
+#exploreStamp{visibility:hidden}
 .tabs,.marketTabs{border:0;gap:4px;padding:4px;border-radius:99px;background:var(--ghost);width:fit-content;max-width:100%}
 :is(.marketTabs,.tabs) button[class],.marketTabs button:not(.on){padding:7px 16px!important;min-height:34px!important;border:0!important;border-radius:99px;font-size:var(--fs-base);display:inline-flex;gap:7px}
 :is(.marketTabs,.tabs) button.on{background:var(--paper)!important;color:var(--ink)!important}
@@ -776,6 +777,7 @@ div:has(>#navPlot){container-type:inline-size}
 .hero h1{font-size:var(--hero-size);line-height:1.14}
 .hero h1 span{color:var(--ink);display:inline-block;animation:rise .8s cubic-bezier(.2,.75,.2,1) backwards}
 .hero h1 span:nth-of-type(2){animation-delay:.12s}
+.firstVisit .heroText :is(h1 span,.askBox,.quick){animation:none}
 @keyframes rise{from{opacity:0;transform:translateY(.45em);filter:blur(8px)}}
 .askBox{display:flex;align-items:center;gap:12px;margin:clamp(22px,4vh,38px) auto 0;padding:9px 9px 9px 24px;border:1px solid var(--edge);border-radius:99px;background:var(--paper);box-shadow:0 14px 50px #14141312;animation:rise .8s .22s cubic-bezier(.2,.75,.2,1) backwards;transition:border-color .2s}
 .askBox:focus-within{border-color:var(--ink)}
@@ -1280,6 +1282,7 @@ a.at:hover{text-decoration:underline}
 @keyframes rise{from{opacity:0;translate:0 -16px}}
 .feedMe,.feedSide{position:sticky;top:calc(var(--h) + 8px);margin:0}
 .feedMe{display:grid;justify-items:center;text-align:center;overflow:hidden;padding:0 14px 14px;border:1px solid var(--line);border-radius:22px;background:var(--paper)}
+.feedMe[data-pending]{visibility:hidden}
 .feedMe .banner{justify-self:stretch;height:74px;margin:0 -14px;background:radial-gradient(70% 120% at 85% 0,#ffffff59,transparent),linear-gradient(120deg,var(--a),var(--b))}
 .feedMe .big{width:70px;height:70px;font-size:var(--fs-xl);margin-top:-35px;border:4px solid var(--paper);box-sizing:border-box}
 .feedMe>b{max-width:100%;margin-top:8px;font-size:var(--fs-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1973,6 +1976,17 @@ body:has(.basicHome) header .brand{pointer-events:none}
 @keyframes oipLight{to{transform:translateX(680%)}}
 .oipLoad :is(.loadTitle,.loadGraph,b,i){background:color-mix(in srgb,var(--faint) 14%,var(--paper));display:block;border-radius:6px}
 #homeStrategies>.oipLoad{grid-column:1/-1}
+#heroPreview{width:min(205px,51vw)}
+#heroPreview:empty{display:none}
+#heroPreview .loadRow{grid-template-columns:28px 1fr;gap:12px;border:0;padding:10px 0}
+header :is(#account,#cta)[data-pending]{
+  width:78px;height:32px;flex:none;border:0;border-radius:99px;
+  background:color-mix(in srgb,var(--faint) 14%,var(--paper));opacity:1;cursor:default;
+}
+header #cta[data-pending]{width:132px;height:40px}
+header #account[data-pending]:enabled{cursor:pointer;color:var(--ink);font-size:var(--fs-sm)}
+@media(max-width:760px){header #account[data-pending]{width:50px;height:27px}}
+.pendingStar{width:34px;height:34px;flex:none}
 .loadRow{display:grid;grid-template-columns:32px 3fr 1fr 1fr 1fr;align-items:center;gap:4%;padding:15px 4px;border-bottom:1px solid var(--line)}
 .loadRow i,.loadPost i{width:32px;height:32px;border-radius:10px}
 .loadRow b,.loadPost b,.loadEditor b{height:12px}

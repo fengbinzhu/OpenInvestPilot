@@ -120,7 +120,30 @@ async function openMarkets(serial,options){
     if(serial===viewSerial)$('app').innerHTML=`<p>${tr('Chart unavailable.','行情暂不可用。')} <button class="sb" onclick="location.reload()">${tr('Retry','重试')}</button></p>`;
   }
 }
-function render(){
+function paintAccount(){
+  const button=$('account'),cta=$('cta');
+  if(identityPending){
+    button.disabled=!identityFailed;
+    button.setAttribute('aria-busy',String(!identityFailed));
+    button.textContent=identityFailed?tr('Retry','重试'):'';
+    button.setAttribute('aria-label',identityFailed?tr('Retry sign-in check','重新检查登录状态'):tr('Loading','加载中'));
+    return;
+  }
+  for(const el of [button,cta]){
+    el.disabled=false;
+    el.removeAttribute('aria-busy');
+    el.removeAttribute('data-pending');
+    el.removeAttribute('aria-label');
+  }
+  const name=account?.guest?tr('Guest','访客'):account?.name||account?.username||'';
+  button.className=name?'user':'guest';
+  button.innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:tr('Log in','登录');
+  button.title=name||'Log in · 登录';
+  cta.innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
+  paintBell();
+}
+async function render(){
+  pendingFollows.clear();
   stopLoading($('app'));
   const marketOptions=page==='Markets'?(marketView?.options()||history.state?.marketOptions):null;
   marketView?.dispose();marketView=null;
@@ -136,29 +159,39 @@ function render(){
   const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
   const menus=[['Home','home'],['Explore','compass'],['Markets','candles'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
   $('nav').innerHTML=menus.map(([n,icon])=>`<button ${n==='Markets'?'data-market-nav':''} class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
-  const name=account?.guest?tr('Guest','访客'):account?.name||account?.username||'';
-  $('account').className=name?'user':'guest';
-  $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
-  $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
+  paintAccount();
   $('footLinks').innerHTML=find('header .brand').outerHTML+
     `<a href="/terms">${ic('doc')}${tr('Terms','使用条款')}</a>
      <a href="/privacy">${ic('shield')}${tr('Privacy','隐私说明')}</a>
      <button class="sb" onclick="go('Feedback')">${ic('chat')}${tr('Feedback','反馈')}</button>`;
-  $('account').title=name||'Log in · 登录';
-  $('searchToggle').innerHTML=ic('search');paintBell();paintBasket();
+  $('searchToggle').innerHTML=ic('search');paintBasket();
   const remote=page!=='Home';
   const target=remote?'#'+page.replace(' ','-')+(page==='Markets'?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
   const shell=remote&&page==='Studio';
   // Keep the header until the new Studio shell can receive its navigation.
   if(shell&&!leaving&&flight)entering=flight;
-  document.body.classList.toggle('studioOn',shell&&!entering);
+  document.body.classList.toggle('studioOn',shell&&!entering&&!identityPending);
   $('app').inert=!!entering;
   if(!entering)$('app').className=shell||page==='Home'?'':'wrap';
   if(leaving&&!shell)$('app').textContent='';
   if(leaving&&!shell&&flight)requestAnimationFrame(()=>{if(serial===viewSerial)flyNav(flight,false)});
-  if(!shell)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
+  if(!shell&&serial>1)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
-  if(!account&&membersOnly.includes(page))return showError({status:401},serial);
+  if(page==='Forum'&&!pilot)return forumPage(serial);
+  const privateRoute=membersOnly.includes(page)||(page==='Compare'&&compareKeys.some(key=>key[0]==='b'));
+  if(identityPending&&(privateRoute||page==='A-Shares'||page==='Feedback')){
+    // The main view is already in place. Only continue this route if it
+    // hasn't been superseded while access was being checked.
+    const live=['Studio','My Pilot','A-Shares'].includes(page);
+    const finish=loadingState($('app'),page==='Studio'?'editor':pilot||page==='Compare'?'detail':'rows');
+    await identityReady;
+    if(serial!==viewSerial)return;
+    if(live&&(!privateRoute||account))return livePage(serial,false,finish);
+    await finish();
+    if(serial!==viewSerial)return;
+    if(privateRoute&&!account)return readRoute();
+  }
+  if(!account&&privateRoute)return showError({status:401},serial);
   if(page==='Markets')return openMarkets(serial,marketOptions);
   if(page==='Feedback')return feedbackPage(serial);
   if(page==='Forum')return forumPage(serial);
@@ -167,6 +200,7 @@ function render(){
   if(page==='Terms'||page==='Privacy')return legalPage(page,serial);
   if(remote)return livePage(serial);
   $('app').innerHTML=landing();
+  if(serial===1)find('.home').classList.add('firstVisit');
   initScene();featured(serial);
 }
 function readRoute(){
@@ -177,7 +211,7 @@ function readRoute(){
   if(page==='Compare'){
     compareKeys=validKeys(decodeURIComponent(id||''));compareView.range='All';
     // Own backtests need the account they belong to.
-    if(!account&&compareKeys.some(k=>k[0]==='b')){
+    if(!identityPending&&!account&&compareKeys.some(k=>k[0]==='b')){
       const keys=compareKeys;
       page='Home';render();
       return backendAction(()=>{compareKeys=keys;go('Compare')},link);
@@ -189,7 +223,7 @@ function readRoute(){
   const known=/^[a-z0-9_-]{1,36}$/;
   if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
   else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&!(page==='My Pilot'&&pilotTabs.includes(id))&&known.test(id||''))pilot=id;
-  if(!account&&membersOnly.includes(page)){
+  if(!identityPending&&!account&&membersOnly.includes(page)){
     // Show the home page behind the login dialog and continue to the link afterwards.
     const to=page,at=pilot,about=forum.strategy;
     page='Home';pilot=forum.strategy=null;

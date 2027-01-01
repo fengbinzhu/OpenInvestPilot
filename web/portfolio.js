@@ -152,11 +152,12 @@ function myAccounts(w,papers,list){
   return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
     <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its rebalance signals.','关注策略后，可在这里查看调仓信号。'))}</section>${runsArea()}${mineArea()}`;
 }
-async function livePage(serial,quiet){
+async function livePage(serial,quiet,initialLoad){
+  if(page==='Explore')return explorePage(serial);
   const kind=page==='Studio'?'editor':pilot?'detail':'rows';
-  const finish=quiet||$('studio')?null:loadingState($('app'),kind);
+  const finish=initialLoad||(quiet||$('studio')?null:loadingState($('app'),kind));
   try{
-    const [status,directory]=await Promise.all([api('/daily'),page==='Explore'?api('/strategies'):null]);
+    const status=await api('/daily');
     if(serial!==viewSerial)return;
     if(feed?.admin&&!status.admin)dropPrivateCode();
     feed=status;
@@ -196,7 +197,7 @@ async function livePage(serial,quiet){
       else $('jobState').textContent=tr('No personal backtest yet. Run one in Studio.','尚无个人回测，请前往工作台运行。');
     }else{
       const own=page==='My Pilot';
-      const [list,papers,w]=await Promise.all([directory||api(own?'/strategies?signals=true':'/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
+      const [list,papers,w]=await Promise.all([api(own?'/strategies?signals=true':'/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
       await finish?.();
       if(serial!==viewSerial)return;
       pilotCatalog=list;

@@ -42,10 +42,23 @@ function cardCategory(v){
 function identity(v){
  return tile(glyph(v))+'<div class="identity"><h3 class="strategyName">'+esc(v.name)+'</h3><small>'+sourceName(v)+' · '+cardCategory(v)+'</small></div>';
 }
+const pendingFollows=new Map();
+function revealFollows(){
+ for(const slot of document.querySelectorAll('[data-pending-follow]')){
+  const v=pendingFollows.get(slot.dataset.pendingFollow);
+  if(v)slot.outerHTML=followStar(v);
+ }
+ pendingFollows.clear();
+}
 function followStar(v){
- const label=v.following?tr('Unfollow','取消关注'):tr('Follow','关注');
- return `<button aria-pressed="${!!v.following}" aria-label="${label}" title="${label}" class="ib star ${v.following?'chosen':''}"
-   onclick="event.stopPropagation();backendAction(()=>followPilot('${v.id}',${!v.following}))">${ic('star')}</button>`;
+ if(identityPending){
+  pendingFollows.set(v.id,v);
+  return `<span class="pendingStar" aria-hidden="true" data-pending-follow="${esc(v.id)}"></span>`;
+ }
+ const following=!!account&&v.following;
+ const label=following?tr('Unfollow','取消关注'):tr('Follow','关注');
+ return `<button aria-pressed="${!!following}" aria-label="${label}" title="${label}" class="ib star ${following?'chosen':''}"
+   onclick="event.stopPropagation();backendAction(()=>followPilot('${v.id}',${!following}))">${ic('star')}</button>`;
 }
 function signed(n){return n>0?'pos':n<0?'neg':''}
 const returnColor=value=>'--'+(signed(value)||'muted');
@@ -60,7 +73,9 @@ function homeSelection(visible){
  return visible.filter(v=>v.synthetic).sort((a,b)=>Number(!!b.shared)-Number(!!a.shared)||a.id.localeCompare(b.id)).slice(0,6);
 }
 async function featured(serial){
- const box=$('homeStrategies'),finish=loadingState(box);
+ const box=$('homeStrategies'),listReady=loadingState(box);
+ const heroReady=loadingState($('heroPreview'),'compact','<div class="loadRow"><i></i><b></b></div>');
+ const finish=()=>Promise.all([heroReady(),listReady()]);
  homeItems=[];
  const ready=()=>{
   scene?.show(0);
@@ -87,6 +102,7 @@ async function quickSearch(){
  d.showModal();input.focus();
  try{
   const catalog=await api('/strategies');
+  if(identityPending)await identityReady;
   if(!input.isConnected)return;
   function populate(){
    list.replaceChildren();
@@ -233,6 +249,23 @@ function clearPilotFilters(){
  for(const key of filterKeys)$(key+'Filter').value='';
  filterPilots();$('pilotSearch').focus();
 }
+async function explorePage(serial){
+  const app=$('app');
+  // Search and filters stay mounted when either response arrives. Reserve
+  // one line for the data date, without displaying a guessed publication.
+  pilotCatalog=[];
+  app.innerHTML='<div id="exploreStamp" class="asof" aria-hidden="true">&nbsp;</div>'+pilotList();
+  const slot=$('pilotWait'),finish=loadingState(app,'rows','',slot);
+  filterPilots();
+  try{
+    const [status,list]=await Promise.all([api('/daily'),api('/strategies')]).finally(finish);
+    if(serial!==viewSerial)return;
+    if(feed?.admin&&!status.admin)dropPrivateCode();
+    feed=status;pilotCatalog=list;
+    $('exploreStamp').outerHTML=asOf();
+    slot.remove();filterPilots();
+  }catch(e){showError(e,serial)}
+}
 function pilotList(){
  const {q}=browsing();
  const mine=page==='My Pilot',exploring=page==='Explore';
@@ -245,6 +278,7 @@ function pilotList(){
       <div class="row">
       <button class="ib" onclick="toggleColumns(this)" aria-pressed="false" title="${tr('Show or hide all metrics','显示或收起全部指标')}">${ic('sliders')}</button>
       ${tip('info',tr('Sorted by out-of-sample results where available, otherwise by full-period results.','有样本外数据时按样本外排序，暂无时按全区间排序。'))}</div></div>
+    ${exploring?'<div id="pilotWait"></div>':''}
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
 }
 function sortPilots(key){
@@ -265,6 +299,7 @@ function filterPilots(){
       button.dataset.order=pilotSort===key?(pilotDirection===1?'↑':'↓'):'↕';
     });
   }
+  if($('pilotWait'))return;
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
   fields.signal_type=tr('Type','类型');fields.rebalance_frequency=tr('Rebalance','调仓');
