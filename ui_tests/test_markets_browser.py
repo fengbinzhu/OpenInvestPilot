@@ -467,6 +467,41 @@ def test_quote_arrival_preserves_focused_metric(site, browser_page):
     expect(f("#hint")).to_be_visible()
 
 
+def test_focused_industry_hint_survives_scroll_and_quote_refresh(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.set_viewport_size({"width": 1366, "height": 865})
+    p.add_init_script("localStorage.setItem('oip-language','zh-CN')")
+    p.goto(url + "/#Markets/SH.600036")
+    sector = p.locator("[data-sector]")
+    chart = p.locator("#mkFigure")
+    expect(chart).to_have_attribute("data-frame", "1d")
+    p.locator("#mkMore").click()
+    chart.press("ArrowLeft")
+    # Browser scroll events from focusing the plot can land after focus
+    # has already moved to the sector. Dispatch in that order, in one task.
+    assert sector.evaluate("""el=>{
+        el.focus();
+        window.industryNode=el;
+        window.industryTip=document.getElementById('hint');
+        window.scrollBy({top:6,behavior:'instant'});
+        document.dispatchEvent(new Event('scroll'));
+        document.getElementById('mkList').dispatchEvent(new Event('scroll'));
+        return el.matches(':focus-visible') && industryTip?.isConnected
+            && industryTip.textContent===el.dataset.tip;
+    }""")
+    # Refresh the quote with no pointer or focus change.
+    p.locator('[data-interval="1w"]').evaluate("el=>el.click()")
+    expect(chart).to_have_attribute("data-frame", "1w")
+    expect(sector).to_be_focused()
+    expect(p.locator("#hint")).to_have_text("按成分股平均计算")
+    assert sector.evaluate("""el=>el===industryNode && industryTip.isConnected
+        && industryTip.textContent===el.getAttribute('aria-description')""")
+    p.keyboard.press("Escape")
+    expect(p.locator("#hint")).to_have_count(0)
+    expect(sector).to_be_focused()
+
+
 def test_market_intraday_and_five_day_modes(site, browser_page):
     url, _ = site
     p = browser_page

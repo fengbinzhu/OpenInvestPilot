@@ -85,12 +85,23 @@ export function showNumbers(quote,market,stats={}){
   fill($('mkStats'),['open','high','low','amount',...(fund?['size','premium']:['market_cap','pe_ttm'])]);
   fill($('mkExtra'),fund?['turnover','nav','volume_ratio']:['turnover','float_cap','pb','dividend_ttm','volume_ratio']);
   const context=$('mkContext'),group=stats.industry;
-  context.textContent='';
   if(!fund&&group){
-    const hint=tr('Equal-weighted average of constituent returns','按成分股平均计算');
-    context.innerHTML=`<button class="sb" type="button" data-sector="${group.id}" data-tip="${esc(hint)}" aria-description="${esc(hint)}">${esc(group.name)} <span class="${tone(group.change)}">${change(group.change)}</span></button>`;
-  }else if(fund&&stats.index_name){
-    context.textContent=tr('Tracks ','跟踪 ')+stats.index_name;
+    let button=context.querySelector('[data-sector]');
+    if(!button){
+      button=document.createElement('button');
+      button.type='button';
+      button.className='sb';
+      button.append(document.createTextNode(''),document.createElement('span'));
+      context.replaceChildren(button);
+    }
+    button.dataset.sector=group.id;
+    button.firstChild.nodeValue=group.name+' ';
+    button.lastElementChild.className=tone(group.change);
+    button.lastElementChild.textContent=change(group.change);
+    updateHint(button,tr('Equal-weighted average of constituent returns','按成分股平均计算'));
+  }else{
+    if(context.contains(tipFor))hideTip();
+    context.textContent=fund&&stats.index_name?tr('Tracks ','跟踪 ')+stats.index_name:'';
   }
   context.hidden=!context.textContent;
 }

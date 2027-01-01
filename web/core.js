@@ -124,7 +124,9 @@ document.addEventListener('pointermove',event=>{
 });
 document.addEventListener('focusin',event=>{
   const el=tipTarget(event);
-  if(el?.matches('.tip,:focus-visible'))showTip(el,el.matches('.tip'));
+  // Moving focus can queue a scroll from the previous target. Follow the
+  // focused control through that scroll, just as we do for tap hints.
+  if(el?.matches('.tip,:focus-visible'))showTip(el,true);
 });
 document.addEventListener('focusout',hideTip);
 document.addEventListener('click',event=>{
