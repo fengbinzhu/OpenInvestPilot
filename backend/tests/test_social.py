@@ -87,6 +87,7 @@ async def test_google_disclosure_matches_scope_and_stored_identity(world, monkey
         "name": "Unrequested profile",
         "email": "unused@example.invalid",
         "email_verified": True,
+        "hd": "example.invalid",
         "picture": "https://example.invalid/unused",
     }
     world["who"] = "synthetic-google-subject"
@@ -96,7 +97,7 @@ async def test_google_disclosure_matches_scope_and_stored_identity(world, monkey
         target = urlsplit(start.json()["url"])
         assert target.hostname == "accounts.google.com"
         query = parse_qs(target.query)
-        assert query["scope"] == ["openid"]
+        assert query["scope"] == ["openid email"]
         assert query.get("include_granted_scopes") != ["true"]
         world["nonce"] = query["nonce"][0]
         finish = await c.get(
@@ -117,7 +118,8 @@ async def test_google_disclosure_matches_scope_and_stored_identity(world, monkey
                 "user_id",
             }
             local = await db.get(User, identity.user_id)
-            assert local.email is None and local.nickname != "Unrequested profile"
+            assert local.email == "unused@example.invalid" and local.email_verified
+            assert local.nickname != "Unrequested profile"
             assert "unused" not in local.username
 
 
@@ -127,7 +129,8 @@ async def test_every_provider_signs_in(world, monkeypatch):
         assert set((await c.get("/api/auth/providers")).json().values()) == {True}
         for n, provider in enumerate(social.PROVIDERS):
             world["who"] = str(100 + n)
-            assert await visit(c, world, provider) == "new"
+            expected = "verify_email" if provider == "google" else "new"
+            assert await visit(c, world, provider) == expected
             name = (await c.get("/api/me")).json()["username"]
             assert re.fullmatch(r"u-[a-f0-9]{24}", name)
             assert (await c.get("/api/me")).json()["name"].startswith("用户")
@@ -230,7 +233,7 @@ async def test_only_existing_social_accounts_can_login_without_mail(
     monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
     async with client() as c:
         world["who"] = f"existing-{mode}"
-        assert await visit(c, world, "google") == "new"
+        assert await visit(c, world, "google") == "verify_email"
         await c.post("/api/auth/logout")
         monkeypatch.setenv("OIP_ENV", mode)
         if mode == "test":

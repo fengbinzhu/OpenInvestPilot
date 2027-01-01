@@ -40,10 +40,16 @@ function signInResult(){
   try{to=sessionStorage.getItem('oip-return')||'';sessionStorage.removeItem('oip-return')}catch{/* Not available */}
   // Recover the requested route before starting its public requests. The
   // callback outcome controls navigation only. /me still establishes identity.
-  const success=['ok','new','linked','used'].includes(result);
+  const success=['ok','new','linked','used','verify_email'].includes(result);
   history.replaceState(null,'',location.pathname+(to.startsWith('#')?to:success?'#Explore':''));
   storage.setItem('oip-session',String(Date.now()));
   return ()=>{
+    const prompt={
+      email_login:tr('Sign in with your email first, then link Google in your account settings.','请先用邮箱登录，再到账户设置中绑定 Google。'),
+      google_conflict:tr('This account is already linked to another Google account. Use the original sign-in method.','此账号已绑定另一个 Google 账号，请用原登录方式登录。'),
+      verify_email:tr('Verify and link your email in account settings.','请到账户设置中验证并绑定邮箱。')
+    }[result];
+    if(typeof prompt==='string')return auth(false,prompt);
     const text={closed:tr('Registration is not available yet','注册暂未开放'),linked:tr('Linked','已绑定'),used:tr('Already linked to another account here','该账号已绑定其他用户'),expired:tr('Sign-in expired. Try again.','登录已过期，请重试'),cancelled:tr('Sign-in cancelled','已取消登录'),failed:tr('Sign-in failed. Try again.','登录失败，请重试')}[result];
     if(account&&['linked','used'].includes(result))auth();
     else if(!account&&!$('modal').open)return auth(false,text);
@@ -204,8 +210,14 @@ async function auth(create=false,notice=''){
     await finish();
     if(!pending.isConnected||!d.open)return;
     const ctx={settings,ready,mine,box};
-    if(user)accountSettings(ctx);
-    else accountForm(ctx,create?'register':'login','',null,notice);
+    if(user){
+      accountSettings(ctx);
+      if(notice){
+        const note=document.createElement('p');
+        note.setAttribute('role','status');note.textContent=notice;
+        $('accountTitle').parentElement.after(note);
+      }
+    }else accountForm(ctx,create?'register':'login','',null,notice);
   }catch(e){
     await finish();
     if(!pending.isConnected||!d.open)return;

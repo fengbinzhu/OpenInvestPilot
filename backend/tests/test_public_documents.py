@@ -20,12 +20,17 @@ def check_page(path, content):
     assert document.count("<section>") >= (22 if path == "privacy" else 14)
     assert document.count("<time ") == 2
     if path == "privacy":
+        assert document.count('datetime="2027-01-02"') == 2
         for text in (
             "Sign in with Google",
-            "only the openid scope",
+            "we request openid and email",
+            "We do not request your Google profile",
+            "verified email for sign-in and account notifications",
             "we do not read Gmail messages",
             "Google 登录",
-            "只申请 openid 权限",
+            "申请 openid 和 email 权限",
+            "不获取 Google 个人资料",
+            "用于登录和账户通知",
             "账号编号（sub）",
             "不读取 Gmail 邮件",
             "unpublished official code",

@@ -180,7 +180,16 @@ async def send_code(body, user=None):
             .where(MailCode.purpose == purpose, previous)
             .values(expires=stamp)
         )
-        owner = await db.scalar(select(User.id).where(User.email == email))
+        owner, google = (
+            await db.execute(
+                select(User.id, Identity.user_id)
+                .outerjoin(
+                    Identity,
+                    (Identity.user_id == User.id) & (Identity.provider == "google"),
+                )
+                .where(User.email == email)
+            )
+        ).one_or_none() or (None, None)
         row = MailCode(
             id=uid(),
             purpose=purpose,
@@ -194,7 +203,7 @@ async def send_code(body, user=None):
         if purpose == "reset" and not owner:
             kind = None
         elif purpose != "reset" and owner:
-            kind = "exists"
+            kind = "exists_google" if google and purpose == "register" else "exists"
         row.digest = code_digest(row, code) if kind == purpose else ""
         db.add(row)
     task = None

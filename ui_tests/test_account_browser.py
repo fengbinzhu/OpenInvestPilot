@@ -222,3 +222,37 @@ def test_email_login_and_optional_nickname_with_mail_enabled(site, browser_page)
     f("#pass").fill(password)
     f("#authSubmit").click()
     expect(f("#account.user")).to_be_visible()
+
+
+def test_google_account_redirects_explain_next_step_without_an_address(
+    site, browser_page
+):
+    import secrets
+
+    url, mailbox = site
+    page = browser_page
+    page.goto(url + "/?login=email_login")
+    notice = page.locator("#loginForm > [role=status], .accountBox > [role=status]")
+    expect(notice).to_contain_text("Sign in with your email first")
+    expect(page.locator("#username")).to_have_value("")
+    assert "login=" not in page.url
+    page.keyboard.press("Escape")
+    page.select_option("#language", "zh-CN")
+    page.goto(url + "/?login=google_conflict")
+    expect(notice).to_contain_text("此账号已绑定另一个 Google 账号")
+    expect(page.locator("#loginForm")).to_be_visible()
+    assert "login=" not in page.url
+    # Establish a real test session so background requests see the same identity.
+    page.locator("#authBack").click()
+    address = secrets.token_hex(8) + "@example.test"
+    page.locator("#email").fill(address)
+    page.locator("#authSubmit").click()
+    expect(page.locator("#code")).to_be_visible()
+    page.locator("#code").fill(code_for(mailbox, address))
+    page.locator("#pass").fill(secrets.token_hex(12))
+    page.locator("#authSubmit").click()
+    expect(page.locator("#account.user")).to_be_visible()
+    page.goto(url + "/?login=verify_email")
+    expect(notice).to_have_text("请到账户设置中验证并绑定邮箱。")
+    expect(page.locator(".accountBox")).to_be_visible()
+    assert "login=" not in page.url and "@" not in notice.inner_text()

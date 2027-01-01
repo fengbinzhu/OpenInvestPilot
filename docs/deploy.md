@@ -185,7 +185,7 @@ python -m oip.charts.build --verify
 
 首页 `/` 的用途和隐私链接、隐私说明 `/privacy` 及使用条款 `/terms` 无需登录，关闭脚本也能阅读。两份正文维护在 `web/privacy.html` 和 `web/terms.html`，每份都有中英文。站内旧链接 `/#Privacy` 与 `/#Terms` 读取同一份 HTML。修改正文后请按 `web/fonts/README.md` 更新中文字体。
 
-正式站启用后，可在 Google 登录审核中分别填写 `https://openinvestpilot.ai/`、`https://openinvestpilot.ai/privacy` 和 `https://openinvestpilot.ai/terms`。请用未登录浏览器关闭 JavaScript 检查页面，并核对反向代理返回 HTML 正文和 HTTP 200。Google 登录目前只请求 `openid`，关联身份只取 `sub`，不申请 Gmail 读取权限。第三方登录权限变更时需同步更新中英文说明并重新核验同意页。
+正式站启用后，可在 Google 登录审核中分别填写 `https://openinvestpilot.ai/`、`https://openinvestpilot.ai/privacy` 和 `https://openinvestpilot.ai/terms`。请用未登录浏览器关闭 JavaScript 检查页面，并核对反向代理返回 HTML 正文和 HTTP 200。Google 登录请求 `openid email`，不申请 `profile` 或 Gmail 邮件访问权限。配置审核时核对[邮箱关联规则](sign-in.md#google-邮箱与已有账号)。
 
 
 ## 模型服务与预览

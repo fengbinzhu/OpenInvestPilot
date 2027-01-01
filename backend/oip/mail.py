@@ -98,12 +98,13 @@ def account_message(to, kind, language, code=None):
         "reset": ("Reset your password", "重置密码验证码"),
         "bind": ("Verify your new email", "绑定邮箱验证码"),
         "exists": ("You already have an account", "你已经有账号"),
+        "google_linked": ("Google sign-in added", "已新增 Google 登录方式"),
         "password": ("Password changed", "密码已修改"),
         "changed": ("Email changed", "邮箱已更换"),
         "removed": ("Email removed", "邮箱已移除"),
         "test": ("Test email", "测试邮件"),
     }
-    title = titles[kind][0 if en else 1]
+    title = titles["exists" if kind == "exists_google" else kind][0 if en else 1]
     if code:
         note = (
             "This code expires in 10 minutes. Do not share it. If you didn't request it, ignore this email."
@@ -113,7 +114,19 @@ def account_message(to, kind, language, code=None):
         text = f"{title}\n\n{code}\n\n{note}"
         html = f'<p style="font-size:32px;letter-spacing:4px"><b>{code}</b></p><p>{note}</p>'
     else:
-        if kind == "exists":
+        if kind == "google_linked":
+            note = (
+                "Google sign-in was added to your OpenInvestPilot account. If you did not do this, contact the site administrator immediately."
+                if en
+                else "你的 OpenInvestPilot 账号已新增 Google 登录方式。如非本人操作，请立即联系网站管理员。"
+            )
+        elif kind == "exists_google":
+            note = (
+                "Sign in with Google, or use Forgot password to set a password. If this wasn't you, ignore this email."
+                if en
+                else "你可以使用 Google 登录，或通过找回密码设置密码。如非本人操作，请忽略这封邮件。"
+            )
+        elif kind == "exists":
             note = (
                 "Sign in or reset your password. If this wasn't you, ignore this email."
                 if en
