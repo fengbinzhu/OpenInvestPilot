@@ -206,6 +206,41 @@ def test_admin_readonly_copy_and_revocation(site, browser_page, workspace):
     assert "class Trend" not in page.content()
 
 
+def test_official_release_confirmation(site, browser_page, workspace):
+    url, _ = site
+    page = browser_page
+    lock(workspace)
+    name = register(page, url)
+    page.goto(url + "/#A-Shares/trend")
+    expect(page.locator("#navPlot")).to_be_visible()
+    toggle = page.locator("#releaseSource")
+    expect(toggle).to_have_count(0)
+    role(workspace, name, True)
+    page.reload()
+    page.locator("details.editor summary").click()
+    expect(toggle).not_to_be_checked()
+    questions = []
+
+    def decide(dialog):
+        questions.append(dialog.message)
+        if len(questions) == 1:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+
+    page.on("dialog", decide)
+    toggle.click()
+    expect(toggle).not_to_be_checked()
+    assert "cannot be undone" in questions[0]
+    toggle.click()
+    expect(toggle).to_be_checked()
+    expect(toggle).to_be_disabled()
+    role(workspace, name, False)
+    page.reload()
+    expect(page.locator('[aria-label="Make private copy"]').first).to_be_visible()
+    expect(toggle).to_have_count(0)
+
+
 def test_etf_wizard_and_filter(site, browser_page):
     url, _ = site
     page = browser_page

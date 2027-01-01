@@ -144,6 +144,29 @@ async def follow(id, user, body, **kwargs):
         return body
 
 
+async def release_source(id, user, body, **kwargs):
+    """Release only the explicitly confirmed version, never a later revision."""
+    async with Session.begin() as db:
+        if not (await db.get(User, user)).is_admin:
+            return {"detail": "Administrator required"}, 403
+        if body.get("confirm") is not True:
+            return {"detail": "Confirmation required"}, 400
+        pair = (
+            await db.execute(
+                visible(None)
+                .where(Project.id == id, Project.official, Project.owner.is_(None))
+                .with_for_update()
+            )
+        ).first()
+        if not pair or not pair[1].locked:
+            return missing
+        _, version = pair
+        if version.id != body["version_id"]:
+            return {"detail": "Strategy version changed"}, 409
+        version.source_released = True
+        return {"version_id": version.id, "code_public": True}
+
+
 async def profile(id, user, body, **kwargs):
     async with Session.begin() as db:
         if not (await db.get(User, user)).is_admin:
@@ -154,7 +177,7 @@ async def profile(id, user, body, **kwargs):
         project, version = pair
         if not project.official:
             return missing
-        if version.locked and body.get("code_public"):
+        if version.locked and "code_public" in body:
             return {"detail": "Source code is restricted"}, 403
         if await protected(db, json.dumps(body, ensure_ascii=False)):
             return {"detail": "Restricted content"}, 403

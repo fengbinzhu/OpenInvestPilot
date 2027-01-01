@@ -9,7 +9,7 @@ from functools import lru_cache
 from sqlalchemy import select
 
 from oip.config import strategy_dir
-from oip.db import Version
+from oip.db import Project, Version
 
 # Guest identities can use the portfolio and compute queue only. An unknown route
 # is denied, including endpoints outside OpenAPI which authenticate manually.
@@ -23,9 +23,15 @@ GUEST_ROUTE = re.compile(
 )
 
 
+def released(project, version):
+    # An old project flag cannot authorize the current version, its ancestors,
+    # a moderator's private copy or any future editions.
+    return bool(project.official and version.locked and version.source_released)
+
+
 def readable(project, version, viewer=None):
     if version.locked:
-        return bool(viewer and viewer.is_admin)
+        return released(project, version) or bool(viewer and viewer.is_admin)
     return not version.restricted and (
         project.code_public or not (project.official or project.community)
     )
@@ -127,7 +133,11 @@ def contains_locked(refs, values):
 
 async def protected(db, *values):
     refs = (
-        await db.execute(select(Version.code_ref, Version.digest).where(Version.locked))
+        await db.execute(
+            select(Version.code_ref, Version.digest)
+            .join(Project, Version.strategy_id == Project.id)
+            .where(Version.locked, ~(Project.official & Version.source_released))
+        )
     ).all()
     return bool(refs) and await asyncio.to_thread(
         contains_locked, refs, [v for v in values if v]

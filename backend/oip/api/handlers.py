@@ -33,9 +33,10 @@ from oip.db import (
     uid,
 )
 from oip.engine.bundle import LEGACY, options
+from oip.errors import clean
 from oip.market import publication_status
 from oip.metrics import present, range_metrics
-from oip.permissions import ai_allowed, guest_scope, protected, readable
+from oip.permissions import ai_allowed, guest_scope, protected, readable, released
 from oip.projects import create
 from oip.strategy import check_params
 
@@ -190,6 +191,11 @@ def execution(version):
     }
 
 
+def job_error(job, version):
+    # Old records may predate worker-side error scrubbing.
+    return clean(job.error) if job.error and version and version.locked else job.error
+
+
 def summary(job, version):
     inputs = job.inputs
     if version and version.locked and job.kind == "backtest":
@@ -197,7 +203,7 @@ def summary(job, version):
     return {
         "id": job.id,
         "status": job.status,
-        "error": job.error,
+        "error": job_error(job, version),
         "inputs": inputs,
         "snapshot": job.snapshot,
         **(execution(version) if version else {}),
@@ -375,7 +381,7 @@ def investment_dates(rules, published):
 
 def entry(user, project, version, synthetic, public, latest, following, viewer):
     allowed = readable(project, version, viewer)
-    redact = version.locked and not allowed
+    redact = version.locked and not (viewer and viewer.is_admin)
     listing = CATALOG.get(project.id) if project.official else None
     return {
         "en": listing.localized(project.name, version.summary) if listing else None,
@@ -389,7 +395,9 @@ def entry(user, project, version, synthetic, public, latest, following, viewer):
         "mine": bool(user and project.owner == user),
         "community": project.community,
         "hidden": project.hidden,
-        "code_public": project.code_public and not version.locked,
+        "code_public": released(project, version)
+        if version.locked
+        else project.code_public,
         "locked": version.locked,
         "can_copy": bool(
             version.engine == "aqtrader"
@@ -583,7 +591,12 @@ async def copy_strategy(id, user, **kwargs):
             user,
             version,
         )
-        clone[1].restricted = version.locked or not readable(project, version)
+        if released(project, version):
+            # The new project contains the single approved file. Release consent
+            # stays with the original version, never inherited by a child.
+            clone[1].locked = clone[1].restricted = False
+        else:
+            clone[1].restricted = version.locked or not readable(project, version)
         return await describe(session, user, *clone), 201
 
 
@@ -693,10 +706,10 @@ async def result(id, user, day=None, start=None):
         job = await owned(session, id, user)
         if not job:
             return missing
-        if job.status != "succeeded":
-            return {"detail": job.error or job.status}, 409
-        stored = await session.get(Result, id)
         version = await session.get(Version, job.version_id)
+        if job.status != "succeeded":
+            return {"detail": job_error(job, version) or job.status}, 409
+        stored = await session.get(Result, id)
     try:
         result = await asyncio.to_thread(read_result, stored, day, job.snapshot, start)
         if not start and not day:

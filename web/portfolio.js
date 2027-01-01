@@ -77,7 +77,7 @@ function adminForm(v){
   const labels=currentLang==='en'?{name:'Display name',tags:'Tags (comma separated)',summary:'Summary',how_it_works:'How it works',highlights:'Highlights and risks',rebalance_frequency:'Rebalance frequency',rebalance_threshold:'Rebalance threshold (fraction)',oos_start:'OOS boundary',standard_start:'Standard start',standard_end:'Standard end'}:{name:'显示名称',tags:'标签（逗号分隔）',summary:'概述',how_it_works:'原理',highlights:'亮点与风险',rebalance_frequency:'调仓频率',rebalance_threshold:'再平衡阈值（小数）',oos_start:'样本外起点',standard_start:'标准起始日',standard_end:'标准结束日'};
   return `<details class="editor"><summary>${tr('Edit official profile','编辑官方资料')}</summary><form id="profileForm">
     ${Object.entries(labels).map(([k,label])=>`<label>${label}${['standard_start','standard_end','oos_start'].includes(k)?`<input name="${k}" type="date" value="${v[k]||''}">`:`<textarea name="${k}" rows="${['summary','how_it_works','highlights'].includes(k)?3:1}">${esc(v[k]??'')}</textarea>`}</label>`).join('')}
-    <label><input type="checkbox" name="code_public" ${v.locked?'disabled':''} ${v.code_public?'checked':''}> ${tr('Publish source code','公开代码')}</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> ${tr('Hide in Explore and rankings','在探索和排名中隐藏')}</label>
+    <label><input type="checkbox" ${v.locked?'id="releaseSource"':'name="code_public"'} ${v.code_public?'checked':''} ${v.code_public&&v.locked?'disabled':''}> ${tr('Publish source code','公开代码')} · v${v.revision}</label><label><input type="checkbox" name="hidden" ${v.hidden?'checked':''}> ${tr('Hide in Explore and rankings','在探索和排名中隐藏')}</label>
     <label><input type="checkbox" name="profile_draft" ${v.profile_draft?'checked':''}> ${tr('Draft · pending review','草稿 · 待组内确认')}</label><button class="dark">${tr('Save','保存')}</button></form></details>`;
 }
 function bindTools(v){
@@ -90,11 +90,24 @@ function bindTools(v){
       toast(start?tr('Invested · replaying past dates now','已投入 · 正在回放历史日期'):tr('Invested · starts after the next close','已投入 · 下一交易日盘后开始结算'));
     }catch(err){toast(err.message);e.submitter.disabled=false}
   };
+  if($('releaseSource'))$('releaseSource').onchange=async e=>{
+    const check=e.target;
+    check.checked=false;
+    const message=tr('Publish the code for this version? Anyone can view and copy it. This cannot be undone.','确认公开此版本的代码？任何人都能查看和复制，公开后无法收回。');
+    if(!confirm(v.name+' · v'+v.revision+'\n'+message))return;
+    check.disabled=true;
+    try{
+      await api('/strategies/'+v.id+'/release-source',{version_id:v.version_id,confirm:true});
+      check.checked=true;
+      if(check.isConnected)render();
+    }catch(err){check.disabled=false;toast(err.message)}
+  };
   if($('profileForm'))$('profileForm').onsubmit=async e=>{
     e.preventDefault();const body=Object.fromEntries(new FormData(e.target));
     body.tags=body.tags.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
     body.profile_draft=!!body.profile_draft;
-    body.code_public=!!body.code_public;body.hidden=!!body.hidden;
+    if(!v.locked)body.code_public=!!body.code_public;
+    body.hidden=!!body.hidden;
     body.standard_start=body.standard_start||null;body.standard_end=body.standard_end||null;
     body.oos_start=body.oos_start||null;
     body.rebalance_threshold=body.rebalance_threshold?Number(body.rebalance_threshold):null;

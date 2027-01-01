@@ -10,6 +10,7 @@ from sqlalchemy import and_, or_, select
 
 from oip.api.handlers import (
     execution,
+    job_error,
     missing,
     owned,
     personal_metrics,
@@ -139,9 +140,9 @@ async def load(db, key, user):
         if not job:
             return missing
         stored = await db.get(Result, id)
-        if job.status != "succeeded" or not stored:
-            return {"detail": job.error or job.status}, 409
         version = await db.get(Version, job.version_id)
+        if job.status != "succeeded" or not stored:
+            return {"detail": job_error(job, version) or job.status}, 409
         project = await db.get(Project, version.strategy_id)
         metrics, snapshot = stored.metrics, job.snapshot
         params = job.inputs["params"]

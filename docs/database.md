@@ -418,6 +418,7 @@ erDiagram
 | `placeholder` | bool | | 由内置模板生成 |
 | `note` | text | 是 | 版本备注 |
 | `standard_start`、`standard_end` | date | 是 | 标准回测区间 |
+| `source_released` | boolean | 否 | 管理员确认后永久公开该官方版本的入口文件，默认关闭 |
 | `oos_start` | date | 是 | 样本外开始日期 |
 | `profile_draft` | bool | | 策略介绍是否为草稿 |
 | `tags`、`summary`、`how_it_works`、`highlights` | json / text | 是 | 策略介绍 |

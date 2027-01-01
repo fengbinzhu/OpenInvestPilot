@@ -23,7 +23,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
         '200':
-          description: Authorized UTF-8 source and optional parent diff. Locked sources require a current administrator.
+          description: Authorized UTF-8 source and optional parent diff. Unreleased locked sources require a current administrator.
           content:
             application/json:
               schema:
@@ -484,6 +484,30 @@ paths:
       responses:
         '200': {description: Set follow state}
         '404': {description: Resource not visible}
+  /strategies/{id}/release-source:
+    post:
+      operationId: oip.api.portfolios.release_source
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              x-sensitive: true
+              type: object
+              additionalProperties: false
+              required: [version_id, confirm]
+              properties:
+                version_id: {type: string, minLength: 1, maxLength: 64}
+                confirm: {type: boolean, enum: [true]}
+      responses:
+        '200': {description: Current official version permanently released}
+        '400': {description: Explicit confirmation required}
+        '403': {description: Administrator required}
+        '404': {description: Current protected official version not found}
+        '409': {description: Refresh before releasing a different version}
   /strategies/{id}/profile:
     patch:
       operationId: oip.api.portfolios.profile

@@ -153,6 +153,7 @@ class Version(Base):
     universe: Mapped[str | None]
     benchmark: Mapped[str | None]
     locked: Mapped[bool] = mapped_column(default=False, server_default="0")
+    source_released: Mapped[bool] = mapped_column(default=False, server_default="0")
     restricted: Mapped[bool] = mapped_column(default=False, server_default="0")
     placeholder: Mapped[bool] = mapped_column(default=False, server_default="0")
     note: Mapped[str | None] = mapped_column(Text)
