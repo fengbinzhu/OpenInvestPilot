@@ -104,6 +104,18 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
   volume.priceScale().applyOptions({scaleMargins:{top:.34,bottom:.04},borderVisible:false});
   histogram.priceScale().applyOptions({scaleMargins:{top:.31,bottom:.09},borderVisible:false});
 
+  let trades=[],markers;
+  function paintTrades(){
+    if(data.interval!=='1d'||(!trades.length&&!markers))return;
+    const available=new Set(bars.map(b=>b.time));
+    // A halt or an unloaded date must never move a fill to a neighbouring candle.
+    const items=trades.filter(([day])=>available.has(day)).map(([day,side])=>({
+      time:toTime(day),position:side==='B'?'belowBar':'aboveBar',shape:'circle',size:.5,
+      color:side==='B'?colors.up:colors.down,text:side,
+    }));
+    if(!markers)markers=L.createSeriesMarkers(candlesticks,items,{zOrder:'aboveSeries'});
+    else markers.setMarkers(items);
+  }
   function applySeries(){
     const candles=[],vol=[],oscillator=[];
     times=bars.map(b=>toTime(b.time));
@@ -117,7 +129,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       oscillator.push({time,value:bar.macd,color:bar.macd>=0?colors.up:colors.down});
     }
     const field=key=>bars.map((bar,i)=>bar[key]==null?{time:times[i]}:{time:times[i],value:bar[key]});
-    candlesticks.setData(candles);
+    candlesticks.setData(candles);paintTrades();
     means.forEach((series,i)=>series.setData(field('ma'+moving[i])));
     volume.setData(vol);
     vmas.forEach((series,i)=>series.setData(field('vma'+volumeAverages[i])));
@@ -286,6 +298,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
   setting=false;latest();
   return {
     latest,
+    setTrades(events){trades=events;paintTrades();drawSoon()},
     prepend(previous,more){
       if(disposed)return;
       hasMore=more;
@@ -320,7 +333,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       theme.disconnect();size.disconnect();box.removeEventListener('keydown',keyEvent);
       chart.unsubscribeCrosshairMove(crosshair);
       scale.unsubscribeVisibleLogicalRangeChange(drawSoon);
-      chart.remove();
+      markers?.detach();chart.remove();
     },
   };
 }

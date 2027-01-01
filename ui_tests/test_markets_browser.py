@@ -19,7 +19,11 @@ def track_plot(page):
       let library;
       Object.defineProperty(window,'LightweightCharts',{
         configurable:true,get:()=>library,set:official=>{
-          library={...official,createChart(...args){
+          library={...official,createSeriesMarkers(...args){
+            const markers=official.createSeriesMarkers(...args);
+            window.stats.markers=markers;
+            return markers;
+          },createChart(...args){
             const chart=official.createChart(...args);
             const remove=chart.remove.bind(chart);
             window.stats.chart=chart;
@@ -443,3 +447,81 @@ def test_market_intraday_and_five_day_modes(site, browser_page):
         }""")
     expect(f(".mkLinePlot")).to_have_count(0)
     expect(f("#mkMACD")).to_be_visible()
+
+
+def test_public_positions_and_daily_fill_markers(site, browser_page):
+    url, _ = site
+    p = browser_page
+    track_plot(p)
+    f = p.locator
+
+    def handler(route):
+        code = route.request.url.split("/")[-2]
+        items = [
+            {
+                "id": "rotation" if i == 0 else "item-" + str(i),
+                "name": "组合" + str(i),
+                "name_en": "Series " + str(i),
+                "weight": (6 - i) * 0.01,
+                "last": ["2026-01-07", "S"],
+                "marks": [["2026-01-04", "B"], ["2026-01-05", "B"], ["2026-01-07", "S"]]
+                if not i
+                else [["2026-01-07", "B"]],
+            }
+            for i in range(7)
+        ]
+        route.fulfill(
+            json={
+                "items": items if code == "SH.600036" else [],
+                "asof": "2026-01-07",
+                "symbol": code,
+            }
+        )
+
+    p.route("**/api/markets/*/related", handler)
+    p.add_init_script("""const nativeFetch=window.fetch;
+    window.fetch=(url,opts)=>{
+      if(String(url).endsWith('/SH.600036/related')&&!window.releaseRelated){
+        return new Promise(r=>window.releaseRelated=()=>r(nativeFetch(url,opts)));
+      }
+      return nativeFetch(url,opts);
+    }""")
+    p.goto(url + "/#Markets/SH.600036")
+    expect(f("#mkHighest")).to_be_visible()
+    expect(f("#mkRelated")).to_be_hidden()
+    p.evaluate("releaseRelated()")
+    expect(f(".mkRelation a")).to_have_count(5)
+    expect(f(".mkRelation a").first).to_have_text("Series 0")
+    expect(f(".mkRelation:has(a)").first).to_contain_text("6.00%")
+    assert not p.evaluate("!!stats.markers")
+    f("#mkExpand").click()
+    expect(f(".mkRelation a")).to_have_count(7)
+    f('[data-interval="1w"]').click()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1w")
+    f('[data-trades="0"]').click()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
+    check = """()=>stats.markers.markers().map(m=>[new Date(m.time*1000).toISOString().slice(0,10),m.text,m.position])"""
+    assert p.evaluate(check) == [
+        ["2026-01-05", "B", "belowBar"],
+        ["2026-01-07", "S", "aboveBar"],
+    ]
+    f('[data-trades="1"]').click()
+    expect(f("[data-trades][aria-pressed=true]")).to_have_count(1)
+    assert p.evaluate(check) == [["2026-01-07", "B", "belowBar"]]
+    f('[data-trades="1"]').click()
+    assert p.evaluate(check) == []
+    f('[data-interval="5d"]').click()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "5d")
+    f(".mkRelation a").first.click()
+    expect(f("#dayPicker")).to_be_visible()
+    p.go_back()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "5d")
+    expect(f("#mkName")).to_have_text("招商银行")
+    f('[data-code="SH.603409"]').click()
+    expect(f("#mkName")).to_have_text("汇通控股")
+    expect(f("#mkRelated")).to_be_hidden()
+    p.route("**/api/markets/SH.600519/related", lambda r: r.fulfill(status=503))
+    f('[data-code="SH.600519"]').click()
+    expect(f("#mkRetryRelated")).to_be_visible()
+    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600519")
+    expect(f("#mkNotice")).to_be_hidden()

@@ -133,6 +133,9 @@ def setup_data(root):
 
 
 if __name__ == "__main__":
+    import asyncio
+
+    from oip.charts import related
     from oip.charts.build import build
 
     workspace = Path(sys.argv[1])
@@ -140,3 +143,4 @@ if __name__ == "__main__":
     setup_data(root)
     os.environ["OIP_DATA_DIR"] = str(root)
     build(workspace / "charts", LATER)
+    asyncio.run(related.refresh(workspace / "charts", LATER))

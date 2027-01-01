@@ -87,7 +87,7 @@ async function openMarkets(serial,options){
   }
 }
 function render(){
-  const marketOptions=page==='Markets'?marketView?.options():null;
+  const marketOptions=page==='Markets'?(marketView?.options()||history.state?.marketOptions):null;
   marketView?.dispose();marketView=null;
   const leaving=document.body.classList.contains('studioOn'),flight=navSpots();
   document.querySelectorAll('.flyer,.navTip').forEach(n=>n.remove());

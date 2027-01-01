@@ -1,6 +1,6 @@
 // This module and the charting library are imported by the Markets route only.
 import {makePlot,price,change,formatVolume} from './candles.js';
-import {showNumbers} from './market-info.js';
+import {showNumbers,relatedList} from './market-info.js';
 import {makeLine,lineView} from './market-line.js';
 
 const narrow=matchMedia('(max-width:760px)');
@@ -73,6 +73,7 @@ function shell(){
         <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™ · Copyright (с) 2025 TradingView, Inc.</a>
       </div>
     </section>
+    <section class="panel mkRelated" id="mkRelated" hidden aria-live="polite"></section>
   </div>`;
 }
 
@@ -97,6 +98,13 @@ export function mountMarkets(app,initial,previous){
   const root=$('markets'),board=$('mkBoard'),finder=$('mkFinder'),input=$('marketQuery'),list=$('mkList');
   const status=$('mkNotice'),figure=$('mkFigure'),date=$('mkDate');
   const candleLabel=figure.getAttribute('aria-label');
+  let chartDay;
+  const options=()=>({symbol,interval,venue,offset,industry,macd,macdChanged,q:input.value});
+  const related=relatedList($('mkRelated'),request,()=>{
+    if(interval!=='1d'){interval='1d';refresh()}
+    else plot?.setTrades?.(related.markers(chartDay));
+    if(figure.getBoundingClientRect().top<40)board.scrollIntoView({block:'start',behavior:reducedMotion.matches?'instant':'smooth'});
+  },()=>history.replaceState({...history.state,marketOptions:options()},'',location.href));
   input.value=state.q||'';
   const extra=$('mkExtra'),sector=$('mkSector');
   $('mkMore').setAttribute('aria-controls','mkExtra');
@@ -247,8 +255,9 @@ export function mountMarkets(app,initial,previous){
       date.textContent=tr('Forward adjusted · As of ','前复权 · 截至 ')+data.asof;
       const line=lineView(interval);
       if(line?!data.sessions.some(day=>day.points.some(Boolean)):!data.bars.length){status.textContent=tr('No quotes for this period','该周期暂无行情');return}
-      revision=data.revision;before=data.before;
+      revision=data.revision;before=data.before;chartDay=data.asof;related.sync(data.asof);
       plot=line?makeLine(data):makePlot(L,data,macd,b=>setHint(b,data.market),more);
+      if(interval==='1d')plot.setTrades(related.markers(data.asof));
       figure.dataset.symbol=data.quote.symbol;figure.dataset.frame=data.interval;
       status.hidden=true;
     }catch(error){
@@ -267,7 +276,7 @@ export function mountMarkets(app,initial,previous){
     group=null;showNumbers({},venue);showExtra(false);
     date.textContent='';
     updateCurrent();
-    refresh();
+    refresh();related.load(symbol);
   }
   function macdState(){
     $('mkMACD').setAttribute('aria-pressed',String(macd));
@@ -314,7 +323,7 @@ export function mountMarkets(app,initial,previous){
     if(!el||e.ctrlKey||e.metaKey||e.shiftKey)return;
     const d=el.dataset;
     if(d.code){e.preventDefault();if(!list.hasAttribute('aria-busy'))select(d.code)}
-    if(d.interval&&d.interval!==interval){interval=d.interval;refresh()}
+    if(d.interval&&d.interval!==interval){related.clear();interval=d.interval;refresh()}
     if(d.venue&&d.venue!==venue){industry=null;sectorChip();venue=d.venue;offset=0;loadList()}
     if(el.id==='mkMore'){hideTip();showExtra(extra.hidden)}
     if('sector' in d&&group){
@@ -338,8 +347,9 @@ export function mountMarkets(app,initial,previous){
   mark('[data-venue]','venue',venue);
   macdState();
   if(!narrow.matches)loadList();
-  refresh();
-  return {options:()=>({symbol,interval,venue,offset,industry,macd,macdChanged,q:input.value}),dispose(){
+  refresh();related.load(symbol);
+  return {options,dispose(){
+    related.remove();
     removed=true;++serial;clearTimeout(debounce);
     lifetime.abort();tickerRequest?.abort();barsRequest?.abort();
     if(document.fullscreenElement===board)document.exitFullscreen().catch(()=>{});
