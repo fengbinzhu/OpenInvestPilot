@@ -32,6 +32,9 @@ def studio(p, url, lang="zh-CN", theme="light", width=1366):
     )
     p.goto(url + "/#Studio")
     expect(p.locator("#modelPick")).to_have_text("GLM-5.3 Flash")
+    expect(p.locator(".s-about")).to_contain_text(
+        "A-share and A-share ETF daily bars" if lang == "en" else "A股和A股ETF 日线"
+    )
     p.wait_for_function("document.querySelector('#modelPick').offsetHeight<35")
 
 

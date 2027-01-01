@@ -21,6 +21,7 @@ def test_policies_and_home_without_javascript(site, browser_page):
     assert p.goto(url + "/").status == 200
     expect(p.locator(".basicHome")).to_contain_text("量化投资策略")
     expect(p.locator(".basicHome")).to_contain_text("historical backtests")
+    expect(p.locator("footer")).to_contain_text("© 2027 OpenInvestPilot.")
     expect(p.locator("#footLinks a[href='/privacy']")).to_be_visible()
     p.locator("#footLinks a[href='/privacy']").click()
     expect(p).to_have_url(url + "/privacy")
@@ -45,6 +46,7 @@ def test_public_and_legacy_text_is_identical(site, browser_page):
     p = browser_page
     p.goto(url + "/")
     expect(p.locator("#nav button").first).to_be_visible()
+    expect(p.locator("footer")).to_contain_text("© 2027 OpenInvestPilot.")
     expect(p.locator("#footLinks a[href='/privacy']")).to_be_visible()
     for name in ("Privacy", "Terms"):
         standalone = url + "/" + name.lower()

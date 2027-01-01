@@ -52,6 +52,7 @@ async def test_public_home_and_documents_without_session():
     async with client() as c:
         home = await c.get("/")
         assert home.status_code == 200
+        assert "© 2027 OpenInvestPilot." in home.text
         assert 'href="/privacy"' in home.text and 'href="/terms"' in home.text
         assert "量化投资策略" in home.text and "historical backtests" in home.text
         for path in PAGES:
