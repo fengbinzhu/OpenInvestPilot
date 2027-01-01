@@ -82,6 +82,7 @@ class MailQuota(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     day: Mapped[date]
     used: Mapped[int]
+    rebalance_used: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class TurnstileToken(Base):

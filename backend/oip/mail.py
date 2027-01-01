@@ -50,13 +50,19 @@ async def quota(db):
     await db.execute(stmt)
     row = await db.get(MailQuota, 1)
     if row.day != today:
-        row.day, row.used = today, 0
+        row.day, row.used, row.rebalance_used = today, 0, 0
     return row
 
 
-def reserve(row):
-    if row.used >= int(os.getenv("OIP_MAIL_DAILY", "400")):
+def reserve(row, *, rebalance=False):
+    """The same locked counter covers every delivery, including retries."""
+    total = int(os.getenv("OIP_MAIL_DAILY", "400"))
+    if row.used >= total:
         return False
+    if rebalance:
+        if row.rebalance_used >= total * 7 // 10:
+            return False
+        row.rebalance_used += 1
     row.used += 1
     return True
 
@@ -265,7 +271,7 @@ async def claim():
             row.due, row.lease, row.status = None, None, "skipped"
         elif row.attempts > len(RETRIES):
             row.due, row.lease, row.status = None, None, "failed"
-        elif not reserve(budget):
+        elif not reserve(budget, rebalance=True):
             row.due = datetime.combine(
                 budget.day + timedelta(days=1), datetime.min.time()
             )
