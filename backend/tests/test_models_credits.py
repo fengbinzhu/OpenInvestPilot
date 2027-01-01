@@ -157,3 +157,25 @@ async def test_site_limit_with_different_users_and_credits_off(monkeypatch):
             assert await balance(r.owner) is None
     async with Session() as db:
         assert await db.scalar(select(PlatformDay.used)) == 2
+
+
+async def test_parallel_lazy_grants_for_an_old_account_with_a_saved_choice(monkeypatch):
+    from oip.ai import accounts
+
+    owner = await create_user()
+    async with Session.begin() as db:
+        profile = await credits.profile(db, owner)
+        profile.model = "prior-selection"
+        profile.provider = "platform"
+    monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "1")
+    rows = await asyncio.gather(*(accounts.settings(owner) for _ in range(8)))
+    assert all(item["credits"]["balance"] == 20_000 for item in rows)
+    async with Session() as db:
+        assert (
+            await db.scalar(
+                select(func.count()).where(
+                    CreditEntry.owner == owner, CreditEntry.reason == "grant"
+                )
+            )
+            == 1
+        )

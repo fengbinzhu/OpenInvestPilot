@@ -62,15 +62,19 @@ async def profile(db, owner, *, locked=False):
         await lock(db, owner)
     # Don't lock a missing PK range in InnoDB. Two users' first requests
     # could otherwise take compatible gap locks then deadlock on INSERT.
+    # A settings request may already hold a snapshot from before it got
+    # the user lock. Refresh ORM state as well as locking the actual row.
     if db.bind.dialect.name == "mysql":
         await db.execute(
             mysql_insert(ModelAccount)
             .values(owner=owner)
             .on_duplicate_key_update(owner=owner)
         )
-        account = await db.get(ModelAccount, owner, with_for_update=True)
+        account = await db.get(
+            ModelAccount, owner, with_for_update=True, populate_existing=True
+        )
     else:
-        account = await db.get(ModelAccount, owner)
+        account = await db.get(ModelAccount, owner, populate_existing=True)
         if not account:
             account = ModelAccount(owner=owner)
             db.add(account)
