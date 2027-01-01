@@ -34,6 +34,17 @@ async def limited(route, client):
         return True
 
 
+def chart_status(asof):
+    try:
+        from oip.charts import chart_dir, store
+
+        current = store.current(chart_dir(), asof, probe=True)
+        day = current["asof"]
+        return {"status": "ready" if day == asof else "behind", "asof": day}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "unavailable", "asof": None}
+
+
 async def health():
     try:
         async with Session() as db:
@@ -43,7 +54,11 @@ async def health():
         ok = bool(
             market.last and (not asof or (asof in market.dates and asof <= market.last))
         )
+        charts = {}
+        if os.getenv("OIP_CHART_DIR"):
+            charts["charts"] = await asyncio.to_thread(chart_status, asof)
         return {
+            **charts,
             "status": "ok" if ok else "unavailable",
             "database": True,
             "market": bool(market.last),

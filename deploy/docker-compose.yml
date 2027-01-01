@@ -32,6 +32,18 @@ x-stock-names: &stock-names
   target: /market/AShare/data/raw/stock_basic.csv
   read_only: true
   bind: {create_host_path: false}
+x-stock-factors: &stock-factors
+  type: bind
+  source: /pan1/AShare/data/raw/adjust_factor
+  target: /market/AShare/data/raw/adjust_factor
+  read_only: true
+  bind: {create_host_path: false}
+x-etf-factors: &etf-factors
+  type: bind
+  source: /pan1/AShareETF/data/raw/adjust_factor
+  target: /market/AShareETF/data/raw/adjust_factor
+  read_only: true
+  bind: {create_host_path: false}
 x-etf-data: &etf-data
   type: bind
   source: /pan1/AShareETF/data/cache
@@ -197,6 +209,18 @@ services:
     command: ["sh", "-ec", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]
   api:
     mem_limit: 1792m
+    volumes:
+      - *db-ca
+      - strategies:/strategies
+      - logs:/logs
+      - *engine
+      - *stock-data
+      - *stock-dates
+      - *stock-names
+      - *etf-data
+      - *etf-dates
+      - *etf-names
+      - charts:/charts:ro
     <<: *app
     command: ["python","-m","uvicorn","oip.app:app","--host","0.0.0.0","--port","8000","--forwarded-allow-ips=*"]
     build:
@@ -210,6 +234,7 @@ services:
       <<: [*env, *mail]
       OIP_TURNSTILE_SITE: ${OIP_TURNSTILE_SITE:-}
       OIP_TURNSTILE_SECRET: ${OIP_TURNSTILE_SECRET:-}
+      OIP_CHART_DIR: /charts
       OIP_GUEST_ENABLED: "${OIP_GUEST_ENABLED:-0}"
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
@@ -281,8 +306,25 @@ services:
   daily:
     mem_limit: 1536m
     <<: *scheduler
+    volumes:
+      - *db-ca
+      - strategies:/strategies
+      - logs:/logs
+      - inbox:/inbox
+      - outbox:/outbox:ro
+      - *engine
+      - *stock-data
+      - *stock-dates
+      - *stock-names
+      - *stock-factors
+      - *etf-data
+      - *etf-dates
+      - *etf-names
+      - *etf-factors
+      - charts:/charts
     environment:
       <<: *env
+      OIP_CHART_DIR: /charts
       # Only the on/off signal is needed to enqueue a digest.
       OIP_MAIL_HOST: ${OIP_MAIL_HOST:-}
     command: ["python","-m","oip.daily","watch"]
@@ -388,6 +430,12 @@ volumes:
       type: none
       o: bind
       device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/outbox
+  charts:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/charts
   cache:
     driver: local
     driver_opts:

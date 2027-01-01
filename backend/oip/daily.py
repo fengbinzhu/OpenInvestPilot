@@ -337,9 +337,35 @@ async def process(
     lock = FileLock(str(directory / ".daily.lock"), thread_local=False)
     await asyncio.to_thread(lock.acquire)
     try:
-        return await replay(start, end, explicit, only_accounts, watch)
+        count = await replay(start, end, explicit, only_accounts, watch)
     finally:
         lock.release()
+
+    # The DB commit, strategy lock and outbound notifications are independent of
+    # the regenerable chart projection. Retry on quiet watch ticks as well.
+    if not only_accounts and (count or watch) and os.getenv("OIP_CHART_DIR"):
+        await refresh_charts()
+    return count
+
+
+async def refresh_charts():
+    try:
+        from oip.charts import START, chart_dir
+        from oip.charts.build import build, published
+
+        stamp = await published()
+        if stamp and stamp >= START:
+            result = await asyncio.to_thread(build, chart_dir(), stamp)
+            if result["changed"]:
+                logging.getLogger(__name__).info(
+                    "Market charts updated through %s in %.3f s",
+                    stamp,
+                    result["seconds"],
+                )
+    except Exception:  # noqa: BLE001 - never block a published strategy or leak a path
+        logging.getLogger(__name__).warning(
+            "Chart publication deferred; the previous revision remains available"
+        )
 
 
 async def replay(start, end, explicit, only_accounts, watch):

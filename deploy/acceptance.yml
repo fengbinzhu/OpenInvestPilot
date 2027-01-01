@@ -31,6 +31,7 @@ services:
       - strategies:/strategies
       - logs:/logs
   api:
+    environment: {OIP_CHART_DIR: ""}
     volumes: !override
       - *db-ca
       - *engine
@@ -38,7 +39,9 @@ services:
       - strategies:/strategies
       - logs:/logs
   queue: *scheduler
-  daily: *scheduler
+  daily:
+    <<: *scheduler
+    environment: {OIP_CHART_DIR: ""}
   evolve: *scheduler
   worker:
     volumes: !override

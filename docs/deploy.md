@@ -16,7 +16,7 @@
 | `/pan1/web/stacks/<项目名>/database` | 自带 MySQL 的专用数据目录 |
 | 同项目下 `strategies` | 版本文件、各版本 `runs` 结果、`media` 上传和自我进化中间文件，须与数据库一起备份 |
 | 同项目下 `backups` | 仅在备份和恢复时按需挂载，密钥分开保存 |
-| 同项目下 `logs`、`workerlogs`、`cache` | 服务日志、计算日志和可再生的缓存。临时目录为各服务私有内存盘 |
+| 同项目下 `logs`、`workerlogs`、`cache`、`charts` | 服务日志、计算日志和可再生的缓存。临时目录为各服务私有内存盘 |
 | 同项目下 `inbox`、`outbox` | 独占交接槽，调度端只写入本次版本，交回结果或取消时清除输入，下次计算前清除上一份输出 |
 
 先在主机上准备上述空目录并分配最小权限。应用使用 UID/GID 10001，数据库目录由镜像的 mysql 用户独占。静态文件须对 nginx 用户可读，行情、预组装引擎和相应日历对计算服务只读。不要递归改变原始目录的权限。计算服务无网、无数据库凭据、无完整策略卷。管理 API 与调度进程为受信组件，不在这些进程运行用户策略。
@@ -157,3 +157,12 @@ tools/test-mail.sh preview-mail.env
 `python scripts/seed_official.py --refresh-oos` 通过校验后的真实目录自动记录官方版本的来源文件夹。
 更新已有部署时先执行数据库迁移，再在迁移容器中执行该命令，刷新目录、默认说明及样本外指标。
 管理员可在详情页查看目录。普通用户、访客和未登录请求均不返回该字段。私有副本不继承目录。
+
+
+### 行情图表
+
+- 仅 `daily` 读取 A 股与 A股ETF 的 `raw/adjust_factor`，只读挂载。缓存、交易日历和证券名称表仍为只读。为每个项目准备 `/pan1/web/stacks/<项目名>/charts`，目录归容器 UID/GID 10001 所有，权限 700。新建环境的主机准备脚本会创建该目录。已有环境在升级前补齐。
+- `OIP_CHART_DIR=/charts` 是独立的可再生目录，`daily` 可写，`api` 只读。计算工作进程和备份不挂载。不要将该目录加入数据库、策略或上传内容的备份。合成验收环境关闭真实行情目录。
+- 先完成当日策略发布，按数据库已发布日期建图表。首次构建请避开 18:20–19:25。使用当前环境的 Compose 命令前缀 `dc`，在正常发布后可运行 `dc run --rm --no-deps daily python -m oip.charts.build`。后续由 19:30 的发布流程在策略事务完成并释放锁后增量追加。失败保持旧版，下一轮 watch 重试。
+- 首次构建和增量文件按标的索引。双市场全部写完并校验后原子切换 `CURRENT`，前一版本保留。`dc run --rm --no-deps daily python -m oip.charts.build --verify` 核对全部文件摘要。修复上游历史、变更列顺序或恢复数据库后，可用 `--rebuild` 重建。预留空间同时容纳新旧数据。
+- `GET /api/health` 中 `charts.status` 为 `ready`、`behind` 或 `unavailable`，`charts.asof` 是可读快照日期。图表单独降级，基础站点与策略仍可用。未完成发布的日期不会返回。网络接入仅有本站的 `/api/markets` 与 `/api/markets/{symbol}/bars`。页面按需加载本地 Lightweight Charts 5.4.0，许可与校验值位于 `web/vendor/lightweight-charts-5.4.0/`。

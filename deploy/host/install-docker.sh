@@ -308,7 +308,7 @@ prepare_data() {
     prepare_dir "$base/stacks" web web 0700
     for project in oip oip-check; do
         prepare_dir "$base/stacks/$project" web web 0700
-        for dir in strategies logs workerlogs cache inbox outbox backups; do
+        for dir in strategies logs workerlogs cache charts inbox outbox backups; do
             prepare_dir "$base/stacks/$project/$dir" 10001 10001 0700
         done
     done

@@ -293,3 +293,44 @@ def test_chart_declarations_and_no_future_factor(files):
     times.write_text(times.read_text().replace("13:01:00", "12:01:00"))
     with pytest.raises(ChartError):
         Feed("AShare", DAY)
+
+
+async def test_daily_after_commit_retries_without_holding_strategy_lock(
+    files, monkeypatch
+):
+    from filelock import FileLock
+    from oip import daily
+    from oip.api.system import chart_status
+    from oip.config import strategy_dir
+
+    root, directory = files
+    assert chart_status(LATER) == {"status": "behind", "asof": DAY}
+
+    async def publish(*args):
+        async with Session.begin() as db:
+            await db.merge(DailyState(id=1, asof=date.fromisoformat(LATER)))
+        return 1
+
+    async def idle(*args):
+        return 0
+
+    monkeypatch.setattr(daily, "replay", publish)
+    factor = root / "AShare/data/raw/adjust_factor/SH.600036.csv"
+    original = factor.read_bytes()
+    factor.write_text("date,adj_factor\n2026-01-05,-1\n")
+    assert await daily.process(explicit=True) == 1
+    assert chart_status(LATER)["asof"] == DAY
+    async with Session() as db:
+        assert (await db.get(DailyState, 1)).asof.isoformat() == LATER
+    monkeypatch.setattr(daily, "replay", idle)
+    factor.write_bytes(original)
+
+    def unlocked(*args):
+        with FileLock(str(strategy_dir() / ".daily.lock"), timeout=0):
+            return build(*args)
+
+    monkeypatch.setattr("oip.charts.build.build", unlocked)
+    assert await daily.process(watch=True) == 0
+    assert chart_status(LATER) == {"status": "ready", "asof": LATER}
+    monkeypatch.setenv("OIP_CHART_DIR", str(directory / "absent"))
+    assert chart_status(LATER) == {"status": "unavailable", "asof": None}

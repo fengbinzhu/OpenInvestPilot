@@ -330,3 +330,27 @@ def test_mysql_pool_budget_without_connecting():
     # Migrate runs Alembic and seed sequentially. Even if it overlapped with all
     # serving processes and a backup, at least 80% of the 600 slots stay free.
     assert (steady + 2) * (size + overflow) <= 120
+
+
+def test_chart_mounts_are_read_only_outside_the_daily_publisher():
+    config = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text())
+    assert config["volumes"]["charts"]["driver_opts"]["device"].endswith("/charts")
+    for name, service in config["services"].items():
+        volumes = service.get("volumes", [])
+        factors = [
+            v
+            for v in volumes
+            if isinstance(v, dict) and v["target"].endswith("/adjust_factor")
+        ]
+        charts = [v for v in volumes if isinstance(v, str) and ":/charts" in v]
+        assert all(
+            x["read_only"] and not x["bind"]["create_host_path"] for x in factors
+        )
+        assert len(factors) == (2 if name == "daily" else 0)
+        if name in ("api", "daily"):
+            assert service["environment"]["OIP_CHART_DIR"] == "/charts"
+            assert charts == [
+                "charts:/charts:ro" if name == "api" else "charts:/charts"
+            ]
+        else:
+            assert not charts
