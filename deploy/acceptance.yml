@@ -18,6 +18,8 @@ x-acceptance-scheduler: &scheduler
     - outbox:/outbox:ro
 services:
   mysql:
+    # Match the production RDS server for migration, recovery and full-suite checks.
+    image: mysql:8.0.36
     networks: [private, testdb]
     ports: ["127.0.0.1:${OIP_TEST_PORT:-33484}:3306"]
   migrate:

@@ -155,6 +155,9 @@ def test_env_status_redaction(tmp_path, monkeypatch, capsys):
         return out
 
     check(False)
+    write({**env, "OIP_DB_NAME": ""})
+    pending = check(False)
+    assert "数据库地址和端口 已填" in pending and "数据库名称 未填" in pending
     write(env)
     result = check(True)
     assert all(k + " " + tool.EMPTY in result for k in tool.OPTIONAL)

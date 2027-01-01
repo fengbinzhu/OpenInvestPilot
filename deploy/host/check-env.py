@@ -25,7 +25,8 @@ GROUPS = {
     "正式站": tuple(FIXED),
     "版本和引擎": ("OIP_SHA", "OIP_IMAGE", "OIP_ENGINE_HASH"),
     "会话密钥": ("OIP_SECRET_KEY",),
-    "数据库地址": ("OIP_DB_HOST", "OIP_DB_PORT", "OIP_DB_NAME"),
+    "数据库地址和端口": ("OIP_DB_HOST", "OIP_DB_PORT"),
+    "数据库名称": ("OIP_DB_NAME",),
     "业务用户": ("OIP_DB_USER", "MYSQL_PASSWORD"),
     "迁移用户": ("OIP_DB_MIGRATE_USER", "MYSQL_MIGRATE_PASSWORD"),
     "数据库 CA": ("OIP_DB_CA_FILE",),
@@ -136,14 +137,11 @@ def valid(group, values, env, base):
         )
     if group == "会话密钥":
         return 32 <= len(values[0]) <= 512 and len(set(values[0])) >= 8
-    if group == "数据库地址":
-        host, port, db = values
-        return (
-            hostname(host)
-            and not host.replace(".", "").isdigit()
-            and number(port)
-            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", db)
-        )
+    if group == "数据库地址和端口":
+        host, port = values
+        return hostname(host) and not host.replace(".", "").isdigit() and number(port)
+    if group == "数据库名称":
+        return re.fullmatch(r"[A-Za-z0-9_-]{1,64}", values[0])
     if group in {"业务用户", "迁移用户"}:
         name, password = values
         if group == "迁移用户" and (

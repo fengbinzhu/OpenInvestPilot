@@ -4,10 +4,12 @@ import http.client
 import ipaddress
 import os
 import re
+import secrets
 import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -266,3 +268,65 @@ def test_nginx_edge_and_direct_clients(tmp_path):
     log = (tmp_path / "access.log").read_text()
     assert "demo=1" not in log
     assert "198.51.100.4 [" in log and "127.0.0.1 [" in log
+
+
+def test_acceptance_matches_rds_version_without_production_data():
+    raw = (DEPLOY / "acceptance.yml").read_text()
+    overlay = yaml.safe_load(raw.replace("!override", ""))["services"]
+    assert overlay["mysql"]["image"] == "mysql:8.0.36"
+    assert all(port.startswith("127.0.0.1:") for port in overlay["mysql"]["ports"])
+    assert "--fixtures" in overlay["migrate"]["command"][-1]
+    assert "/pan1/AShare" not in raw
+    for service in ("migrate", "api", "queue", "daily", "evolve", "worker"):
+        assert any(
+            "OIP_DATA_DIR" in str(mount) and ":/market:ro" in str(mount)
+            for mount in overlay[service]["volumes"]
+        )
+
+
+def test_mysql_pool_budget_without_connecting():
+    # Load the same engine configuration as the services in a fresh interpreter.
+    # The deliberately nonexistent hostname is never resolved or connected to.
+    check = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from oip.db import engine; p=engine.pool; "
+                "print(p.size(), p._max_overflow, p.checkedout())"
+            ),
+        ],
+        env={
+            **os.environ,
+            "OIP_ENV": "production",
+            "OIP_DB_EXTERNAL": "1",
+            "OIP_DB_HOST": "db.example.invalid",
+            "OIP_DB_PORT": "3306",
+            "OIP_DB_NAME": "example",
+            "OIP_DB_USER": "example",
+            "OIP_DB_PASSWORD": secrets.token_hex(16),
+            "OIP_DB_TLS": "verify_identity",
+            "OIP_DB_CA": "",
+        },
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    size, overflow, opened = map(int, check.stdout.split())
+    assert opened == 0 and size > 0 and overflow >= 0
+    services = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text())["services"]
+    concurrency = services["api"]["environment"]["WEB_CONCURRENCY"]
+    count = int(re.fullmatch(r"\$\{OIP_API_WORKERS:-(\d+)\}", concurrency)[1])
+    assert count == 2
+    clients = {
+        key
+        for key, service in services.items()
+        if "OIP_DB_HOST" in service.get("environment", {})
+    }
+    assert clients == {"api", "mail", "queue", "daily", "evolve", "migrate"}
+    steady = count + len(clients - {"api", "migrate"})
+    assert steady * size <= 30
+    assert steady * (size + overflow) <= 90
+    # Migrate runs Alembic and seed sequentially. Even if it overlapped with all
+    # serving processes and a backup, at least 80% of the 600 slots stay free.
+    assert (steady + 2) * (size + overflow) <= 120
