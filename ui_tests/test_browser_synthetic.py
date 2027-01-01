@@ -1052,6 +1052,7 @@ def test_pixiu_smile_sizes_and_motion(site, browser_page):
     url, _ = site
     page = browser_page
     page.goto(url + "/#Explore")
+    expect(page.locator("#pilotRows .planname").first).to_be_visible()
     page.emulate_media(reduced_motion="no-preference")
     page.evaluate("""() => {
         document.querySelector('#app').innerHTML = '<div class="busy" id="pets">'+
