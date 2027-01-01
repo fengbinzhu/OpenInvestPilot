@@ -110,3 +110,19 @@ async def bars(symbol, interval="1d", limit=480, before=None, user=None):
     except ValueError:
         return {"detail": "Invalid market cursor"}, 400
     return await response(user, bars=(symbol.upper(), interval, before, limit))
+
+
+async def related(symbol, user=None):
+    from oip.charts import related as index
+
+    directory = chart_dir()
+    asof = await watermark()
+    if not directory or not asof:
+        return {"detail": "Related strategies unavailable"}, 503
+    try:
+        data, revisions = await index.page(directory, asof, symbol.upper())
+    except (KeyError, ValueError, TypeError, OSError):
+        return {"detail": "Related strategies unavailable"}, 503
+    except LookupError:
+        return {"detail": "Instrument unavailable"}, 404
+    return conditional(data, user, revisions)

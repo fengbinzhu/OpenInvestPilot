@@ -765,6 +765,20 @@ paths:
         '200': {description: Published instruments ordered by the latest trading amount}
         '304': {description: Unchanged page}
         '503': {description: No complete published chart catalog}
+  /markets/{symbol}/related:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.related
+      parameters:
+        - in: path
+          name: symbol
+          required: true
+          schema: {type: string, pattern: '^(?:SH|SZ|sh|sz)\.[0-9]{6}$', maxLength: 9}
+      responses:
+        '200': {description: Visible published holdings and dates of actual public fills}
+        '304': {description: Same results for the current viewer after rechecking permissions}
+        '404': {description: Instrument unavailable}
+        '503': {description: No matching publication}
   /markets/{symbol}/bars:
     get:
       security: [{session: []}, {}]

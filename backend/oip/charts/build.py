@@ -180,7 +180,12 @@ async def published():
 
 
 async def main():
+    from datetime import time as local_time
+
+    from oip import calendar_clock
     from oip.db import engine
+
+    from . import related
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--through", type=date.fromisoformat)
@@ -192,6 +197,10 @@ async def main():
         help="Refresh derived market fields without rebuilding any price block",
     )
     args = parser.parse_args()
+    if local_time(18, 20) <= calendar_clock.local_now().time() < local_time(19, 25):
+        raise SystemExit(
+            "Market collection in progress. Retry after 19:25 Asia/Shanghai."
+        )
     directory = chart_dir()
     try:
         stamp = await published()
@@ -211,19 +220,25 @@ async def main():
         _, doc = projections.find(directory / "overview", data)
         if not doc or not overview.ready(directory / "overview", doc, data):
             raise SystemExit("Market overview is not current")
+        for sessions in doc["amounts"].values():
+            for digest in sessions.values():
+                overview.check_amount(directory / "overview", digest)
+        _, index = projections.find(directory / "related", data)
+        if not index:
+            raise SystemExit("Missing related strategy index")
         print("Charts verified", through)
     else:
-        print(
-            json.dumps(
-                build(
-                    directory,
-                    through,
-                    rebuild=args.rebuild,
-                    refresh_overview=args.refresh_overview,
-                )
-            ),
-            flush=True,
+        result = build(
+            directory,
+            through,
+            rebuild=args.rebuild,
+            refresh_overview=args.refresh_overview,
         )
+        try:
+            result["related"] = await related.refresh(directory, through)
+        finally:
+            await engine.dispose()
+        print(json.dumps(result), flush=True)
 
 
 if __name__ == "__main__":

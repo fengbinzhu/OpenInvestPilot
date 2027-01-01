@@ -168,6 +168,19 @@ tools/test-mail.sh preview-mail.env
 - `GET /api/health` 中 `charts.status` 为 `ready`、`behind` 或 `unavailable`，`charts.asof` 是可读快照日期。图表单独降级，基础站点与策略仍可用。未完成发布的日期不会返回。网络接入仅有本站的 `/api/markets` 与 `/api/markets/{symbol}/bars`。页面按需加载本地 Lightweight Charts 5.4.0，许可与校验值位于 `web/vendor/lightweight-charts-5.4.0/`。
 
 
+#### 行情概览和相关策略
+
+- 两份 `data/cache` 只读挂载已包含日线估值、股本、基金、量比、分钟成交额和申万行业。跟踪指数取自原有只读 `etf_basic.csv`。无需添加数据卷。`daily` 在行情卷的 `overview/` 与 `related/` 内写入校验过的快照，`api` 仍然只读。两处都能重建，无需备份。
+- 已有图表的环境在首次更新后运行下列命令。使用和本站相同的 `daily` 环境，避开北京时间 18:20–19:25。默认只为数据库已发布的交易日补齐缺少的文件。相同交易日不会重新生成已有 K 线。例行更新由 `daily watch` 在策略发布并释放任务锁后执行。数据源在同一天更正估值或行业时，可给第一条命令加 `--refresh-overview`。
+
+```sh
+python -m oip.charts.build
+python -m oip.charts.build --verify
+```
+
+- `overview/` 以交易日和行情版本为准。分钟成交额保留最近五个交易日，并为上一版保留回退数据。价格、成交量与成交额的口径不同，均价在各交易日独立累计，再按当日与已发布日的复权因子换算。停牌时概览保留最近一次成交日的数据。
+- `related/` 按公开结果版本建立证券索引，只保留仓位、成交日期和方向。新增社区发布由守护进程在下一轮检查补齐，日内已有结果无需重新读成交文件。撤回、删除和隐藏立即通过数据库权限检查生效，命中缓存同样检查。相关策略加载失败时 K 线仍可用。下一次检查会重试失败的生成步骤。
+
 ### 公开审核页面
 
 首页 `/` 的用途和隐私链接、隐私说明 `/privacy` 及使用条款 `/terms` 无需登录，关闭脚本也能阅读。两份正文维护在 `web/privacy.html` 和 `web/terms.html`，每份都有中英文。站内旧链接 `/#Privacy` 与 `/#Terms` 读取同一份 HTML。修改正文后请按 `web/fonts/README.md` 更新中文字体。

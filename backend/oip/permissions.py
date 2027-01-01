@@ -15,7 +15,7 @@ from oip.db import Project, Version
 # is denied, including endpoints outside OpenAPI which authenticate manually.
 guest_scope = ContextVar("guest_scope", default=False)
 GUEST_ROUTE = re.compile(
-    r"GET /api/(me|daily|markets(/(?:SH|SZ|sh|sz)\.[0-9]{6}/bars)?|strategies(/[a-zA-Z0-9_-]+(/shared)?)?|versions/[a-zA-Z0-9_-]+/code"
+    r"GET /api/(me|daily|markets(/(?:SH|SZ|sh|sz)\.[0-9]{6}/(?:bars|related))?|strategies(/[a-zA-Z0-9_-]+(/shared)?)?|versions/[a-zA-Z0-9_-]+/code"
     r"|backtests(/[0-9a-f]+(/result)?)?|tasks|alerts|papers(/[0-9a-f]+)?|portfolio(/history)?|result-rows|comparison(/overlap)?)"
     r"|POST /api/(auth/logout|auth/guest|backtests|papers(/[0-9a-f]+/redeem)?|tasks/[0-9a-f]+/cancel"
     r"|strategies/[a-zA-Z0-9_-]+/follow|alerts/read|comparison(/overlap)?|result-rows)"

@@ -358,7 +358,7 @@ async def refresh_charts():
     if time(18, 20) <= calendar_clock.local_now().time() < time(19, 25):
         return
     try:
-        from oip.charts import START, chart_dir
+        from oip.charts import START, chart_dir, related
         from oip.charts.build import build, published
 
         stamp = await published()
@@ -370,6 +370,9 @@ async def refresh_charts():
                     stamp,
                     result["seconds"],
                 )
+            # New same-day public versions are picked up by behind(). A
+            # withdrawal takes effect at read time, before this cleanup.
+            await related.refresh(chart_dir(), stamp)
     except Exception:  # noqa: BLE001 - never block a published strategy or leak a path
         logging.getLogger(__name__).warning(
             "Chart publication deferred; the previous revision remains available"

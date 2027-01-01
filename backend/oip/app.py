@@ -133,7 +133,10 @@ async def app(scope, receive, send):
         conditional = scope["method"] == "GET" and (
             path in {"/api/strategies", "/api/daily", "/api/markets"}
             or path.endswith("/shared")
-            or (path.startswith("/api/markets/") and path.endswith("/bars"))
+            or (
+                path.startswith("/api/markets/")
+                and path.endswith(("/bars", "/related"))
+            )
         )
 
         async def private(message):

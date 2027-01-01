@@ -36,10 +36,16 @@ async def limited(route, client):
 
 def chart_status(asof):
     try:
-        from oip.charts import chart_dir, store
+        from oip.charts import chart_dir, overview, projections, store
 
-        current = store.current(chart_dir(), asof, probe=True)
+        directory = chart_dir()
+        current = store.current(directory, asof, probe=True)
         day = current["asof"]
+        _, doc = projections.find(directory / "overview", current)
+        if day == asof and (
+            not doc or not overview.ready(directory / "overview", doc, current)
+        ):
+            return {"status": "behind", "asof": day}
         return {"status": "ready" if day == asof else "behind", "asof": day}
     except (OSError, ValueError, KeyError, TypeError):
         return {"status": "unavailable", "asof": None}

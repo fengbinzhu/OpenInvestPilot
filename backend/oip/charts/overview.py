@@ -147,6 +147,12 @@ def latest(market, venue, root, days, codes):
     return out
 
 
+def check_amount(folder, digest):
+    with store.resource(folder, digest).open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ChartError("Incorrect minute amount digest")
+
+
 def amounts(folder, root, days, codes):
     values = array(root, "1minK_adjusted/amount", len(days), len(codes), minutes=True)
     result = {}
@@ -166,9 +172,7 @@ def amounts(folder, root, days, codes):
         target = store.resource(folder, digest)
         if not target.is_file() or target.stat().st_size != len(block):
             store.atomic(folder, block)
-        with target.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                raise ChartError("Incorrect minute amount digest")
+        check_amount(folder, digest)
         result[days[i]] = digest
     return result
 
