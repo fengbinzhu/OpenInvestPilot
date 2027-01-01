@@ -47,6 +47,7 @@ os.environ.update(
     OIP_CACHE_DIR=str(root / "cache"),
     OIP_OFFICIAL_DIR="",
     OIP_LIBRARY_ROOT="",
+    OIP_CHART_DIR="",
     OIP_AI_URL="",
     OIP_AI_KEY="",
     OIP_AI_MODEL="",

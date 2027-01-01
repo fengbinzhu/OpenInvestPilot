@@ -1,0 +1,199 @@
+"""Build from the site's published watermark. A failed build cannot advance CURRENT."""
+
+import argparse
+import asyncio
+import json
+import resource
+import time
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+from filelock import FileLock
+
+from oip.data import feeds
+from oip.engine.bundle import MARKETS
+
+from . import INTERVALS, START, ChartError, chart_dir, store
+from .feed import Feed
+from .warmup import seed
+
+BLOCK_DAYS = 5
+
+
+def summaries(feed, old, initial):
+    previous = {row["symbol"]: row for row in old.get("quotes", [])}
+    for i, code in enumerate(feed.symbols):
+        name, listing, retired = feed.basic.get(code, ("", "", ""))
+        if (listing and listing > feed.asof) or (retired and retired < START):
+            continue
+        was = previous.get(code, {})
+        last = was.get("last")
+        if not last and initial is not None:
+            last = initial[i, INTERVALS.index("1d"), 0]
+            last = float(last) if last > 0 else None
+        factor = feed.factors[-1, i]
+        if not np.isfinite(factor):
+            if was:
+                raise ChartError("Missing current factor")
+            continue
+        yield {
+            "symbol": code,
+            "name": name or code,
+            "day": was.get("day"),
+            "last": last,
+            "prior": was.get("prior"),
+            "factor": float(factor),
+            "amount": 0.0,
+            "delisted": bool(retired and retired <= feed.asof),
+        }
+
+
+def update_quotes(rows, symbols, days, matrix):
+    for col, code in enumerate(symbols):
+        if code not in rows:
+            continue
+        item = rows[code]
+        data = matrix[:, col, :]
+        for d in np.flatnonzero(np.isfinite(data[:, 3])):
+            item["prior"] = item["last"]
+            item["last"] = float(data[d, 3])
+            item["day"] = days[d]
+        if np.isfinite(data[-1, 5]):
+            item["amount"] = float(data[-1, 5])
+        else:
+            item["amount"] = 0.0
+
+
+def append(directory, feed, old):
+    known = old.get("symbols", [])
+    parts = list(old.get("parts", []))
+    days = [day for item in parts for day in item["days"]]
+    begin = feed.start + len(days)
+    if known != feed.symbols[: len(known)] or days != feed.days[feed.start : begin]:
+        raise ChartError("Feed axes changed; a verified rebuild is required")
+    initial = None
+    if parts:
+        state_digest = old["seed"]
+        seed_width = old["seed_width"]
+    else:
+        initial = seed(feed)
+        state_digest = store.put_dense(directory, initial)
+        seed_width = feed.n
+    rows = {q["symbol"]: q for q in summaries(feed, old, initial)}
+    del initial
+    for start in range(begin, len(feed.days), BLOCK_DAYS):
+        end = min(len(feed.days), start + BLOCK_DAYS)
+        session_days = feed.days[start:end]
+        daily = feed.daily(start, end)
+        update_quotes(rows, feed.symbols, session_days, daily)
+        bars = feed.minutes(start, end, daily)
+        digest, size = store.put_minutes(directory, bars)
+        del bars
+        part = {
+            "days": session_days,
+            "width": feed.n,
+            "daily": store.put_dense(directory, daily.transpose(1, 0, 2)),
+            "minute": digest,
+            "size": size,
+        }
+        parts.append(part)
+    if not rows or not parts or parts[-1]["days"][-1] != feed.asof:
+        raise ChartError("No published sessions")
+    return {
+        "parts": parts,
+        "symbols": feed.symbols,
+        "seed": state_digest,
+        "seed_width": seed_width,
+        "next_day": feed.next_day,
+        "quotes": sorted(rows.values(), key=lambda q: (-q["amount"], q["symbol"])),
+    }
+
+
+def build(directory, asof, *, rebuild=False):
+    if date.fromisoformat(asof).isoformat() != asof or asof < START:
+        raise ChartError("No sessions since chart inception")
+    directory = Path(directory).resolve()
+    if any(directory.is_relative_to(feeds.cache(m).parent.resolve()) for m in MARKETS):
+        raise ChartError("A separate chart directory is required")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with FileLock(str(directory / ".build.lock"), timeout=0):
+        before = store.pointer(directory)
+        prior = before.get("active")
+        baseline = {}
+        if prior and not rebuild:
+            baseline = store.catalog(directory, prior)
+            if baseline["asof"] > asof:
+                raise ChartError("Publication cannot move backwards")
+            if baseline["asof"] == asof:
+                return {"asof": asof, "changed": False}
+        start = time.monotonic()
+        markers = feeds.read_feeds()
+        data = {"format": store.FORMAT, "asof": asof, "markets": {}}
+        counts = {}
+        for market in MARKETS:
+            if markers[market]["last_date"] < asof:
+                raise ChartError("Feed is behind publication")
+            feed = Feed(market, asof)
+            old = baseline.get("markets", {}).get(market, {})
+            venue = append(directory, feed, old)
+            store.check_files(directory, venue)
+            data["markets"][market] = venue
+            counts[market] = dict(
+                feed.stats,
+                listed=len(venue["quotes"]),
+                columns=feed.n,
+                blocks=len(venue["parts"]),
+            )
+            del feed
+        if feeds.read_feeds() != markers:
+            raise ChartError("Input changed while building")
+        store.activate(directory, data, prior)
+        return {
+            "asof": asof,
+            "changed": True,
+            "counts": counts,
+            "seconds": round(time.monotonic() - start, 3),
+            "peak_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        }
+
+
+async def published():
+    from oip.db import DailyState, Session
+
+    async with Session() as db:
+        state = await db.get(DailyState, 1)
+        return state.asof.isoformat() if state and state.asof else None
+
+
+async def main():
+    from oip.db import engine
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--through", type=date.fromisoformat)
+    parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--verify", action="store_true")
+    args = parser.parse_args()
+    directory = chart_dir()
+    try:
+        stamp = await published()
+    finally:
+        await engine.dispose()
+    if not directory or not stamp:
+        raise SystemExit("No chart directory or published trading day")
+    if args.through and args.through.isoformat() > stamp:
+        raise SystemExit("Requested day has not been published")
+    through = args.through.isoformat() if args.through else stamp
+    if args.verify:
+        data = store.current(directory, through)
+        if data["asof"] != through:
+            raise SystemExit("Published chart data is behind")
+        for venue in data["markets"].values():
+            store.check_files(directory, venue, full=True)
+        print("Charts verified", through)
+    else:
+        print(json.dumps(build(directory, through, rebuild=args.rebuild)), flush=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

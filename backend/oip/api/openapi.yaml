@@ -746,6 +746,40 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Account'}
         '401': {description: Missing or expired session}
+  /markets:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.instruments
+      parameters:
+        - {in: query, name: market, schema: {type: string, enum: [AShare, AShareETF], default: AShare}}
+        - {in: query, name: q, schema: {type: string, maxLength: 60}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 40}}
+      responses:
+        '200': {description: Published instruments ordered by the latest trading amount}
+        '304': {description: Unchanged page}
+        '503': {description: No complete published chart catalog}
+  /markets/{symbol}/bars:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.bars
+      parameters:
+        - in: path
+          name: symbol
+          required: true
+          schema: {type: string, pattern: '^(?:SH|SZ|sh|sz)\.[0-9]{6}$', maxLength: 9}
+        - in: query
+          name: interval
+          description: Shanghai market time. 4h is reserved for other venues and rejected here.
+          schema: {type: string, enum: [1m, 5m, 15m, 1h, 4h, 1d, 1w, 1M], default: 1d}
+        - {in: query, name: before, schema: {type: string, minLength: 10, maxLength: 16}, description: Exclusive local bar end returned by the previous page}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 600, default: 480}}
+      responses:
+        '200': {description: Forward-adjusted bars and indicators in ascending order}
+        '304': {description: Unchanged publication}
+        '400': {description: Invalid interval or cursor}
+        '404': {description: Instrument unavailable}
+        '503': {description: No complete published chart catalog}
   /strategies:
     get:
       security: [{session: []}, {}]

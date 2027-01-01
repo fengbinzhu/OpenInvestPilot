@@ -1,0 +1,295 @@
+import gzip
+from datetime import date
+
+import numpy as np
+import pytest
+from chart_samples import DAY, LATER, setup_data
+from oip.charts import ChartError, store
+from oip.charts.build import build
+from oip.charts.feed import Feed
+from oip.charts.series import history, quote_page
+from oip.db import DailyState, Session
+from test_api import client, register
+
+SYMBOL = "SH.600036"
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    data = tmp_path / "feed"
+    directory = tmp_path / "chart-store"
+    setup_data(data)
+    monkeypatch.setenv("OIP_DATA_DIR", str(data))
+    monkeypatch.setenv("OIP_CHART_DIR", str(directory))
+    build(directory, DAY)
+    return data, directory
+
+
+def read(directory, interval="1d", symbol=SYMBOL, **kwargs):
+    latest = store.current(directory, kwargs.get("asof", DAY))
+    return history(
+        directory,
+        latest,
+        symbol,
+        interval,
+        kwargs.get("before"),
+        kwargs.get("limit", 480),
+    )
+
+
+def test_daily_splits_warmup_and_cumulative_volume(files):
+    _, d = files
+    result = read(d)
+    start, end = result["bars"]
+    assert start["time"] == "2026-01-05" and end["time"] == DAY
+    assert end["close"] - start["close"] == pytest.approx(0.05)
+    assert start["volume"] == 25000 and end["volume"] == 50000
+    assert end["turnover"] == 0.42 and end["change"] > 0
+    assert end["change"] == pytest.approx(
+        (end["close"] / start["close"] - 1) * 100, abs=1e-5
+    )
+    assert start["ma5"] == pytest.approx(start["close"] - 0.1)
+    assert start["ma30"] == pytest.approx(start["close"] - 0.725)
+    assert start["diff"] > 0 and start["dea"] > 0
+    assert end["macd"] == pytest.approx(2 * (end["diff"] - end["dea"]), abs=3e-8)
+    assert start["vma10"] == 25000
+    assert end["vma5"] == 30000
+    assert start["open"] != read(d, "1m")["bars"][0]["open"]
+    for period in ("1w", "1M"):
+        (record,) = read(d, period)["bars"]
+        assert record["partial"]
+        assert record["open"] == start["open"] and record["high"] == end["high"]
+        assert record["volume"] == 75000 and record["turnover"] == 0.84
+
+
+@pytest.mark.parametrize(
+    ("interval", "count"), [("1m", 240), ("5m", 48), ("15m", 16), ("1h", 4)]
+)
+def test_sessions_and_indicator_seams(files, interval, count):
+    _, d = files
+    bars = read(d, interval)["bars"]
+    assert len(bars) == 2 * count
+    assert bars[count - 1]["time"] == "2026-01-05T15:00"
+    assert bars[count]["time"].startswith(DAY)
+    assert bars[count // 2 - 1]["time"].endswith("11:30")
+    assert bars[-1]["time"].endswith("15:00")
+    assert "ma30" in bars[0] and "vma10" in bars[0]
+    assert not any("11:30" < b["time"][-5:] < "13:01" for b in bars)
+    if interval == "1h":
+        assert [b["time"][-5:] for b in bars[:4]] == [
+            "10:30",
+            "11:30",
+            "14:00",
+            "15:00",
+        ]
+    page = read(d, interval, limit=3)
+    more = read(d, interval, limit=480, before=page["before"])
+    assert more["bars"] + page["bars"] == bars
+    assert more["before"] is None
+
+
+def test_suspended_new_retired_missing_and_zero_volume(files):
+    _, d = files
+    assert len(read(d, symbol="SH.600000")["bars"]) == 1
+    assert read(d, symbol="SH.600000")["quote"]["status"] == "suspended"
+    listing = read(d, symbol="SH.600519")["bars"]
+    assert (
+        len(listing) == 1 and listing[0]["change"] is None and "ma5" not in listing[0]
+    )
+    retired = read(d, symbol="SZ.000001")
+    assert retired["quote"]["status"] == "delisted"
+    assert len(retired["bars"]) == 1
+    etf = read(d, "1m", "SH.510010")
+    first = etf["bars"][0]
+    assert first["volume"] == 0 and first["close"] > 0 and "turnover" not in first
+    assert not read(d, "1m", "SZ.159991")["bars"]
+    broken = read(d, "1m", "SH.603409")["bars"]
+    assert len(broken) == 478 and all(not b["time"].endswith("09:33") for b in broken)
+    partial = read(d, "5m", "SH.603409")["bars"][0]
+    assert partial["partial"] and partial["volume"] == 300
+
+
+def test_increment_publication_failure_and_rollback(files, monkeypatch):
+    raw, d = files
+    original = store.pointer(d)
+    assert not build(d, DAY)["changed"]
+    old = store.current(d, DAY)
+    assert old["asof"] == DAY and all(
+        "2025" not in p["days"][0] for p in old["markets"]["AShare"]["parts"]
+    )
+    with monkeypatch.context() as fault:
+        fault.setattr(store, "put_minutes", lambda *_: (_ for _ in ()).throw(OSError()))
+        with pytest.raises(OSError):
+            build(d, LATER)
+    assert store.pointer(d) == original and store.current(d, LATER)["asof"] == DAY
+    assert build(d, LATER)["changed"]
+    new = store.current(d, LATER)
+    assert new["markets"]["AShare"]["parts"][0] == old["markets"]["AShare"]["parts"][0]
+    assert store.current(d, DAY)["asof"] == DAY
+    assert len(read(d, asof=LATER)["bars"]) == 3
+    with pytest.raises(ChartError):
+        store.current(d, "2026-01-05")
+    with pytest.raises(ChartError):
+        build(d, "2026-01-09")
+    (raw / "AShareETF/data/raw/adjust_factor/SH.510010.csv").unlink()
+    with pytest.raises(OSError):
+        build(d, "2026-01-08")
+    assert store.current(d, "2026-01-08")["asof"] == LATER
+    # A truncated newest block can be excluded by a new reader or the health probe.
+    last = new["markets"]["AShare"]["parts"][-1]
+    store.resource(d, last["minute"]).write_bytes(b"")
+    assert store.current(d, LATER, probe=True)["asof"] == DAY
+    from oip.api.markets import load
+
+    fallback = load(d, LATER, bars=(SYMBOL, "1m", None, 6))
+    assert fallback["asof"] == DAY
+
+
+def test_directory_and_spare_columns(files):
+    _, d = files
+    catalog = store.current(d, DAY)
+    row = quote_page(catalog, "AShare", "银行", 0, 1)
+    assert row["total"] == 3 and row["items"][0]["symbol"] == SYMBOL
+    assert quote_page(catalog, "AShare", "600519", 0, 20)["total"] == 1
+    assert quote_page(catalog, "AShare", "", 0, 1)["items"][0]["symbol"] == "SH.600519"
+    assert quote_page(catalog, "AShareETF", "", 0, 20)["total"] == 2
+    assert len(catalog["markets"]["AShare"]["symbols"]) == 5
+
+
+async def test_publication_gate_validation_and_etag(files, monkeypatch):
+    _, d = files
+    monkeypatch.setenv("OIP_GUEST_ENABLED", "1")
+    endpoint = "/api/markets"
+    path = endpoint + "/" + SYMBOL + "/bars"
+    async with client() as anon, client() as member, client() as guest:
+        await register(member)
+        assert (await guest.post("/api/auth/guest")).status_code == 201
+        async with Session.begin() as db:
+            await db.merge(DailyState(id=1, asof=date(2025, 12, 31)))
+        assert (await anon.get(path)).status_code == 503
+        async with Session.begin() as db:
+            await db.merge(DailyState(id=1, asof=date.fromisoformat(DAY)))
+        for c in [anon, member, guest]:
+            assert (
+                (await c.get(endpoint)).status_code
+                == (await c.get("/api/strategies")).status_code
+                == 200
+            )
+            reply = await c.get(path + "?interval=1m")
+            assert (
+                reply.status_code == 200 and reply.headers["content-encoding"] == "gzip"
+            )
+            assert reply.json()["bars"][-1]["time"][:10] == DAY
+            assert "factor" not in reply.text and str(d) not in reply.text
+            etag = reply.headers["etag"]
+            again = await c.get(path + "?interval=1m", headers={"If-None-Match": etag})
+            assert again.status_code == 304 and not again.content
+        assert (await anon.get(endpoint + "?market=AShareETF&limit=1&offset=1")).json()[
+            "total"
+        ] == 2
+        for invalid in [
+            "interval=4h",
+            "interval=3d",
+            "limit=0",
+            "limit=601",
+            "before=2025-12-31",
+            "before=2026-02-30",
+            "interval=5m&before=2026-01-06T11:31",
+            "file=other",
+            "asof=2030-01-01",
+        ]:
+            assert (await anon.get(path + "?" + invalid)).status_code == 400
+        for query in [
+            "/SZ.999999/bars",
+            "/SH.600036%2fprivate/bars",
+            "/other/bars",
+            "/CURRENT",
+            "?market=Crypto",
+            "?path=other",
+            "?offset=-1",
+            "?limit=101",
+        ]:
+            assert (await anon.get(endpoint + query)).status_code in (400, 404)
+        build(d, LATER)
+        previous = await anon.get(path)
+        assert previous.json()["asof"] == DAY
+        async with Session.begin() as db:
+            await db.merge(DailyState(id=1, asof=date.fromisoformat(LATER)))
+        reply = await anon.get(
+            path, headers={"If-None-Match": previous.headers["etag"]}
+        )
+        assert reply.status_code == 200 and reply.json()["asof"] == LATER
+
+
+def test_real_reference_daily_values(external_market, tmp_path):
+    """A small, read-only daily projection. Never build a year's minutes in pytest."""
+    feed = Feed("AShare", "2026-12-31")
+    records = feed.daily(feed.start, len(feed.days))
+    from oip.charts import INTERVALS, SEED_SIZE
+
+    symbols = ["SH.600036", "SH.600519", "SH.603409"]
+    data = records[:, [feed.symbols.index(s) for s in symbols]].transpose(1, 0, 2)
+    days = feed.days[feed.start :]
+    empty = np.full((3, len(INTERVALS), SEED_SIZE), np.nan)
+    venue = {
+        "symbols": symbols,
+        "parts": [{"days": days, "width": 3, "daily": store.put_dense(tmp_path, data)}],
+        "seed": store.put_dense(tmp_path, empty),
+        "seed_width": 3,
+        "positions": dict(zip(symbols, range(3), strict=True)),
+        "quotes_by_symbol": {
+            s: {
+                "symbol": s,
+                "name": s,
+                "factor": data[i, -1, 7],
+                "day": days[-1],
+                "last": None,
+                "prior": None,
+                "delisted": False,
+            }
+            for i, s in enumerate(symbols)
+        },
+    }
+    db = {"markets": {"AShare": venue}, "asof": days[-1], "revision": "test"}
+
+    def result(name):
+        return history(tmp_path, db, name, "1d", None, 480)
+
+    bank = result(SYMBOL)
+    assert len(gzip.compress(store.encode(bank), 5)) < 60000
+    last = bank["bars"][-1]
+    for key, value in {
+        "close": 44.85,
+        "change": -0.97,
+        "ma5": 44.64,
+        "ma10": 43.92,
+        "ma20": 43.15,
+        "ma30": 43.05,
+        "turnover": 0.42,
+    }.items():
+        assert last[key] == pytest.approx(value, abs=0.00500001)
+    assert last["volume"] / 1e6 == pytest.approx(86.70, abs=0.005)
+    assert result("SH.600519")["bars"][-1]["close"] == 1568
+    a, b = [
+        b
+        for b in result("SH.603409")["bars"]
+        if b["time"] in ("2026-06-17", "2026-06-18")
+    ]
+    assert (round(a["close"], 2), b["close"], round(b["change"], 1)) == (
+        21.07,
+        21.42,
+        1.7,
+    )
+
+
+def test_chart_declarations_and_no_future_factor(files):
+    root, d = files
+    data = Feed("AShare", DAY)
+    assert data.factors[-1, 0] == 2.0
+    assert read(d)["bars"][0]["close"] * 2 == pytest.approx(
+        data.daily(data.start, data.start + 1)[0, 0, 3]
+    )
+    times = root / "AShare/data/cache/meta/minute.csv"
+    times.write_text(times.read_text().replace("13:01:00", "12:01:00"))
+    with pytest.raises(ChartError):
+        Feed("AShare", DAY)
