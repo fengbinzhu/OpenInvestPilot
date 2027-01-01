@@ -9,7 +9,7 @@ from sqlalchemy.orm import aliased
 from oip.api import media
 from oip.api.handlers import missing
 from oip.db import Media, Mention, Post, PostLike, Project, Session, User, now
-from oip.people import public_identity
+from oip.people import display_identity, public_identity
 
 PAGE = 20
 RECENT = 500  # Posts considered for the popular order
@@ -42,7 +42,7 @@ def posts(user):
     return (
         select(
             Post,
-            User.username,
+            User.public_id,
             User.nickname,
             User.is_admin,
             User.email,
@@ -88,7 +88,7 @@ async def render(db, user, rows):
             "parent_id": r.Post.parent_id,
             "text": r.Post.text,
             "created": r.Post.created.isoformat() + "Z",
-            **public_identity(r.username, r.nickname, r.email, admin=r.is_admin),
+            **public_identity(r.public_id, r.nickname, r.email, admin=r.is_admin),
             "admin": r.is_admin,
             "replies": r.replies,
             "likes": r.likes,
@@ -115,7 +115,7 @@ async def own(user, replies=False, offset=0):
                 .add_columns(
                     parent.id.label("above"),
                     parent.text.label("above_text"),
-                    author.username.label("above_username"),
+                    author.public_id.label("above_uid"),
                     author.nickname.label("above_name"),
                     author.email.label("above_email"),
                     author.is_admin.label("above_admin"),
@@ -132,7 +132,7 @@ async def own(user, replies=False, offset=0):
                     "id": r.above,
                     "text": r.above_text[:120],
                     **public_identity(
-                        r.above_username,
+                        r.above_uid,
                         r.above_name,
                         r.above_email,
                         admin=r.above_admin,
@@ -185,17 +185,37 @@ async def trending(user):
         return [{"id": r.id, "name": r.name, "posts": r.posts} for r in rows]
 
 
-async def mine(user):
-    """Own totals for the forum profile card."""
+def hidden_parent():
     root = aliased(Post)
-    hidden = (
+    return (
         select(root.id)
         .where(root.id == Post.parent_id, root.text.is_(None))
         .correlate(Post)
         .exists()
     )
+
+
+async def author(id, user):
+    """The visible post is the lookup key. A UID is never a directory endpoint."""
+    async with Session() as db:
+        account = await db.scalar(
+            select(User)
+            .join(Post, Post.owner == User.id)
+            .where(Post.id == id, Post.text.is_not(None), ~hidden_parent())
+        )
+        if not account or account.public_id is None:
+            return missing
+        return {
+            **display_identity(account),
+            "public_id": str(account.public_id),
+            "admin": account.is_admin,
+        }
+
+
+async def mine(user):
+    """Own totals for the forum profile card."""
     # A reply disappears with the post above it, so it no longer counts either.
-    own = (Post.owner == user, Post.text.is_not(None), ~hidden)
+    own = (Post.owner == user, Post.text.is_not(None), ~hidden_parent())
     async with Session() as db:
         return {
             "posts": await db.scalar(

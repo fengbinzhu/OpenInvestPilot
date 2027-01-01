@@ -97,7 +97,7 @@ paths:
               properties:
                 name: {type: string, maxLength: 30, description: Empty restores the default display name}
       responses:
-        '200': {description: Username and nickname}
+        '200': {description: Own profile with public UID and localized display name}
         '400': {description: Unsupported characters}
   /posts:
     get:
@@ -173,6 +173,13 @@ paths:
                   post: {$ref: '#/components/schemas/Post'}
                   replies: {type: array, items: {$ref: '#/components/schemas/Post'}}
                   next: {type: integer, nullable: true}
+        '404': {description: Post not visible}
+  /posts/{id}/author:
+    get:
+      operationId: oip.api.forum.author
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Forum profile for a visible post or reply with an eight-digit public_id}
         '404': {description: Post not visible}
   /posts/{id}/like:
     post:
@@ -1205,7 +1212,16 @@ components:
       description: Authenticated account
       content:
         application/json:
-          schema: {type: object, properties: {username: {type: string}}}
+          schema:
+            type: object
+            properties:
+              username: {type: string, description: Private session handle}
+              public_id: {type: string, pattern: '^[1-9][0-9]{7}$', description: Permanent public UID. Absent for guests}
+              name: {type: string}
+              name_en: {type: string}
+              default_name: {type: boolean}
+              automatic: {type: boolean}
+              guest: {type: boolean}
     Detail:
       description: Strategy and version
       content:
@@ -1228,11 +1244,13 @@ components:
       properties:
         id: {type: string}
         parent_id: {type: string, nullable: true}
-        parent: {type: object, description: "In the list of own replies: id, text, username and name of the post above"}
+        parent: {type: object, description: "In the list of own replies: id, text and public display names of the post above"}
         text: {type: string}
         created: {type: string, format: date-time}
-        username: {type: string}
-        name: {type: string, nullable: true, description: Nickname if set}
+        name: {type: string, description: Nickname or Chinese default name}
+        name_en: {type: string, description: Nickname or English default name}
+        default_name: {type: boolean}
+        admin: {type: boolean}
         replies: {type: integer}
         likes: {type: integer}
         liked: {type: boolean}

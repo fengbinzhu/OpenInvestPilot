@@ -102,6 +102,9 @@ async def test_google_first_register_is_indistinguishable_then_password_reset(
         )
         profile = await browser.get("/api/me")
         assert address.split("@")[0] not in profile.text.lower()
+        assert profile.json()["public_id"] == str(initial.public_id)
+        assert 10_000_000 <= initial.public_id < 100_000_000
+        assert initial.id not in profile.text
         assert not inbox.messages(fake)
         unseen = await inbox.send(email, uid() + "@example.test", language=language)
         known = await inbox.send(email, address, language=language)

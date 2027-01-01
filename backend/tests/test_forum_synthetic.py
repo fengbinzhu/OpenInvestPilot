@@ -25,7 +25,11 @@ async def test_forum():
             assert (await a.post("/api/me/name", json={"name": bad})).status_code == 400
         for good, kept in (("  ", None), ("7", "7"), (" 量化  小王🚀 ", "量化 小王🚀")):
             saved = await a.post("/api/me/name", json={"name": good})
-            assert saved.json() == {"username": name, "name": kept}
+            profile = saved.json()
+            assert profile["username"] == name and profile["default_name"] == (
+                kept is None
+            )
+            assert profile["name"] == (kept or "用户" + profile["public_id"][-4:])
         assert (await a.get("/api/me")).json()["name"] == "量化 小王🚀"
 
         made = await a.post("/api/posts", json=post)
@@ -54,7 +58,7 @@ async def test_forum():
             {"id": official.id, "label": official.name}
         ]
         assert [r["text"] for r in seen["replies"]] == ["Agreed"]
-        assert seen["post"]["username"] == name and seen["replies"][0]["name"] is None
+        assert "username" not in seen["post"] and seen["replies"][0]["default_name"]
 
         # Popular beats newer; the strategy filter leaves other posts out.
         other = (await a.post("/api/posts", json={"text": "Plain"})).json()["id"]

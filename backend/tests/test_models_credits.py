@@ -80,17 +80,21 @@ async def test_one_grant_and_adjustments(monkeypatch):
     await asyncio.gather(credits.backfill(), credits.backfill())
     assert await balance(guest) is None
     assert await balance(owner) == 20_000
+    async with Session() as db:
+        number = str((await db.get(User, owner)).public_id)
     with pytest.raises(Denied, match="forbidden"):
-        await credits.admin(owner, owner, 50)
+        await credits.admin(owner, number, 50)
+    with pytest.raises(Denied, match="unknown"):
+        await credits.admin(admin, owner, 50)
     with pytest.raises(Denied, match="unknown"):
         await credits.admin(admin, guest, 50)
     with pytest.raises(Denied, match="balance"):
-        await credits.admin(admin, owner, -2001)
-    summary = await credits.admin(admin, owner, -2000)
+        await credits.admin(admin, number, -2001)
+    summary = await credits.admin(admin, number, -2000)
     assert summary["balance"] == 0 and summary["tokens_per_credit"] == 10
     await credits.backfill()
     assert await balance(owner) == 0
-    assert (await credits.admin(admin, owner, 90))["balance"] == 900
+    assert (await credits.admin(admin, number, 90))["balance"] == 900
     async with Session() as db:
         reasons = list(
             await db.scalars(

@@ -200,6 +200,13 @@ def test_model_account_entry_admin_and_oauth_result(site, browser_page, workspac
     expect(find("#accountTitle")).to_contain_text("模型")
     find(".modelAdmin summary").click()
     ref = p.request.get(url + "/api/ai/models").json()["credits"]["reference"]
+    assert ref == p.request.get(url + "/api/me").json()["public_id"]
+    p.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    expect(find("[data-reference]")).to_have_text("复制 UID")
+    find("[data-reference]").click()
+    p.wait_for_function(
+        "async expected=>await navigator.clipboard.readText()===expected", arg=ref
+    )
     find("[data-admin] [name=reference]").fill(ref)
     find("[data-admin] [name=delta]").fill("-6")
     p.once("dialog", lambda d: d.accept())

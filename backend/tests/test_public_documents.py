@@ -42,6 +42,8 @@ def check_page(path, content):
             "OpenRouter",
             "serve the institution logos on our home page from this site",
             "机构标识从本站加载",
+            "eight-digit public UID",
+            "论坛个人资料中显示公开 UID",
             "Deleting your data",
             "删除数据",
         ):

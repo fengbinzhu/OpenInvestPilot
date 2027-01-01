@@ -1,11 +1,51 @@
 """Internal identifiers and public names are separate from sign-in addresses."""
 
-import hashlib
 import re
 import secrets
 import unicodedata
 
+from sqlalchemy import false, update
+from sqlalchemy.exc import IntegrityError
+
+from oip import db
 from oip.config import mail_enabled
+from oip.db import User
+
+
+def parse_public_id(value):
+    # String validation before SQL avoids MySQL's permissive numeric coercion.
+    if isinstance(value, str) and re.fullmatch("[1-9][0-9]{7}", value):
+        return int(value)
+    return None
+
+
+async def add_member(session, account):
+    """Retry only the UID unique index. Never repeat a verification or login."""
+    if session.bind.dialect.name == "sqlite":
+        # In legacy sqlite3 transaction mode an outer SELECT does not start a
+        # transaction. Ensure releasing this savepoint cannot commit the signup.
+        await session.execute(
+            update(User).where(false()).values(username=User.username)
+        )
+    for _ in range(32):
+        account.public_id = db.new_public_id()
+        try:
+            async with session.begin_nested():
+                session.add(account)
+                await session.flush()
+            return
+        except IntegrityError as error:
+            # Other conflicts, including duplicate mailboxes, retain their
+            # existing errors and roll back the surrounding transaction.
+            original = error.orig
+            duplicate = (
+                getattr(original, "sqlite_errorname", None)
+                == "SQLITE_CONSTRAINT_UNIQUE"
+                and "users.public_id" in str(original)
+            ) or (original.args[0] == 1062 and "ix_users_public_id" in str(original))
+            if not duplicate:
+                raise
+    raise RuntimeError("Could not allocate a unique public ID")
 
 
 def registration_open():
@@ -73,15 +113,19 @@ def nickname(value, email=None, *, admin=False):
     return name or None
 
 
-def public_identity(username, name, email, *, admin=False):
-    """Protect legacy handles too, including names set before linking an email."""
+def public_identity(public_id, name, email, *, admin=False):
+    """No provider handles, login names or contact addresses on public surfaces."""
     if name and (discloses_address(name, email) or (not admin and reserved(name))):
         name = None
-    if (
-        automatic(username)
-        or discloses_address(username, email)
-        or (not admin and reserved(username))
-    ):
-        handle = "用户" + hashlib.sha256(username.encode()).hexdigest()[:6].upper()
-        return {"username": handle, "name": name or handle}
-    return {"username": username, "name": name}
+    suffix = str(public_id)[-4:] if public_id else ""
+    return {
+        "name": name or ("用户" + suffix if suffix else "访客"),
+        "name_en": name or ("User " + suffix if suffix else "Guest"),
+        "default_name": not bool(name),
+    }
+
+
+def display_identity(account):
+    return public_identity(
+        account.public_id, account.nickname, account.email, admin=account.is_admin
+    )

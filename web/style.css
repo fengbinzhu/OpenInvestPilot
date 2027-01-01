@@ -1160,11 +1160,12 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .post[data-open]{cursor:pointer}
 .post[data-open]:hover{border-color:var(--edge);box-shadow:0 14px 34px -18px #1414134d;translate:0 -2px}
 .by{display:flex;align-items:baseline;gap:6px;font-size:var(--fs-base);color:var(--muted);min-width:0}
-.by b{color:var(--ink);font-size:var(--fs-md)}
-.by b,.by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.by .postAuthor{color:var(--ink);font-size:var(--fs-md)}
+.by .postAuthor,.by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .by time{flex:none}
 .adminBadge{display:inline-block;flex:none;padding:2px 7px;border-radius:12px;background:var(--tint);color:var(--blue);font:var(--medium) var(--fs-xs)/1.4 var(--sans)}
-.post .above b{overflow:hidden;text-overflow:ellipsis}
+.post .postAuthor{display:inline-block;text-align:left;font-weight:var(--semibold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.post .postAuthor:hover{color:var(--blue);text-decoration:underline}
 .post p{margin:4px 0 0;font-size:var(--fs-md);line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .post[data-open] p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:10;overflow:hidden}
 .post.brief p{-webkit-line-clamp:4;font-size:var(--fs-md)}
@@ -1848,7 +1849,7 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 .sums .sb{display:grid;height:auto;padding:4px 10px;gap:0;color:var(--ink);border-radius:10px}
 .above{display:flex;align-items:center;gap:6px;margin-top:4px;color:var(--muted);font-size:var(--fs-sm);min-width:0}
 .above .icon{width:14px;height:14px;flex:none}
-.above b{white-space:nowrap}
+.above .postAuthor{font-size:inherit}
 .above span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mineLink{display:none}
 @media(max-width:1240px){.mineLink{display:grid}}
@@ -2021,3 +2022,12 @@ html[data-doc-language="zh"] #en.publicDoc,html[data-doc-language="en"] #zh.publ
 .missingPage strong{display:block;font:var(--medium) clamp(72px,10vw,116px)/1 var(--display);color:var(--blue);margin-bottom:20px}
 .missingPage a{display:inline-block;margin-top:8px;background:var(--primary);color:var(--onprimary);padding:12px 22px;border-radius:99px;text-decoration:none}
 .missingPage a:is(:hover,:focus-visible){background:var(--blue);color:var(--paper)}
+
+.uidLine{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;white-space:nowrap}
+.uidLine .ib{width:30px;height:30px;color:inherit}
+.uidLine .ib .icon{width:15px;height:15px}
+.accountBox>.uidLine{margin:-14px 0 0}
+.forumProfile>div:not(.bar){display:flex;align-items:center;gap:10px}
+.forumProfile b{overflow-wrap:anywhere;font-size:var(--fs-md)}
+.forumProfile>.uidLine{margin:8px 0 0}
+.inboxMain>.username{display:block;color:var(--muted);margin-bottom:4px;overflow-wrap:anywhere}

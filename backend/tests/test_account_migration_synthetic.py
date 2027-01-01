@@ -23,6 +23,13 @@ async def migrate(*args):
 async def test_account_upgrade_downgrade_upgrade():
     previous = "e71c3b5269af"
     # Use only columns present on that historical revision, without ORM defaults.
+    old_users = table(
+        "users",
+        column("id"),
+        column("username"),
+        column("password_hash"),
+        column("alerts"),
+    )
     old_sessions = table(
         "sessions", column("token_hash"), column("user_id"), column("expires", DateTime)
     )
@@ -31,7 +38,7 @@ async def test_account_upgrade_downgrade_upgrade():
         async with engine.begin() as db:
             project = await db.scalar(select(Project.id).limit(1))
             await db.execute(
-                insert(User).values(
+                insert(old_users).values(
                     id="prior", username="prior", password_hash="", alerts=False
                 )
             )

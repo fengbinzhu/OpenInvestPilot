@@ -69,6 +69,20 @@ function paintLogins(mine,ready){
     try{await api('/me/logins/'+p+'/unlink',null);auth()}catch{toast(tr('Could not unlink. Try again.','解绑失败，请重试。'))}
   };
 }
+function displayName(person){
+  if(!person)return '';
+  if(person.guest)return tr('Guest','访客');
+  return tr(person.name_en,person.name)||person.name||'';
+}
+function uidLine(person){
+  if(!/^[1-9][0-9]{7}$/.test(person.public_id))return '';
+  const label=tr('Copy UID','复制 UID');
+  return `<span class="uidLine">UID ${esc(person.public_id)}<button class="ib" type="button" aria-label="${label}" title="${label}" data-copy-uid="${esc(person.public_id)}">${ic('copy')}</button></span>`;
+}
+document.addEventListener('click',event=>{
+  const id=event.target.closest?.('[data-copy-uid]')?.dataset.copyUid;
+  if(id)copyText(id,tr('UID copied','已复制 UID'));
+});
 function accountTitle(title){
   return `<div class="bar"><h2 id="accountTitle">${title}</h2><button type="button" class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>`;
 }
@@ -81,8 +95,9 @@ function accountSettings(ctx){
     <div class="emailActions"><button class="sb" id="bindEmail">${has?tr('Change','更换'):tr('Link email','绑定邮箱')}</button>${has?`${canRemove?`<button class="sb" id="removeEmail">${tr('Remove','移除')}</button>`:''}<button class="sb" id="changePassword">${mine.password?tr('Change password','修改密码'):tr('Set password','设置密码')}</button>`:''}</div></div>`:'';
   const mailSwitch=settings.mail?`${tip('info',tr('One summary per day for strategies you follow or simulate.','汇总关注和模拟跟踪的策略，每天最多一封。'))}<button type="button" class="sb switch ready" id="mailSwitch" role="switch" aria-checked="${box.enabled}" aria-label="${mailTitle()}"></button>`:
     `<em class="soon">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${mailTitle()}"></span>`;
-  d.innerHTML=`<div class="accountBox">${accountTitle(`<span class="username">${esc(account.name||account.username)}</span>`)}
-    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(account.name||tr('Use default name','使用默认名称'))}</small></div><button class="rename" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Set','设置')}</button></div>
+  d.innerHTML=`<div class="accountBox">${accountTitle(`<span class="username">${esc(displayName(account))}</span>`)}
+    ${uidLine(account)}
+    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(displayName(account))}</small></div><button class="rename" onclick="nameDialog(()=>{render();auth()})">${account.default_name?tr('Set','设置'):tr('Change','修改')}</button></div>
     ${mailbox}
     <div class="setting">${ic('bell')}<div>${tr('Rebalance notices','换仓提醒')}<small>${tr('On this site, for strategies you follow or simulate','站内提醒，针对关注或模拟的策略')}</small></div><button type="button" class="sb switch ready" role="switch" aria-checked="${inbox.enabled}" aria-label="${tr('Rebalance notices','换仓提醒')}" onclick="switchAlerts(this)"></button></div>
     <div class="setting">${ic('doc')}<div>${mailTitle()}${settings.mail?'':`<small>${tr('Needs a mail service first','需要先接入发信服务')}</small>`}</div>${mailSwitch}</div>

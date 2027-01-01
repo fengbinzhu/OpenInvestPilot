@@ -33,6 +33,7 @@ from oip.db import (
 )
 from oip.people import (
     ReservedNickname,
+    add_member,
     automatic,
     new_username,
     nickname,
@@ -282,7 +283,7 @@ async def register(body, **kwargs):
                 if await db.scalar(select(User.id).where(User.email == row.email)):
                     return INVALID
                 account.email, account.email_verified = row.email, now()
-            db.add(account)
+            await add_member(db, account)
             return await issue(db, account, 201)
     except IntegrityError:
         if email_signup:
@@ -430,7 +431,14 @@ async def unsubscribe(request):
     async with Session.begin() as db:
         if confirm:
             await mail.quota(db)
-        account = await db.get(User, owner)
+        # New signed links use an independent subscription handle. Honor
+        # previously issued links, but never authorize an unsubscribe by UID.
+        if owner.startswith("s_"):
+            account = await db.scalar(
+                select(User).where(User.mail_subscription == owner[2:])
+            )
+        else:
+            account = await db.get(User, owner)
         if not (
             account
             and account.mail_subscription

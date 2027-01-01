@@ -31,6 +31,10 @@ from test_evolve_synthetic import begin, quick
 __all__ = ["model_service", "quick"]
 
 
+async def internal_owner(c):
+    return (await authenticate(c.cookies["oip"]))["sub"]
+
+
 async def admin_user(c):
     credentials = await register(c)
     ident = (await authenticate(c.cookies["oip"]))["sub"]
@@ -53,7 +57,13 @@ async def test_billing_through_chat_and_admin_api(model_service, monkeypatch):
         wallet = await state()
         assert wallet["balance"] == 20_000 and wallet["tokens_per_credit"] == 10
         ref = wallet["reference"]
+        owner = await internal_owner(c)
+        assert ref != owner and ref == (await c.get("/api/me")).json()["public_id"]
+        assert owner not in str(wallet)
         adjust = {"reference": ref, "delta": 1}
+        for invalid in (owner, ref + "x", "0" + ref[1:], ref + " "):
+            denied = await admin.post(CREDITS, json={"reference": invalid, "delta": 1})
+            assert denied.status_code == 404 and denied.json() == {"detail": "unknown"}
         assert (await c.post(CREDITS, json=adjust)).status_code == 403
         for n, name in enumerate(("glm-5.3-flash", "qwen4:35b"), start=1):
             await choose(c, platform(name))
@@ -78,7 +88,7 @@ async def test_billing_through_chat_and_admin_api(model_service, monkeypatch):
             uses = list(
                 await db.scalars(
                     select(PlatformUse)
-                    .where(PlatformUse.owner == ref)
+                    .where(PlatformUse.owner == owner)
                     .order_by(PlatformUse.created)
                 )
             )
@@ -132,7 +142,7 @@ async def test_read_only_directory_and_repairs_are_metered_separately(
         state = (await c.get(MODELS)).json()["credits"]
         assert state["balance"] == 20000 - 41 - 74
         async with Session() as db:
-            owner = state["reference"]
+            owner = await internal_owner(c)
             call = await db.scalar(select(AICall).where(AICall.owner == owner))
             assert call.input_tokens == 89 and call.output_tokens == 26
             uses = list(
@@ -261,7 +271,8 @@ async def test_partial_final_delta_is_not_a_free_failure_and_zero_usage_is_estim
         async with Session() as db:
             use = await db.scalar(
                 select(PlatformUse).where(
-                    PlatformUse.owner == bill["reference"], PlatformUse.status == "done"
+                    PlatformUse.owner == await internal_owner(c),
+                    PlatformUse.status == "done",
                 )
             )
             assert use.estimated and use.charged == estimate
@@ -318,7 +329,7 @@ async def test_short_new_strategy_prompt_with_7577_tokens(model_service, monkeyp
         wallet = (await c.get(MODELS)).json()["credits"]
         assert wallet["balance"] == 20_000 and wallet["tokens_per_credit"] == 10
         first = await credits.reserve(
-            wallet["reference"], "test", [{"content": "first"}], "chat"
+            await internal_owner(c), "test", [{"content": "first"}], "chat"
         )
         await credits.settle(first, {"input": 11_423, "output": 1_000}, True)
         assert (await c.get(MODELS)).json()["credits"]["balance"] == 7577

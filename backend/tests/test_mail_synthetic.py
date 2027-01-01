@@ -170,6 +170,11 @@ async def test_crash_resume_concurrent_workers_and_unsubscribe(box):
     assert delivered["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     link = delivered["List-Unsubscribe"].strip("<>")
     assert link in body(delivered)
+    assert user.id not in link and "token=s_" in link
+    assert "用户" + str(user.public_id)[-4:] in body(delivered)
+    user.mail_language = "en"
+    english = mail.digest_message(user, row)
+    assert "User " + str(user.public_id)[-4:] in body(english)
     raw = next(box.folder.glob("*.eml")).read_bytes()
     assert f"List-Unsubscribe: <{link}>\r\n".encode() in raw
     html = delivered.get_body(("html",)).get_content()
@@ -180,6 +185,14 @@ async def test_crash_resume_concurrent_workers_and_unsubscribe(box):
     form = {"List-Unsubscribe": "One-Click"}
     async with client() as c:
         c.headers.clear()
+        previous = link.replace("s_" + user.mail_subscription, user.id)
+        assert (await c.get(previous)).status_code == 200
+        assert (
+            await c.post(
+                link.replace("s_" + user.mail_subscription, str(user.public_id)),
+                data=form,
+            )
+        ).status_code == 400
         page = await c.get(link)
         assert "<form" in page.text and 'src="/web/unsubscribe.js"' in page.text
         assert (await c.post(link + "a", data=form)).status_code == 400

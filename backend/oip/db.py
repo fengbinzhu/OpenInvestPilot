@@ -1,5 +1,6 @@
 import json
 import os
+import secrets
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from time import time_ns
@@ -15,10 +16,12 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    event,
 )
 from sqlalchemy.dialects.mysql import DATETIME, LONGTEXT
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -46,9 +49,31 @@ class Base(DeclarativeBase):
     }
 
 
+def new_public_id():
+    return 10_000_000 + secrets.randbelow(90_000_000)
+
+
+def initial_public_id(context):
+    # Direct ORM inserts in fixtures share the same domain rules.
+    if (context.get_current_parameters().get("id") or "").startswith("guest-"):
+        return None
+    return new_public_id()
+
+
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "(id LIKE 'guest-%' AND public_id IS NULL) OR "
+            "(id NOT LIKE 'guest-%' AND public_id IS NOT NULL "
+            "AND public_id BETWEEN 10000000 AND 99999999)",
+            name="valid_public_id",
+        ).ddl_if(dialect="mysql"),
+    )
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    public_id: Mapped[int | None] = mapped_column(
+        Integer, default=initial_public_id, index=True, unique=True
+    )
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="0")
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # Empty without a password
@@ -59,7 +84,26 @@ class User(Base):
     email_verified: Mapped[datetime | None]
     mail_language: Mapped[str | None] = mapped_column(String(2))
     # A fresh subscription on opt-in also invalidates links from older emails.
-    mail_subscription: Mapped[str | None]
+    mail_subscription: Mapped[str | None] = mapped_column(index=True)
+
+
+class IssuedUID(Base):
+    """A one-column reference pins the issued number without MySQL triggers."""
+
+    __tablename__ = "issued_uids"
+    public_id: Mapped[int] = mapped_column(
+        ForeignKey("users.public_id", onupdate="RESTRICT", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+
+
+@event.listens_for(User, "after_insert")
+def pin_uid(mapper, connection, account):
+    if account.public_id is not None:
+        connection.execute(
+            IssuedUID.__table__.insert().values(public_id=account.public_id)
+        )
 
 
 class MailCode(Base):

@@ -29,7 +29,7 @@ from oip import mail
 from oip.api.handlers import grant, missing
 from oip.config import email_address, mail_enabled, secret
 from oip.db import DeviceSession, Identity, Session, User, now
-from oip.people import automatic, new_username, registration_open
+from oip.people import add_member, automatic, new_username, registration_open
 
 log = logging.getLogger(__name__)
 FLOW = "oip_flow"
@@ -396,8 +396,7 @@ async def settle(flow, identity):
             if google and identity.authoritative:
                 account.email = identity.email
                 account.email_verified = now()
-            db.add(account)
-            await db.flush()
+            await add_member(db, account)
             response = back(
                 "verify_email" if google and not identity.authoritative else "new"
             )

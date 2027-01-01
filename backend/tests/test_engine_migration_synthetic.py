@@ -6,8 +6,8 @@ import sys
 
 import pytest
 from oip.config import ROOT
-from oip.db import Job, Result, User, Version, engine
-from sqlalchemy import insert, select, update
+from oip.db import Job, Result, Version, engine
+from sqlalchemy import column, insert, select, table, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from test_account_migration_synthetic import migrate
 
@@ -20,7 +20,14 @@ async def test_engine_upgrade_and_legacy_result_roundtrip():
             version = await db.scalar(select(Version.id).limit(1))
             assert version
             await db.execute(
-                insert(User).values(id="fixture", username="fixture", password_hash="")
+                insert(
+                    table(
+                        "users",
+                        column("id"),
+                        column("username"),
+                        column("password_hash"),
+                    )
+                ).values(id="fixture", username="fixture", password_hash="")
             )
             await db.execute(
                 insert(Job).values(

@@ -36,7 +36,7 @@ async def items(user):
     async with Session() as db:
         admin = (await db.get(User, user)).is_admin
         query = (
-            select(Feedback, User.username, User.nickname, User.email)
+            select(Feedback, User.public_id, User.nickname, User.email, User.is_admin)
             .join(User)
             .order_by(Feedback.created.desc(), Feedback.id)
             .limit(200)
@@ -48,11 +48,18 @@ async def items(user):
             "items": [
                 {
                     "id": f.id,
-                    "author": public_identity(login, name, email)["username"],
+                    **(
+                        {
+                            "public_id": str(number) if number else None,
+                            **public_identity(number, name, email, admin=privileged),
+                        }
+                        if admin
+                        else {}
+                    ),
                     "kind": f.kind,
                     "text": f.text,
                     "created": f.created.isoformat() + "Z",
                 }
-                for f, login, name, email in await db.execute(query)
+                for f, number, name, email, privileged in await db.execute(query)
             ],
         }

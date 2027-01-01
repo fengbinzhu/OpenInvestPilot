@@ -21,6 +21,7 @@ from oip.db import (
     now,
     uid,
 )
+from oip.people import parse_public_id
 
 from .settings import CHAT_SECONDS, EVOLVE_SECONDS, Denied, credits_enabled, number
 
@@ -128,9 +129,10 @@ async def admin(actor, target, delta):
         # Authorize before looking up the target. Never expose account details.
         if not await db.scalar(select(User.is_admin).where(User.id == actor)):
             raise Denied("forbidden", 403)
-        if not isinstance(target, str) or not target or len(target) > 64:
+        number = parse_public_id(target)
+        if number is None:
             raise Denied("unknown", 404)
-        owner = await db.scalar(select(User.id).where(User.id == target))
+        owner = await db.scalar(select(User.id).where(User.public_id == number))
         if not owner or owner.startswith("guest-"):
             raise Denied("unknown", 404)
         account = await profile(db, owner)

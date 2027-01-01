@@ -74,10 +74,9 @@ async def test_account():
         ).status_code == 403
         creds = await register(c)
         assert (await create_legacy(c, creds)).status_code == 409
-        assert (await c.get("/api/me")).json() == {
-            "username": creds["username"],
-            "name": None,
-        }
+        me = (await c.get("/api/me")).json()
+        assert me["username"] == creds["username"] and me["default_name"]
+        assert me["name"] == "用户" + me["public_id"][-4:]
         token = c.cookies["oip"]
         assert (await c.post("/api/auth/logout")).status_code == 204
         assert (

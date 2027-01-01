@@ -161,6 +161,9 @@ async def test_feedback():
         assert (await a.post(path, json=item)).status_code == 429
         own = (await a.get(path)).json()
         assert not own["all"] and len(own["items"]) == 5
+        assert all(
+            "public_id" not in item and "author" not in item for item in own["items"]
+        )
         assert own["items"][0]["text"] == "<b>More charts</b>"
         assert (await b.get(path)).json()["items"] == []
         async with Session.begin() as db:
@@ -170,4 +173,7 @@ async def test_feedback():
         await relogin(a, credentials)
         assert (await b.post(path, json=item)).status_code == 201
         seen = (await a.get(path)).json()
-        assert seen["all"] and len({x["author"] for x in seen["items"]}) == 2
+        assert seen["all"] and {x["public_id"] for x in seen["items"]} == {
+            (await a.get("/api/me")).json()["public_id"],
+            (await b.get("/api/me")).json()["public_id"],
+        }

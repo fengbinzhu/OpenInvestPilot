@@ -53,6 +53,6 @@ async function feedbackList(serial){
     const {all,items}=await api('/feedback');
     if(serial!==viewSerial||!items.length)return;
     const kinds=feedbackKinds();
-    $('feedbackList').innerHTML=`<h3>${all?tr('All feedback','全部反馈'):tr('Sent by you','我提交的')} · ${items.length}</h3>${items.map(f=>`<section><i data-tip="${kinds[f.kind]?.[1]||''}">${ic(kinds[f.kind]?.[0]||'chat')}</i><div><small>${all?`<span class="username">${esc(f.author)}</span> · `:''}${new Date(f.created).toLocaleString(currentLang)}</small><p class="strategyName">${esc(f.text)}</p></div></section>`).join('')}`;
+    $('feedbackList').innerHTML=`<h3>${all?tr('All feedback','全部反馈'):tr('Sent by you','我提交的')} · ${items.length}</h3>${items.map(f=>`<section><i data-tip="${kinds[f.kind]?.[1]||''}">${ic(kinds[f.kind]?.[0]||'chat')}</i><div><small>${all?`<span class="username">${esc(displayName(f))}</span> ${uidLine(f)} · `:''}${new Date(f.created).toLocaleString(currentLang)}</small><p class="strategyName">${esc(f.text)}</p></div></section>`).join('')}`;
   }catch(e){if(serial===viewSerial)$('feedbackList').textContent=e.message}
 }

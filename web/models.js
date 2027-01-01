@@ -204,10 +204,10 @@ function creditBox(c){
   if(!c)return '';
   return `<div class="modelCredit"><span>${tr('Platform credits','平台剩余额度')}</span>
     <b>${amount(c.balance,c.tokens_per_credit)}</b>${tip('info',tr('One credit covers ','每个 credit 可用 ')+c.tokens_per_credit+tr(' tokens, including input and output.',' 个 token，包含输入和输出。'))}
-    <button class="sb" type="button" data-reference>${tr('Copy account ID','复制账户编号')}</button></div>
+    <button class="sb" type="button" data-reference>${tr('Copy UID','复制 UID')}</button></div>
     ${c.admin?`<details class="modelAdmin"><summary>${tr('Adjust credits','调整额度')}</summary>
       <form class="modelForm" data-admin autocomplete="off">
-        ${field(tr('Account ID','账户编号'),'<input name="reference" maxlength="64" required>')}
+        ${field('UID','<input name="reference" inputmode="numeric" pattern="[1-9][0-9]{7}" maxlength="8" required>')}
         ${field(tr('Credit change · 0 to view history','增减额度，填 0 查看流水'),'<input name="delta" type="number" min="-1000000000" max="1000000000" step="1" value="0" required>')}
         <button>${tr('Apply','确定')}</button>
         <p class="modelError" role="alert"></p></form><div data-ledger></div></details>`:''}`;

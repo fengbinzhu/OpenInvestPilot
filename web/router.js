@@ -135,7 +135,7 @@ function paintAccount(){
     el.removeAttribute('data-pending');
     el.removeAttribute('aria-label');
   }
-  const name=account?.guest?tr('Guest','访客'):account?.name||account?.username||'';
+  const name=displayName(account);
   button.className=name?'user':'guest';
   button.innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:tr('Log in','登录');
   button.title=name||'Log in · 登录';

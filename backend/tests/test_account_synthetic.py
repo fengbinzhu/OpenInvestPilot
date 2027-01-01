@@ -96,7 +96,10 @@ async def signup(c, fake, email):
     data = {**auth, **await get_code(c, fake, email), **proof("register")}
     result = await c.post("/api/auth/register", json=data)
     assert result.status_code == 201
-    assert re.fullmatch(r"用户[0-9A-F]{6}", result.json()["name"])
+    number = result.json()["public_id"]
+    assert re.fullmatch("[1-9][0-9]{7}", number)
+    assert result.json()["name"] == "用户" + number[-4:]
+    assert result.json()["name_en"] == "User " + number[-4:]
     assert result.json()["username"].startswith("u-")
     assert email.partition("@")[0].lower() not in result.text.lower()
     return auth

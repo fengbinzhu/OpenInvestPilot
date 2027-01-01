@@ -319,12 +319,15 @@ async def settings(owner):
             "credits": None,
         }
         if enabled:
+            number, admin = (
+                await db.execute(
+                    select(User.public_id, User.is_admin).where(User.id == owner)
+                )
+            ).one()
             snapshot["credits"] = {
                 "balance": account.tokens,
                 "tokens_per_credit": credits.scale(),
-                "reference": owner,
-                "admin": bool(
-                    await db.scalar(select(User.is_admin).where(User.id == owner))
-                ),
+                "reference": str(number),
+                "admin": admin,
             }
         return snapshot

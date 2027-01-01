@@ -31,6 +31,7 @@ from oip.db import (
     now,
     uid,
 )
+from oip.people import display_identity
 from oip.runtime import beat, setup
 
 log = logging.getLogger(__name__)
@@ -158,7 +159,7 @@ def signature(account):
 def digest_message(account, row):
     en = account.mail_language == "en"
     site = os.environ["OIP_PUBLIC_URL"].rstrip("/")
-    token = f"{account.id}.{signature(account)}"
+    token = f"s_{account.mail_subscription}.{signature(account)}"
     link = f"{site}/api/mail/unsubscribe?token={token}"
     subject = ("Rebalancing" if en else "换仓提醒") + f" · {row.day}"
     disclaimer = (
@@ -167,7 +168,9 @@ def digest_message(account, row):
         else "仅供参考，不构成投资建议。"
     )
     view, stop = ("View", "Unsubscribe") if en else ("查看", "退订换仓邮件")
-    text, html = [subject], []
+    name = display_identity(account)["name_en" if en else "name"]
+    greeting = f"Hello {name}," if en else f"{name}，你好！"
+    text, html = [greeting, subject], [f"<p>{escape(greeting)}</p>"]
     for item in row.items:
         name = item["name"]
         buys, sells = item["buys"], item["sells"]

@@ -37,7 +37,7 @@ from oip.engine.bundle import LEGACY, options
 from oip.errors import clean
 from oip.market import publication_status
 from oip.metrics import present, range_metrics
-from oip.people import ReservedNickname, automatic, nickname, public_identity
+from oip.people import ReservedNickname, automatic, display_identity, nickname
 from oip.permissions import ai_allowed, guest_scope, protected, readable, released
 from oip.projects import create
 from oip.strategy import check_params
@@ -120,10 +120,9 @@ async def authenticate(apikey, required_scopes=None):
 
 
 def profile(account):
-    visible = public_identity(
-        account.username, account.nickname, account.email, admin=account.is_admin
-    )
-    fields = {"username": account.username, "name": visible["name"]}
+    fields = {"username": account.username, **display_identity(account)}
+    if account.public_id is not None:
+        fields["public_id"] = str(account.public_id)
     if automatic(account.username):
         fields["automatic"] = True
     if (account.id or "").startswith("guest-"):

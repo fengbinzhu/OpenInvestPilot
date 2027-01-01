@@ -60,7 +60,7 @@ function inboxPage(serial){
   $('app').innerHTML=`<section class="inbox"><div class="inboxSide" role="navigation" aria-label="${tr('Notifications and tasks','通知与任务')}">
       <h3>${tr('Notifications','通知')}</h3>${['all','unread','rebalance','evolve'].map(item).join('')}
       <h3>${tr('Tasks','任务')}</h3>${['active','finished'].map(item).join('')}</div>
-    <div class="inboxMain"><h2>${isTaskView(v.name)?tr('Tasks','任务'):tr('Notifications','通知')} · ${views[v.name][1]}</h2><div class="inboxList" id="inboxList"></div></div></section>`;
+    <div class="inboxMain"><small class="username">${esc(displayName(account))}</small><h2>${isTaskView(v.name)?tr('Tasks','任务'):tr('Notifications','通知')} · ${views[v.name][1]}</h2><div class="inboxList" id="inboxList"></div></div></section>`;
   paintBell();
   const side=find('.inboxSide'),on=side.querySelector('.on');
   side.scrollLeft=on.offsetLeft-(side.clientWidth-on.offsetWidth)/2;  // On a phone the views are one scrolling row

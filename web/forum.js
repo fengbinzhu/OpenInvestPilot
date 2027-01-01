@@ -99,13 +99,30 @@ function mediaBox(p){
 function authorBadge(post){
   return post.admin===true?`<small class="adminBadge">${tr('Admin','管理员')}</small>`:'';
 }
+function authorName(person){
+  return `<button type="button" class="sb username postAuthor" data-author="${esc(person.id)}" aria-haspopup="dialog" title="${tr('View profile','查看个人资料')}">${esc(displayName(person))}</button>${authorBadge(person)}`;
+}
+let authorRequest=0;
+async function authorProfile(id){
+  const request=++authorRequest,serial=viewSerial,d=$('modal');
+  try{
+    const person=await api('/posts/'+encodeURIComponent(id)+'/author');
+    if(serial!==viewSerial||request!==authorRequest||d.open)return;
+    d.innerHTML=`<div class="forumProfile">${accountTitle(tr('Profile','个人资料'))}
+        <div>${face(person.name,displayName(person),'big')}<b class="username">${esc(displayName(person))}</b>${authorBadge(person)}</div>
+        ${uidLine(person)}</div>`;
+    d.showModal();
+  }catch(e){
+    if(serial===viewSerial&&request===authorRequest)toast(e.status===404?tr('This post was removed.','这条帖子已被删除'):e.message);
+  }
+}
 function postCard(p,view='list'){
   // An own reply in My posts stands alone, with the post it answers above it.
-  const name=p.name||p.username,open=view==='list'||view==='brief',up=p.parent,nested=view==='reply'||up;
+  const name=displayName(p),open=view==='list'||view==='brief',up=p.parent,nested=view==='reply'||up;
   const count=n=>`<span>${n||''}</span>`;
-  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(up?.id||p.id)}"`:''}>${face(p.username,p.name)}<div>
-    <div class="by"><b class="username">${esc(name)}</b>${authorBadge(p)}${p.name&&p.name!==p.username?`<span class="username">@${esc(p.username)}</span>`:''}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
-    ${up?`<small class="above">${ic('reply')}<b class="username">${esc(up.name||'@'+up.username)}</b>${authorBadge(up)}<span class="strategyName">${esc(up.text)||tr('Media','图片或音视频')}</span></small>`:''}${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
+  return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(up?.id||p.id)}"`:''}>${face(p.name,name)}<div>
+    <div class="by">${authorName(p)}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
+    ${up?`<small class="above">${ic('reply')}${authorName(up)}<span class="strategyName">${esc(up.text)||tr('Media','图片或音视频')}</span></small>`:''}${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
     ${view==='brief'?'':p.strategies.filter(s=>s.id).slice(0,2).map(s=>strategyQuote(s.id)).join('')}
     <div class="acts">${nested?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
      <button class="sb like ${p.liked?'on':''}" data-like="${esc(p.id)}" aria-pressed="${p.liked}" title="${tr('Like','点赞')}" aria-label="${tr('Like','点赞')} ${p.likes}">${ic('heart')}${count(p.likes)}</button>
@@ -114,7 +131,7 @@ function postCard(p,view='list'){
 }
 function composer(key){
   const reply=!!key,tool=(name,icon,label)=>`<button type="button" class="sb" data-tool="${name}" title="${label}" aria-label="${label}">${ic(icon)}</button>`;
-  return `<form class="compose" data-key="${esc(key)}">${face(account.username,account.name)}<div>
+  return `<form class="compose" data-key="${esc(key)}">${face(account.name,displayName(account))}<div>
     <textarea rows="${reply?1:2}" maxlength="${postLimit}" aria-label="${reply?tr('Your reply','回复内容'):tr('Your post','帖子内容')}" placeholder="${reply?tr('Post your reply','写下你的回复'):tr('What are you thinking about? Type @ to mention a strategy','想聊点什么？输入 @ 可以提到策略')}">${esc(forum.drafts[key]||'')}</textarea>
     <div class="atList" role="listbox" hidden></div><div class="picks"></div><div class="linked"></div>
     <div class="emojis" hidden>${emojis.map(e=>`<button type="button" class="sb" data-emoji="${e}">${e}</button>`).join('')}</div>
@@ -283,7 +300,7 @@ function nameDialog(then){
   const d=$('modal');
   d.innerHTML=`<div class="bar"><h2>${tr('Nickname','昵称')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
     <form id="nameForm"><p>${tr('Displayed in the forum. Leave blank for the default name.','显示在论坛中，留空使用默认名称。')}</p>
-    <label>${tr('Nickname','昵称')}<input id="nickname" autocomplete="nickname" maxlength="30" value="${esc(account.name||'')}"></label>
+    <label>${tr('Nickname','昵称')}<input id="nickname" autocomplete="nickname" maxlength="30" value="${esc(account.default_name?'':account.name)}"></label>
     <button class="dark">${tr('Save','保存')}</button><p role="alert" id="nameErr"></p></form>`;
   $('nameForm').onsubmit=async e=>{
     e.preventDefault();
@@ -381,7 +398,8 @@ document.addEventListener('click',e=>{
   if(!post)return;
   const b=e.target.closest('button');
   if(b){
-    const {like,reply,link,drop,shot,clip}=b.dataset;
+    const {like,reply,link,drop,shot,clip,author}=b.dataset;
+    if(author)return authorProfile(author);
     if(like)likePost(like);
     else if(shot!==undefined)lightbox([...post.querySelectorAll('.shots img')].map(n=>n.src),+shot);
     else if(clip){
@@ -427,7 +445,7 @@ function watchPosts(serial,newest){
       const {items:[top]}=await api('/posts?sort=new&limit=1'+(forum.strategy?'&strategy='+encodeURIComponent(forum.strategy):''));
       if(serial!==viewSerial)return;
       if(top&&top.created>newest){
-        $('feedNew').innerHTML=`<button class="sb">${face(top.username,top.name)}${tr('New posts','有新帖子')}${ic('up')}</button>`;
+        $('feedNew').innerHTML=`<button class="sb">${face(top.name,displayName(top))}${tr('New posts','有新帖子')}${ic('up')}</button>`;
         $('feedNew').firstChild.onclick=()=>{forum.sort='new';render();scrollTo({top:0,behavior:'smooth'})};
         return;
       }
@@ -439,9 +457,9 @@ function postOrder(sort){
   return `<div class="tabs postOrder" role="group" aria-label="${tr('Order','排序')}">${[['hot',tr('Popular','热门')],['new',tr('Latest','最新')]].map(([k,n])=>`<button class="sb ${sort===k?'on':''}" aria-pressed="${sort===k}" data-sort="${k}">${n}</button>`).join('')}</div>`;
 }
 async function forumProfile(serial){
-  const [a,b]=hues[hash(account.username)%hues.length];
+  const [a,b]=hues[hash(account.name)%hues.length];
   const card=find('.feedMe');
-  card.innerHTML=`<div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button>`;
+  card.innerHTML=`<div class="banner" style="--a:${a};--b:${b}"></div>${face(account.name,displayName(account),'big')}<b class="username">${esc(displayName(account))}</b>${uidLine(account)}<div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.default_name?tr('Set a nickname','设置昵称'):tr('Change nickname','修改昵称')}</button>`;
   card.removeAttribute('data-pending');
   $('myName').onclick=()=>nameDialog(render);
   try{

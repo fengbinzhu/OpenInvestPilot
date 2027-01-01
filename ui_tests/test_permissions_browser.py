@@ -434,3 +434,70 @@ def test_reserved_nickname_and_forum_admin_label(site, browser_page, workspace):
     expect(p.locator(".by")).to_have_count(2)
     expect(p.locator(".post").first).not_to_contain_text("平台管理员")
     expect(badges).to_have_count(0)
+
+
+def test_public_uid_copy_profiles_and_feedback(site, browser_page, workspace):
+    url, _ = site
+    p = browser_page
+    f = p.locator
+    p.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    creds = register(p, url)
+    headers = {"X-OIP": "browser"}
+    me = p.request.get(url + "/api/me").json()
+    number = me["public_id"]
+    assert len(number) == 8 and number.isdecimal() and not number.startswith("0")
+    assert (
+        p.request.post(
+            url + "/api/feedback",
+            headers=headers,
+            data={"kind": "idea", "text": "Trial feedback"},
+        ).status
+        == 201
+    )
+    post = p.request.post(
+        url + "/api/posts", headers=headers, data={"text": "Trial post"}
+    ).json()["id"]
+    assert (
+        p.request.post(
+            url + "/api/posts",
+            headers=headers,
+            data={"text": "Trial reply", "parent_id": post},
+        ).status
+        == 201
+    )
+    p.goto(url + "/#Forum/" + post)
+    expect(f(".feedMe .uidLine")).to_have_text("UID " + number)
+    for locale, name in [
+        ("en", "User " + number[-4:]),
+        ("zh-CN", "用户" + number[-4:]),
+    ]:
+        p.select_option("#language", locale)
+        expect(f("#account .username")).to_have_text(name)
+        expect(f(".postAuthor")).to_have_text([name, name])
+        expect(f(".post .uidLine")).to_have_count(0)
+        assert number not in f(".post").first.inner_text()
+        f(".postAuthor").last.focus()
+        p.keyboard.press("Enter")
+        expect(f(".forumProfile .uidLine")).to_have_text("UID " + number)
+        expect(f(".forumProfile .username")).to_have_text(name)
+        p.keyboard.press("Escape")
+        f("#account").click()
+        expect(f(".accountBox .uidLine")).to_have_text("UID " + number)
+        f(".accountBox [data-copy-uid]").click()
+        p.wait_for_function(
+            "async expected=>await navigator.clipboard.readText()===expected",
+            arg=number,
+        )
+        p.locator("#modal .setting").first.locator(".rename").click()
+        expect(f("#nickname")).to_have_value("")
+        p.keyboard.press("Escape")
+        p.set_viewport_size({"width": 360, "height": 820})
+    p.goto(url + "/#Notifications")
+    expect(f(".inboxMain>.username")).to_have_text("用户" + number[-4:])
+    p.goto(url + "/#Feedback")
+    expect(f("#feedbackList")).to_contain_text("Trial feedback")
+    expect(f("#feedbackList .uidLine")).to_have_count(0)
+    change_role(p, url, workspace, creds, True)
+    p.reload()
+    expect(f("#feedbackList .uidLine")).to_have_text("UID " + number)
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")

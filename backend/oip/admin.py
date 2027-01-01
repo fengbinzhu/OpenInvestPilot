@@ -10,6 +10,7 @@ from sqlalchemy import and_, delete, select, update
 
 from oip.config import email_address
 from oip.db import DeviceSession, Session, User, engine
+from oip.people import add_member, parse_public_id
 
 
 def arguments():
@@ -19,13 +20,19 @@ def arguments():
     target.add_argument(
         "--email", metavar="ADDRESS", help="Existing, verified email only"
     )
+    target.add_argument("--uid", metavar="UID", help="Existing public UID")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--revoke", action="store_true")
     action.add_argument("--create", action="store_true")
     args = parser.parse_args()
     if args.create and not args.username:
         parser.error("--create requires a username")
-    if args.email is not None:
+    if args.uid is not None:
+        number = parse_public_id(args.uid)
+        if number is None:
+            parser.error("Account not found")
+        target = User.public_id == number
+    elif args.email is not None:
         try:
             normalized = email_address(args.email)
         except ValueError:
@@ -58,7 +65,7 @@ async def main():
                 if user:
                     parser.error("Account already exists")
                 user = User(username=args.username.lower(), password_hash=hashed)
-                db.add(user)
+                await add_member(db, user)
             if not user:
                 parser.error("Account not found")
             if user.id and user.is_admin != (not args.revoke):
