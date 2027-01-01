@@ -161,7 +161,11 @@ def test_env_status_redaction(tmp_path, monkeypatch, capsys):
     write(env)
     result = check(True)
     assert all(k + " " + tool.EMPTY in result for k in tool.OPTIONAL)
+    write({**env, "OIP_BACKTEST_DAILY": "25"})
+    assert "回测限量 已填" in check(True)
     for key, value in [
+        ("OIP_BACKTEST_DAILY", "-1"),
+        ("OIP_BACKTEST_ACTIVE", "1.5"),
         ("OIP_DB_TLS", "disabled"),
         ("OIP_GUEST_ENABLED", "1"),
         ("OIP_COOKIE_SECURE", "0"),

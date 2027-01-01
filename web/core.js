@@ -179,7 +179,7 @@ async function sendRequest(path,body,method){
   if(r.status===401&&session===account)sessionLost();
   if(r.status===202)loadAlerts();  // A task was queued
   if(!r.ok){
-    const detail=data.detail==='End date includes an unpublished trading day'
+    const detail=r.status===429&&data.detail_zh?tr(data.detail,data.detail_zh):data.detail==='End date includes an unpublished trading day'
       ?tr(data.detail,'结束日期含未更新的交易日，请选择更早的日期。'):data.detail;
     throw Object.assign(new Error(detail||('HTTP '+r.status)),{status:r.status,data});
   }

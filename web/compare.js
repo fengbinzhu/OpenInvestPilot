@@ -297,12 +297,8 @@ async function evenOut(){
   };
   $('evenRun').disabled=true;
   try{
-    const jobs=[];
     notice(progress(0));
-    for(const item of items){
-      jobs.push(await submitJob({version_id:item.version_id,...bounds,params:item.params},signal,notice));
-    }
-    await pollJobs(jobs,signal,notice,progress);
+    const jobs=await runBatch(items.map(item=>({version_id:item.version_id,...bounds,params:item.params})),signal,notice,progress);
     const slots=new Map(items.map((i,n)=>['b:'+jobs[n].id,compareView.slots.get(i.key)]));
     compareView.slots=slots;
     compareView.completed=[...slots.keys()];

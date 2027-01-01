@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from oip import backtests
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
 from oip.errors import clean, public_error
@@ -36,17 +37,7 @@ async def claim(timeout):
                 finished=now(),
             )
         )
-        active = select(Job.owner).where(Job.slot == 1)
-        candidate = await session.scalar(
-            select(Job.id)
-            .where(
-                Job.kind != "evolve",
-                Job.status == "queued",
-                Job.owner.not_in(active),
-            )
-            .order_by(Job.created, Job.id)
-            .limit(1)
-        )
+        candidate = await session.scalar(backtests.waiting(available=True).limit(1))
         if candidate is None:
             return
         try:
@@ -180,12 +171,14 @@ async def generate(job):
         if result is None:
             return
         async with Session.begin() as db:
+            await backtests.lock(db, job.owner)
             change = await db.execute(
                 update(Job)
                 .where(Job.id == job.id, Job.status == "running")
                 .values(status="succeeded", slot=None, finished=now())
             )
             if change.rowcount:
+                await backtests.consume(db, job)
                 snapshot = await save(db, job, result)
                 await db.execute(
                     update(Job).where(Job.id == job.id).values(snapshot=snapshot)
@@ -212,6 +205,8 @@ async def once(timeout=None):
             await leftovers(job, version)
             return True
         result, snapshot = done
+    except backtests.LimitReached:
+        error = backtests.EXHAUSTED
     except TimeoutError:
         error = (
             "Generation timed out" if job.kind == "generate" else "Backtest timed out"

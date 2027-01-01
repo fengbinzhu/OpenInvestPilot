@@ -58,7 +58,7 @@ async function openGenerator(){
     if(serial!==viewSerial||!$('jobs'))return;
     const active=j=>['queued','running'].includes(j.status);
     $('jobs').innerHTML=data.jobs.map(j=>`<article><strong>${stateLabel(j.status)}</strong> · #${j.id.slice(-6)} ${j.placeholder?placeholderTag():''}
-       ${active(j)?`<p>${j.position?tr('Queue position ','排队位置 ')+j.position+' · ':''}${tr('Estimated up to ','预计最长 ')}${j.limit/3600} h <button data-cancel="${j.id}">${tr('Cancel','取消任务')}</button></p>`:esc(j.error||'')}
+       ${active(j)?`<p>${j.position?tr('Queue position ','排队位置 ')+j.position+' · ':''}${tr('Estimated up to ','预计最长 ')}${j.limit/3600} h <button data-cancel="${j.id}">${tr('Cancel','取消任务')}</button></p>`:esc(backtestError(j.error)||'')}
        ${j.project_id?`<button onclick="modal.close();showPilot('${j.project_id}',true)">${tr('Open strategy & automatic backtest','查看策略和自动回测')}</button>`:''}</article>`).join('');
     $('jobs').querySelectorAll('[data-cancel]').forEach(b=>b.onclick=async()=>{
       try{await api('/generations/'+b.dataset.cancel+'/cancel',null);await refresh()}catch(e){toast(e.message)}
@@ -607,11 +607,7 @@ async function compareVersions(body,signal){
   $('runProgress').hidden=true;
   notice(tr('Submitting both versions…','正在提交两个版本…'));
   try{
-    const jobs=[];
-    for(const version_id of [src.base_id,v.version_id]){
-      jobs.push(await submitJob({...body,version_id},signal,notice));
-    }
-    await pollJobs(jobs,signal,notice);
+    const jobs=await runBatch([src.base_id,v.version_id].map(version_id=>({...body,version_id})),signal,notice);
     async function load(){
       let results;
       try{results=await Promise.all(jobs.map(job=>api('/backtests/'+job.id+'/result')))}

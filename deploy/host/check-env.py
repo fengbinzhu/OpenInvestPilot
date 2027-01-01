@@ -53,9 +53,10 @@ GROUPS = {
         "OIP_EVOLVE_DAILY",
         "OIP_EVOLVE_EFFORT",
     ),
+    "回测限量": ("OIP_BACKTEST_ACTIVE", "OIP_BACKTEST_DAILY"),
     "Google 登录": ("OIP_GOOGLE_ID", "OIP_GOOGLE_SECRET"),
 }
-OPTIONAL = {"邮件", "Turnstile", "AI", "AI 选项", "Google 登录"}
+OPTIONAL = {"邮件", "Turnstile", "AI", "AI 选项", "Google 登录", "回测限量"}
 EMPTY, OK, BAD = "未填", "已填", "格式不对"
 
 
@@ -223,6 +224,8 @@ def valid(group, values, env, base):
             and not re.fullmatch(r"[123]x0{20,31}(AA|AB|BB|FF)", token)
             for token in values
         )
+    if group == "回测限量":
+        return all(not n or number(n, 2**31 - 1) for n in values)
     if group == "Google 登录":
         return (
             re.fullmatch(r"[\w-]+\.apps\.googleusercontent\.com", values[0])
@@ -245,7 +248,7 @@ def check(base):
             states[name] = EMPTY
             continue
         try:
-            complete = all(values) or name in {"邮件", "AI 选项"}
+            complete = all(values) or name in {"邮件", "AI 选项", "回测限量"}
             states[name] = OK if complete and valid(name, values, env, base) else BAD
         except (OSError, ValueError, KeyError, RuntimeError):
             states[name] = BAD

@@ -176,11 +176,23 @@ def job_id():
     return f"{time_ns():016x}{uid()[:16]}"
 
 
+class BacktestUse(Base):
+    """An admission survives deletion of the strategy and its history."""
+
+    __tablename__ = "backtest_uses"
+    __table_args__ = (Index("ix_backtest_owner_created", "owner", "created"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created: Mapped[datetime] = mapped_column(default=now)
+    pending: Mapped[bool] = mapped_column(default=False)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     # NULL for queued/finished rows. Both databases enforce one active slot per user.
     __table_args__ = (
         UniqueConstraint("owner", "slot", name="one_running_job"),
+        Index("ix_job_owner_started", "owner", "started"),
         CheckConstraint(
             "kind = 'generate' OR version_id IS NOT NULL",
             name="version_required_for_execution",

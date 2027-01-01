@@ -1,6 +1,7 @@
 // Self-evolution in the Studio. The switch sits at the message box, the work runs on the server.
 // One card in the chat follows the job, also after a reload.
 'use strict';
+const backtestError=e=>e==='Backtest limit reached for the last 24 hours. Try again later.'?tr(e,'过去 24 小时的回测次数已达上限，请稍后再试。'):e;
 const evolveProblem=e=>e==='credits'?tr('Your remaining credits are insufficient for this round.','剩余额度不足以完成这一轮进化。'):modelProblem(e)||({
   'AI is not configured':tr('The AI service is not connected.','AI 服务还没有接入。'),
   'Another evolution is still running':tr('You already have an evolution running. Wait for it or cancel it first.','你已有一个自进化任务在运行，请等它完成或先取消。'),
@@ -13,7 +14,7 @@ const evolveProblem=e=>e==='credits'?tr('Your remaining credits are insufficient
   'Backtest timed out':tr('Backtest timed out','回测超时'),
   'No edit matched the code':tr('The AI gave no usable change','AI 没有给出可用的改动'),
   'The answer contained no strategy code':tr('The AI gave no usable change','AI 没有给出可用的改动')
-})[e]||(e.startsWith('Use at least')?tr('Use at least 120 trading days to evolve and 60 to test.','进化区间至少 120 个交易日，检验区间至少 60 个。'):faultLine(e));
+})[e]||(e.startsWith('Use at least')?tr('Use at least 120 trading days to evolve and 60 to test.','进化区间至少 120 个交易日，检验区间至少 60 个。'):faultLine(backtestError(e)));
 const evolveActive=e=>['queued','running'].includes(e?.status);
 const evolveSpan=([a,b])=>a.slice(0,7).replace('-','.')+'–'+b.slice(0,7).replace('-','.');
 

@@ -1156,3 +1156,49 @@ def test_pixiu_smile_sizes_and_motion(site, browser_page):
             }""")
     page.emulate_media(reduced_motion="reduce")
     expect(page.locator("#pets .smile").first).to_have_css("animation-name", "none")
+
+
+def test_backtest_limit_messages_and_five_result_batch(site, browser_page):
+    page = browser_page
+    url, _ = site
+    page.goto(url + "/#Explore")
+    expect(page.locator("#pilotSearch")).to_be_visible()
+    queued = set()
+    submitted = []
+    simultaneous = []
+
+    def serve(route):
+        if route.request.method == "POST":
+            if len(queued) >= 2:
+                route.fulfill(
+                    status=429,
+                    json={
+                        "code": "backtest_active",
+                        "limit": 2,
+                        "detail": "Up to 2 queued or running backtests at once.",
+                        "detail_zh": "排队和运行中的回测合计最多 2 个。",
+                    },
+                )
+                return
+            job = route.request.post_data_json["version_id"]
+            submitted.append(job)
+            queued.add(job)
+            simultaneous.append(len(queued))
+            route.fulfill(status=202, json={"id": job})
+        else:
+            job = route.request.url.split("/")[-1]
+            queued.discard(job)
+            route.fulfill(json={"id": job, "status": "succeeded"})
+
+    page.route("**/api/backtests**", serve)
+    batch = """async()=> (await runBatch(Array.from({length:5},(_,n)=>({version_id:'v'+n})),new AbortController().signal,()=>{})).map(j=>j.id)"""
+    assert page.evaluate(batch) == submitted == [f"v{i}" for i in range(5)]
+    assert max(simultaneous) == 2 and not queued
+    queued.update(["other", "busy"])
+    submit = """async()=>{try{await submitJob({version_id:'extra'},new AbortController().signal,()=>{})}catch(e){return [e.status,e.message]}}"""
+    assert page.evaluate(submit) == [
+        429,
+        "Up to 2 queued or running backtests at once.",
+    ]
+    page.select_option("#language", "zh-CN")
+    assert page.evaluate(submit) == [429, "排队和运行中的回测合计最多 2 个。"]

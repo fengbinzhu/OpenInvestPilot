@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, select, update
 
-from oip import evolve
+from oip import backtests, evolve
 from oip.ai import accounts, credits, settings
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, visible
@@ -121,8 +121,8 @@ async def start(id, user, body, **kwargs):
                 "items": [],
             },
         )
-        db.add(job)
-        await db.flush()
+        if error := await backtests.admit(db, job):
+            return error
         return await progress(db, job), 202
 
 

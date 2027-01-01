@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
+from oip import backtests
 from oip.api.previews import conditional, miniature, preview, published_previews
 from oip.calendar_clock import next_investment, next_rebalance, periodic
 from oip.catalog import CATALOG, FEATURED
@@ -606,6 +607,7 @@ async def copy_strategy(id, user, **kwargs):
 
 async def submit(body, user, **kwargs):
     async with Session.begin() as session:
+        await backtests.lock(session, user)
         pair = (
             await session.execute(
                 versions(user).where(Version.id == body["version_id"])
@@ -659,8 +661,8 @@ async def submit(body, user, **kwargs):
                 "code_digest": version.digest,
             },
         )
-        session.add(job)
-        await session.flush()
+        if error := await backtests.admit(session, job):
+            return error
         return summary(job, version), 202
 
 

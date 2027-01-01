@@ -414,6 +414,7 @@ paths:
                 constraints: {type: string, minLength: 1, maxLength: 3000}
       responses:
         '202': {$ref: '#/components/responses/Generation'}
+        '429': {description: Queued and running backtests or rolling 24-hour limit reached}
         '404': {description: Resource not visible}
   /generations/{id}:
     get:
@@ -1006,6 +1007,7 @@ paths:
                 params: {type: object, additionalProperties: {type: integer}}
       responses:
         '202': {$ref: '#/components/responses/Job'}
+        '429': {description: Queued and running backtests or rolling 24-hour limit reached}
         '400': {description: Invalid parameters or dates}
         '404': {description: Unknown or inaccessible version}
   /backtests/{id}:

@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
 
+from oip import backtests
 from oip.api.handlers import describe, missing, versions, visible
 from oip.api.tasks import ACTIVE, place
 from oip.config import generation_timeout, strategy_dir
@@ -322,6 +323,7 @@ async def generate(user, body, **kwargs):
             "detail": "Choose one instrument for timing, or a pool or universe for rotation"
         }, 400
     async with Session.begin() as db:
+        await backtests.lock(db, user)
         if await protected(db, body["constraints"]):
             return {"detail": "Restricted content"}, 403
         job = Job(
@@ -331,8 +333,8 @@ async def generate(user, body, **kwargs):
             inputs=body,
             snapshot={"placeholder": placeholder() or body.get("template_only", False)},
         )
-        db.add(job)
-        await db.flush()
+        if error := await backtests.admit(db, job):
+            return error
         return await progress(db, job), 202
 
 

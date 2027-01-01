@@ -4,10 +4,10 @@ from sqlalchemy import func, select, update
 
 from oip.api.compare import older, open_to
 from oip.api.handlers import missing, personal_metrics, summary
+from oip.backtests import ACTIVE, waiting
 from oip.db import Job, Project, Result, Session, Version, now
 from oip.permissions import ai_versions
 
-ACTIVE = ("queued", "running")
 PAGE = 30
 
 
@@ -15,14 +15,7 @@ async def place(db, job):
     """Position in the line. Evolutions have a line of their own."""
     if job.status != "queued":
         return None
-    evolve = Job.kind == "evolve"
-    return 1 + await db.scalar(
-        select(func.count()).where(
-            Job.status == "queued",
-            evolve if job.kind == "evolve" else ~evolve,
-            Job.id < job.id,
-        )
-    )
+    return await db.scalar(waiting(job.kind == "evolve", position=job.id))
 
 
 def running(user):

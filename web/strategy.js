@@ -210,6 +210,25 @@ async function submitJob(body,signal,notice){
   if(!found)throw Error(tr('Backtest not submitted. Please try again.','回测未提交成功，请重试。'));
   return found;
 }
+// Comparisons can contain five entries. Wait for our own batch before
+// admitting more, including on sites configured with fewer than three slots.
+async function runBatch(bodies,signal,notice,progress){
+  const jobs=[];
+  let batch=3;
+  while(jobs.length<bodies.length){
+    const first=jobs.length;
+    for(const body of bodies.slice(first,first+batch)){
+      try{jobs.push(await submitJob(body,signal,notice))}
+      catch(error){
+        if(error.data?.code!=='backtest_active'||jobs.length===first)throw error;
+        batch=jobs.length-first;
+        break;
+      }
+    }
+    await pollJobs(jobs.slice(first),signal,notice,progress&&(n=>progress(first+n)));
+  }
+  return jobs;
+}
 async function pollJobs(jobs,signal,notice,progress){
   for(;;){
     const states=await retryRead(()=>Promise.all(jobs.map(job=>api('/backtests/'+job.id))),signal,notice);

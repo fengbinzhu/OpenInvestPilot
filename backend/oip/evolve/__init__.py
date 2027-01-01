@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from oip import backtests
 from oip.ai import accounts, settings
 from oip.api import chat
 from oip.config import strategy_dir
@@ -99,12 +100,7 @@ async def claim():
             )
             .values(status="failed", error="Source code is restricted", finished=now())
         )
-        id = await db.scalar(
-            select(Job.id)
-            .where(Job.kind == "evolve", Job.status == "queued")
-            .order_by(Job.created, Job.id)
-            .limit(1)
-        )
+        id = await db.scalar(backtests.waiting(True, available=True).limit(1))
         if not id:
             return None
         try:
@@ -236,6 +232,17 @@ class Run:
     async def backtest(self, path, span):
         from oip.worker import compute
 
+        async with Session.begin() as db:
+            await backtests.lock(db, self.job.owner)
+            if not await db.scalar(
+                select(Job.id).where(
+                    Job.id == self.job.id,
+                    Job.status == "running",
+                    Job.started == self.job.started,
+                )
+            ):
+                raise Stopped()
+            await backtests.consume(db, self.job)
         id = f"{self.job.id}-{span[0]}"
         output = path / "runs" / id
         await asyncio.to_thread(shutil.rmtree, output, True)
@@ -440,6 +447,8 @@ async def once():
         await asyncio.wait({work, alive}, return_when=asyncio.FIRST_COMPLETED)
         await (work if work.done() else alive)
         await finish(run, "succeeded")
+    except backtests.LimitReached:
+        await finish(run, "failed", backtests.EXHAUSTED)
     except ModelStopped as exc:
         work.cancel()
         await asyncio.gather(work, return_exceptions=True)

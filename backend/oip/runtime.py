@@ -74,6 +74,8 @@ def validate(role):
         "OIP_MEDIA_TOTAL_MB",
         "OIP_AI_DAILY",
         "OIP_EVOLVE_DAILY",
+        "OIP_BACKTEST_ACTIVE",
+        "OIP_BACKTEST_DAILY",
         "OIP_CHILD_MEMORY_MB",
         "OIP_EQUITY_TOLERANCE",
         "OIP_USD_CNY",
@@ -101,6 +103,8 @@ def validate(role):
                 "OIP_MEDIA_TOTAL_MB",
                 "OIP_AI_DAILY",
                 "OIP_EVOLVE_DAILY",
+                "OIP_BACKTEST_ACTIVE",
+                "OIP_BACKTEST_DAILY",
             }:
                 int(os.getenv(key, "1"))
             if key == "OIP_SIGNAL_THRESHOLD" and value > 1:
