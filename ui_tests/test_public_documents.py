@@ -164,3 +164,28 @@ def test_titles_and_not_found_follow_language(site, browser_page):
     p.locator(".missingPage:visible a").focus()
     p.keyboard.press("Enter")
     expect(p).to_have_title("Home · OpenInvestPilot")
+
+
+def test_home_institution_images_are_local(site, browser_page):
+    url, _ = site
+    p = browser_page
+    requests = []
+    p.on("request", lambda request: requests.append(request.url))
+    p.goto(url + "/")
+    grid = p.locator(".home .logos")
+    grid.scroll_into_view_if_needed()
+    images = grid.locator("img")
+    expect(images).to_have_count(24)
+    paths = images.evaluate_all("""async images=>{
+       for(const img of images)img.loading="eager";
+       await Promise.all(images.map(img=>img.decode()));
+       return images.map(img=>img.naturalWidth>0 && img.naturalHeight>0 && img.currentSrc);
+    }""")
+    assert len(set(paths)) == 12 and all(
+        path and path.startswith(url + "/web/institutions/") for path in paths
+    )
+    assert set(paths) <= set(requests)
+    assert not any(
+        "openfinarena.com" in r or "wikimedia.org" in r or "google.com" in r
+        for r in requests
+    )

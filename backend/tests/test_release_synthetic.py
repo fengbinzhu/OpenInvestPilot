@@ -82,6 +82,10 @@ async def test_page_files():
         models = ["/web/models.js", "/web/models.css"]
         assert set(models).isdisjoint(files)
         files.extend(models)
+        marks = sorted((ROOT / "web/institutions").iterdir())
+        assert len(marks) == 12
+        assert "!web/institutions/*" in (ROOT / ".dockerignore").read_text()
+        files.extend(f"/web/institutions/{m.name}" for m in marks)
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.split("/")[2] for f in files
         } | {"404.html"}
@@ -99,6 +103,7 @@ async def test_page_files():
             "woff2": "font/woff2",
             "ico": "image/x-icon",
             "png": "image/png",
+            "jpg": "image/jpeg",
             "txt": "text/plain",
         }
         for file in files:

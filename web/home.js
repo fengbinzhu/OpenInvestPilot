@@ -1,11 +1,25 @@
 // Home page and decorative motion.
 'use strict';
+const institutions=[
+  ['National University of Singapore','nus.jpg'],
+  ['Nanyang Technological University','ntu.png'],
+  ['Singapore Management University','smu.png'],
+  ['NExT Research Center','next.png'],
+  ['Asian Institute of Digital Finance','aidf.jpg'],
+  ['Hefei University of Technology','hfut.jpg'],
+  ['University of Science and Technology of China','ustc.jpg'],
+  ['Fudan University','fudan.jpg'],
+  ['Tsinghua University','tsinghua.svg'],
+  ['Peking University','pku.png'],
+  ['Renmin University of China','ruc.svg'],
+  ['The University of Hong Kong','hku.png'],
+];
 const homeSteps=()=>[['bulb',tr('Idea','想法'),"go('Studio')"],['work',tr('Code','代码'),"go('Studio')"],['chart',tr('Backtest','回测'),"go('Studio')"],['pulse',tr('Simulate','模拟'),"go('My Pilot')"],['users',tr('Share','分享'),"browseMarket()"]];
 const creedText=()=>tr('Start with an idea. Write it as code. Test it on history. Then let simulated trading prove it.','从一个想法开始，写成代码，用历史数据检验，再交给模拟交易证明。');
 function landing(){
  const head=(icon,label,extra=ic('arrow'))=>`<span class="head">${ic(icon)}${label}${extra}</span>`;
  const words=currentLang==='en'?creedText().split(/(?<= )/):[...creedText()];
- const logos=institutions.map(([n,url])=>`<div class="mark"><img src="${url}" alt="" loading="lazy" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('');
+ const logos=institutions.map(([n,file])=>`<div class="mark"><img src="/web/institutions/${file}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('');
  return `<div class="home"><section class="hero"><canvas id="field" aria-hidden="true"></canvas>
  <div class="heroText"><h1><span>${tr('Every strategy,','让每个策略')}</span><br><span>${tr('put to the test.','都经得起检验')}</span></h1>
   <form class="askBox" id="askForm"><input id="askInput" aria-label="${tr('Your idea','策略想法')}" placeholder="${tr('Describe an idea to test','描述想验证的策略想法')}"><button aria-label="${tr('Continue in Studio','去工作台继续')}" title="${tr('Continue in Studio','去工作台继续')}">${ic('up')}</button></form>

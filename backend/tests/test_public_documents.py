@@ -22,6 +22,7 @@ def check_page(path, content):
     assert document.count("<time ") == 2
     if path == "privacy":
         assert document.count('datetime="2027-01-02"') == 2
+        assert "openfinarena.com" not in document and "Wikimedia" not in document
         for text in (
             "Sign in with Google",
             "we request openid and email",
@@ -39,6 +40,8 @@ def check_page(path, content):
             "未公开的官方策略代码",
             "加密后保存，只显示末四位",
             "OpenRouter",
+            "serve the institution logos on our home page from this site",
+            "机构标识从本站加载",
             "Deleting your data",
             "删除数据",
         ):
