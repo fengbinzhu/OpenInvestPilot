@@ -10,7 +10,7 @@ function loadModelViews(){
 }
 const modelLabel=name=>name==='glm-5.3-flash'?'GLM-5.3 Flash':name==='qwen4:35b'?'Qwen4 35B':name;
 const modelProblem=reason=>({
-  credits:tr('Not enough platform credits. Switch to your own model.','平台额度不足，请改用自己的模型。'),
+  credits:tr('Your remaining credits are insufficient for this conversation.','剩余额度不足以完成这次对话。'),
   site_limit:tr('The platform has reached its daily limit.','今天的平台调用次数已用完。'),
   model:tr('Check the model name or select another model.','请检查模型名或选择其他模型。'),
   model_missing:tr('This model is unavailable. Choose another.','此模型不可用，请重新选择。'),
@@ -32,6 +32,8 @@ const modelProblem=reason=>({
 function openModels(options={}){
   loadModelViews().then(view=>view.manage(options)).catch(()=>toast(tr('Could not open Models.','模型设置加载失败。')));
 }
+studioActions.personalModels=()=>openModels({personal:true});
+const creditAction=reason=>reason==='credits'?sb('personalModels',tr('Use your own model','改用自己的模型')):'';
 function clearModels(){modelViews?.then(view=>view.reset()).catch(()=>{})}
 function refreshModels(){modelViews?.then(view=>view.refresh()).catch(()=>{})}
 async function modelRevision(){
@@ -114,7 +116,11 @@ function replyBody(r){
   let html=prose(r.text);
   if(busy&&note)html+=`<p class="s-busy" role="status"><i></i>${note}</p>`;
   if(r.state==='stopped')html+=`<p class="muted">${tr('Stopped','已停止')}</p>`;
-  if(r.state==='error')html+=`<p class="bad">${chatProblem(r.reason)}</p>${ws.reply||r!==ws.lastReply.get(r.id)?'':`<div class="s-acts">${sb('ai:retry.'+r.n,tr('Try again','重试'))}</div>`}`;
+  if(r.state==='error'){
+    const retry=ws.reply||r!==ws.lastReply.get(r.id)?'':sb('ai:retry.'+r.n,tr('Try again','重试'));
+    const actions=creditAction(r.reason)+retry;
+    html+=`<p class="bad">${chatProblem(r.reason)}</p>`+(actions?`<div class="s-acts">${actions}</div>`:'');
+  }
   if(r.fault)html+=`<p class="bad">${tr('The proposed code failed the platform check and was not applied. ','这份代码没有通过平台检查，未采用。')}${esc(faultLine(r.fault))}</p>`;
   if(r.same)html+=`<p class="muted">${tr('The proposed code is the same as yours.','给出的代码与当前代码相同。')}</p>`;
   return html+changeCard(r);

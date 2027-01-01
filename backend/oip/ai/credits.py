@@ -183,10 +183,15 @@ async def count_site(db):
         raise Denied("site_limit", 429)
 
 
+def estimate_bytes(size):
+    # Tokenizers vary by provider. Round up even for a one-byte fragment.
+    return (size + 1) // 2
+
+
 def prompt_bound(messages):
-    # Reserve one token per UTF-8 byte plus role and formatting overhead.
-    # Use the same conservative estimate when the provider omits its counts.
-    return 48 + sum(len(m["content"].encode("utf8")) + 24 for m in messages)
+    # Include the conversation envelope and role delimiters for every message.
+    # Keep the result on the ticket for use if input usage is omitted.
+    return 48 + sum(estimate_bytes(len(m["content"].encode())) + 24 for m in messages)
 
 
 @dataclass(frozen=True)
@@ -245,7 +250,9 @@ async def settle(ticket, usage, success):
             if use.input_tokens is None:
                 use.input_tokens = ticket.inputs
             if use.output_tokens is None:
-                use.output_tokens = visible + usage.get("hidden_bytes", 0)
+                use.output_tokens = estimate_bytes(
+                    visible + usage.get("hidden_bytes", 0)
+                )
         use.charged = 0
         if use.reserved:
             account = await db.get(ModelAccount, ticket.owner)

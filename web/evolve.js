@@ -1,7 +1,7 @@
 // Self-evolution in the Studio. The switch sits at the message box, the work runs on the server.
 // One card in the chat follows the job, also after a reload.
 'use strict';
-const evolveProblem=e=>modelProblem(e)||({
+const evolveProblem=e=>e==='credits'?tr('Your remaining credits are insufficient for this round.','剩余额度不足以完成这一轮进化。'):modelProblem(e)||({
   'AI is not configured':tr('The AI service is not connected.','AI 服务还没有接入。'),
   'Another evolution is still running':tr('You already have an evolution running. Wait for it or cancel it first.','你已有一个自进化任务在运行，请等它完成或先取消。'),
   'Daily limit':tr('You have used all evolutions for today.','今天的自进化次数已用完。'),
@@ -112,7 +112,10 @@ function evolutionCard(e){
   let html=`<div class="s-chip s-change s-evo"><div>${ic('loop')}<b role="status">${title}</b>${active?'<i class="evoLive"></i>':''}<span class="s-gap"></span>${tip('info',tr('Evolution ','进化 ')+evolveSpan(e.train)+tr(', test ','，检验 ')+evolveSpan(e.test)+(e.goal?'\n'+tr('Direction: ','方向：')+e.goal:'')+(active?'\n'+tr('Runs in the background. You can leave this page.','在后台运行，可以离开这个页面。'):''))}${active?sb('evo:cancel.'+e.id,tr('Cancel','取消')):''}</div>`;
   if(e.model?.model)html+=`<small class="muted modelName">${esc(modelLabel(e.model.model))}</small>`;
   if(e.items.length)html+=evolutionBars(e,score);
-  if(e.status==='failed')html+=`<p class="bad">${esc(modelProblem(e.stopped)||evolveProblem(e.error||''))}</p>`;
+  if(e.status==='failed'){
+    const reason=e.stopped||e.error||'';
+    html+=`<p class="bad">${esc(evolveProblem(modelProblem(reason)?reason:e.error||''))}</p>${creditAction(reason)}`;
+  }
   if(e.stopped==='service')html+=`<p class="muted">${tr('The AI service stopped answering, so it ended after ','AI 服务中途没有响应，只完成了 ')}${done}${tr(' rounds.',' 轮。')}</p>`;
   if(e.status==='succeeded')html+=evolutionResult(e,score,act);
   return html+'</div>';
@@ -146,7 +149,7 @@ function evolutionResult(e,score,act){
 
 async function startEvolve(goal){
   if(!aiOn())return;
-  const state=ws,{v,src,evolve}=ws,note=text=>say(v.id,()=>`<p class="bad">${esc(text)}</p>`);
+  const state=ws,{v,src,evolve}=ws,note=(text,reason)=>say(v.id,()=>`<p class="bad">${esc(text)}</p>${creditAction(reason)}`);
   if(!v||evolve.starting)return;
   // A saved private strategy can start from its version id alone. Only
   // reopen the editor when there is an unsaved draft to restore first.
@@ -171,7 +174,7 @@ async function startEvolve(goal){
     if(state!==ws)return;
     evolve.on=false;paintEvolve();
     showEvolution(v.id,e);
-  }catch(e){if(modelProblem(e.message))refreshModels();if(state===ws)note(evolveProblem(e.message))}
+  }catch(e){if(modelProblem(e.message))refreshModels();if(state===ws)note(evolveProblem(e.message),e.message)}
   finally{evolve.starting=false}
 }
 studioActions.evolveCopy=async goal=>{

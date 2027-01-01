@@ -332,8 +332,11 @@ export async function manage(options={}){
   try{
     const finish=loadingState(panel.querySelector('.modelContent'),'compact');
     if(await refresh().finally(finish)&&live()){
-      renderPanel(panel,options.result&&book.personal?'openrouter':'',notice(options));
-      dialog.scrollTop=0;
+      const personal=options.personal&&book.personal;
+      const linked=personal&&book.connections.find(c=>c.usable)?.provider;
+      renderPanel(panel,options.result&&book.personal?'openrouter':linked||'',notice(options));
+      if(personal&&!linked)panel.querySelector('.modelRow:not([data-kind=platform]) .modelHead')?.focus();
+      else if(!linked)dialog.scrollTop=0;
     }
   }catch(e){
     if(!live())return;

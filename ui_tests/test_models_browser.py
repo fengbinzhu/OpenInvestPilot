@@ -261,3 +261,55 @@ def test_chat_and_evolve_share_selection_without_requiring_editor(site, browser_
     find(".s-send").click()
     expect(find(".s-ai").last).to_contain_text("Response from qwen4:35b")
     assert any(req.endswith("/code") for req in requests)
+
+
+@pytest.mark.parametrize(
+    ("lang", "width", "message", "label"),
+    [
+        ("zh-CN", 390, "剩余额度不足以完成这次对话。", "改用自己的模型"),
+        (
+            "en",
+            1440,
+            "Your remaining credits are insufficient for this conversation.",
+            "Use your own model",
+        ),
+    ],
+)
+def test_low_credits_offer_model_settings_without_switching(
+    site, browser_page, workspace, lang, width, message, label
+):
+    url, _ = site
+    p = browser_page
+    name = register(p, url)
+    role(workspace, name, True)
+    f = p.locator
+    account = url + "/api/ai/models"
+    ref = p.request.get(account).json()["credits"]["reference"]
+
+    def adjust(amount):
+        response = p.request.post(
+            url + "/api/ai/credits",
+            headers={"X-OIP": "browser"},
+            data={"reference": ref, "delta": amount},
+        )
+        assert response.ok
+
+    adjust(-1990)
+    studio(p, url, lang=lang, width=width)
+    # A small positive balance fails in-stream. Zero fails before streaming.
+    for available in (100, 0):
+        if not available:
+            adjust(-10)
+        f("#chatInput").fill("A new strategy")
+        with p.expect_response(lambda r: r.url.endswith("/api/chat")) as response:
+            f("#chatInput").press("Enter")
+        assert response.value.status == (200 if available else 429)
+        reply = f(".s-ai").last
+        expect(reply.locator(".bad")).to_have_text(message)
+        action = reply.get_by_role("button", name=label)
+        action.press("Enter")
+        expect(f("#modelPanel .modelCredit b")).to_have_text(str(available // 10))
+        expect(f("#modelPanel [data-kind=openai] .modelHead")).to_be_focused()
+        p.keyboard.press("Escape")
+        expect(f("#modelPick")).to_have_text("GLM-5.3 Flash")
+        assert p.request.get(account).json()["credits"]["balance"] == available

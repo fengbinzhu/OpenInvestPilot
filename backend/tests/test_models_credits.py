@@ -126,11 +126,11 @@ async def test_concurrent_reservations_and_refund(monkeypatch):
     assert await balance(owner) == 382
     estimate = await reserve()
     await credits.settle(estimate, {"bytes": 16}, False)
-    assert await balance(owner) == 382 - estimate.inputs - 16
+    assert await balance(owner) == 382 - estimate.inputs - 8
     async with Session() as db:
         row = await db.get(PlatformUse, estimate.id)
         assert row.estimated and row.status == "interrupted"
-        assert row.input_tokens == estimate.inputs and row.output_tokens == 16
+        assert row.input_tokens == estimate.inputs and row.output_tokens == 8
         assert await db.scalar(
             select(func.sum(CreditEntry.delta)).where(CreditEntry.owner == owner)
         ) == await balance(owner)
@@ -179,3 +179,49 @@ async def test_parallel_lazy_grants_for_an_old_account_with_a_saved_choice(monke
             )
             == 1
         )
+
+
+def test_prompt_estimate_rounds_each_message_and_counts_roles():
+    messages = [
+        {"role": "system", "content": "A"},
+        {"role": "user", "content": "好"},
+        {"role": "assistant", "content": "1234"},
+    ]
+    assert credits.prompt_bound(messages) == 48 + 3 * 24 + 1 + 2 + 2
+
+
+@pytest.mark.parametrize("excess", [100, 30_000])
+async def test_extra_charge_preserves_another_hold(monkeypatch, excess):
+    monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "1")
+    owner = await create_user()
+    one = await credits.reserve(owner, "test", MESSAGES, "chat")
+    two = await credits.reserve(owner, "test", MESSAGES, "evolve")
+    hold = one.inputs + one.output_limit
+    remaining = await balance(owner)
+    assert remaining == 20_000 - 2 * hold
+    actual = hold + excess
+    await credits.settle(one, {"input": actual - 5, "output": 5}, True)
+    assert await balance(owner) == max(0, remaining - excess)
+    async with Session() as db:
+        used = await db.get(PlatformUse, one.id)
+        assert used.charged == min(actual, hold + remaining)
+        assert used.status == ("capped" if remaining < excess else "done")
+        other = await db.get(PlatformUse, two.id)
+        assert other.status == "running" and other.reserved == hold
+    await credits.settle(two, {}, False)
+    assert await balance(owner) == 20_000 - used.charged
+
+
+async def test_usage_fallback_only_estimates_missing_counts(monkeypatch):
+    monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "1")
+    owner = await create_user()
+    a = await credits.reserve(owner, "test", MESSAGES, "chat")
+    await credits.settle(a, {"output": 7, "bytes": 50}, True)
+    b = await credits.reserve(owner, "test", MESSAGES, "repair")
+    await credits.settle(b, {"input": 13, "bytes": 8, "hidden_bytes": 5}, True)
+    async with Session() as db:
+        first = await db.get(PlatformUse, a.id)
+        second = await db.get(PlatformUse, b.id)
+        assert first.estimated and first.charged == a.inputs + 7
+        assert second.estimated and second.charged == 13 + 7
+        assert await balance(owner) == 20_000 - first.charged - second.charged

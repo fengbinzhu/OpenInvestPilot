@@ -47,7 +47,7 @@ class ModelStopped(Exception):
 
 
 MODEL_ERRORS = {
-    "credits": "Platform credits exhausted. Switch to your own model.",
+    "credits": "Insufficient credits for this round. Switch to your own model.",
     "site_limit": "Platform daily limit reached.",
     "restricted": "Source code is restricted",
     "model_missing": "Selected model unavailable. Select another model.",

@@ -20,6 +20,7 @@ from model_service import (
 )
 from oip import evolve
 from oip.ai import credits
+from oip.api import chat
 from oip.api.handlers import authenticate
 from oip.db import AICall, Job, PlatformUse, Session, User
 from sqlalchemy import select, update
@@ -70,7 +71,7 @@ async def test_billing_through_chat_and_admin_api(model_service, monkeypatch):
         assert (await talk(c))[1][-1]["reason"] == "interrupted"
         assert (await state())["balance"] == initial - 45
         assert (await talk(c))[1][-1]["type"] == "done"
-        cost = credits.prompt_bound(mock.bodies[-1]["messages"]) + 2
+        cost = credits.prompt_bound(mock.bodies[-1]["messages"]) + 1
         assert (await state())["balance"] == initial - 45 - cost
         async with Session() as db:
             uses = list(
@@ -254,7 +255,7 @@ async def test_partial_final_delta_is_not_a_free_failure_and_zero_usage_is_estim
         assert (await talk(c))[1][-1]["reason"] == "length"
         assert (await talk(c))[1][-1]["type"] == "done"
         bill = (await c.get(MODELS)).json()["credits"]
-        estimate = credits.prompt_bound(model_service.bodies[1]["messages"]) + 6
+        estimate = credits.prompt_bound(model_service.bodies[1]["messages"]) + 3
         assert bill["balance"] == 20_000 - 58 - estimate
         async with Session() as db:
             use = await db.scalar(
@@ -303,3 +304,38 @@ async def test_stale_chat_or_evolution_draft_does_not_change_destinations(
         assert stale.status_code == 409 and stale.json()["detail"] == "changed"
         assert not model_service.posts
         assert (await talk(c, selection=latest["revision"]))[1][-1]["type"] == "done"
+
+
+async def test_short_new_strategy_prompt_with_7577_tokens(model_service, monkeypatch):
+    # The tiny fixture feed has fewer fields than the published markets.
+    monkeypatch.setattr(
+        chat, "registry", lambda market: [f"daily_{i:03}" for i in range(160)]
+    )
+    monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "1")
+    async with client() as c:
+        await register(c)
+        wallet = (await c.get(MODELS)).json()["credits"]
+        assert wallet["balance"] == 20_000 and wallet["tokens_per_credit"] == 10
+        first = await credits.reserve(
+            wallet["reference"], "test", [{"content": "first"}], "chat"
+        )
+        await credits.settle(first, {"input": 11_423, "output": 1_000}, True)
+        assert (await c.get(MODELS)).json()["credits"]["balance"] == 7577
+        result, events = await talk(c, text="请新建一个策略。")
+        assert result.is_success and events[-1]["type"] == "done"
+        request = model_service.bodies[-1]
+        messages = request["messages"]
+        old = 48 + sum(24 + len(m["content"].encode()) for m in messages)
+        assert credits.prompt_bound(messages) < 7577 < old
+        assert request["max_tokens"] == 7577 - credits.prompt_bound(messages)
+        assert (await c.get(MODELS)).json()["credits"]["balance"] == 7577 - 38
+
+
+async def test_positive_but_insufficient_balance_kept(model_service, monkeypatch):
+    monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "1")
+    monkeypatch.setenv("OIP_AI_INITIAL_CREDITS", "10")
+    async with client() as c:
+        await register(c)
+        _, events = await talk(c)
+        assert events[-1]["reason"] == "credits" and not model_service.requests
+        assert (await c.get(MODELS)).json()["credits"]["balance"] == 100
