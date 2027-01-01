@@ -944,3 +944,43 @@ def test_local_fonts_and_print(site, browser_page):
     page.evaluate("document.fonts.ready")
     expect(page.locator(".hero h1")).to_have_css("font-weight", "600")
     assert page.evaluate("""document.fonts.check('600 42px "OIP Serif"', 'Every')""")
+
+
+def test_scope_filters_and_navigation(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.goto(url + "/#Explore")
+    find = p.locator
+    expect(find("#pilotRows .planname")).to_have_count(2)
+    p.select_option("#marketFilter", "AShare")
+    p.select_option("#sourceFilter", "official")
+    row = find("#pilotRows tr[onclick]").first
+    decided = p.evaluate(
+        "pilotCatalog.find(v=>v.signal_type && v.official && !v.hidden)"
+    )
+    assert decided
+    p.select_option("#signalTypeFilter", decided["signal_type"])
+    p.select_option("#frequencyFilter", decided["rebalance_frequency"])
+    find("#pilotSearch").fill(decided["name"])
+    expect(find("#pilotRows .planname")).to_have_count(1)
+    label = row.locator('td[data-metric="signal_type"] span')
+    label.focus()
+    expect(find("#hint")).to_be_visible()
+    p.keyboard.press("Escape")
+    row.locator(".planname").click()
+    expect(find(".detailTop .strategyBadges")).to_be_visible()
+    find(".detailTop button").first.click()
+    expect(find("#pilotSearch")).to_have_value(decided["name"])
+    expect(find("#pilotRows .planname")).to_have_count(1)
+    p.set_viewport_size({"width": 390, "height": 844})
+    expect(find("#filterCount")).to_have_text("4")
+    expect(find("#marketFilter")).not_to_be_visible()
+    find("#filterToggle").click()
+    expect(find("#marketFilter")).to_be_visible()
+    p.select_option("#marketFilter", "AShareETF")
+    expect(find("#pilotRows .planname")).to_have_count(0)
+    find("#clearPilotFilters").click()
+    expect(find("#pilotSearch")).to_have_value("")
+    expect(find("#clearPilotFilters")).to_be_hidden()
+    expect(find("#pilotRows .planname")).to_have_count(2)
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")

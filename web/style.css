@@ -1885,3 +1885,34 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
  #pilotRows .strategyBadges{display:flex;margin-bottom:1px}
  #pilotRows .strategyBadges span{font-size:var(--fs-xs);padding:1px 7px}
 }
+
+.scopeLabel{cursor:help;border-radius:5px}
+.exploreTools,#pilotFilters{display:flex;align-items:center;gap:9px;flex-wrap:nowrap}
+.exploreTools .field{min-width:0;flex:1 1 340px;max-width:440px}
+.exploreTools input{width:100%;min-width:0}
+.exploreTools .field svg{flex-shrink:0}
+.exploreTools .row{flex-shrink:0}
+#pilotFilters select{min-width:0;max-width:158px;padding-inline:12px;font-size:var(--fs-sm)}
+#pilotFilters select:has(option:checked:not([value=""])){color:var(--blue);border-color:var(--blue)}
+#clearPilotFilters{color:var(--blue);padding:8px 4px;font-size:var(--fs-sm);white-space:nowrap}
+#filterToggle,.mobileSort{display:none}
+@media(min-width:861px) and (max-width:1140px){
+ .exploreTools,#pilotFilters{gap:5px}
+ #pilotFilters select{max-width:126px;padding-inline:6px}
+}
+@media(max-width:860px){
+ .exploreTools{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;margin-bottom:14px}
+ .exploreTools .field{max-width:none}
+ .exploreTools .row{display:none}
+ #filterToggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);background:var(--paper);height:42px;padding:0 12px;font-size:var(--fs-sm)}
+ #filterToggle svg{width:16px;height:16px}
+ #filterCount:not(:empty){display:grid;place-items:center;width:19px;height:19px;background:var(--ink);color:var(--paper);border-radius:50%;font-size:var(--fs-xs)}
+ #pilotFilters{display:none;grid-column:1/-1;grid-row:2;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #filterToggle[aria-expanded=true]+#pilotFilters{display:grid}
+ #pilotFilters select{max-width:none;width:100%}
+}
+@media(max-width:600px){
+ .mobileSort{display:flex;gap:12px;grid-column:1/-1;justify-content:flex-end}
+ .mobileSort button{font-size:var(--fs-sm);padding:5px}
+ .mobileSort button:after{content:attr(data-order);margin-left:.35em}
+}

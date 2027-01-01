@@ -174,7 +174,10 @@ const cadenceNames=()=>({'1d':tr('Daily','每日'),'3d':tr('3-day','3 日'),'5d'
 const cadenceKey=v=>v.rebalance_frequency==='daily'?'1d':v.rebalance_frequency;
 function scopeTag(v){
  const value=scopeNames()[v.signal_type];
- return value?`<span class="scopeLabel">${value}</span>`:'—';
+ const help=v.signal_type==='time_series'
+    ?tr('Use a single asset’s own trend to decide whether to buy or stay in cash.','看单一标的自身走势，决定买入或空仓')
+    :tr('Compare several assets at the same time and select the stronger ones.','同时比较多只标的，选出相对更好的');
+ return value?`<span class="scopeLabel" tabindex="0" role="note" aria-description="${esc(help)}" data-tip="${esc(help)}">${value}</span>`:'—';
 }
 function cadenceTag(v){
  const key=cadenceKey(v),label=cadenceNames()[key]||{'quarterly:last':tr('Quarter-end','季末'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[key]||key;
@@ -227,22 +230,43 @@ function miniature(v,j){
  const path=isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
  return `<span data-path="${esc(path)}" data-revision="${esc((j.asof||j.id||'')+v.version_id)}" data-change="${j.metrics?.full?.cumulative??j.metrics?.cumulative??0}">…</span>`;
 }
-// Search and source filter of each list. They survive opening a strategy and coming back.
+// Keep independent search and filter state across route and language changes.
 const browse={};
-const browsing=()=>browse[page]??={q:'',source:''};
+const browsing=()=>browse[page]??={q:''};
+const filterKeys=['market','signalType','frequency','source'];
+function pilotFilters(){
+ const state=browsing();
+ const select=(key,label,values)=>`<select id="${key}Filter" aria-label="${label}" onchange="filterPilots()">
+   <option value="">${label}</option>${Object.entries(values).map(([k,n])=>`<option value="${k}" ${k===state[key]?'selected':''}>${n}</option>`).join('')}</select>`;
+ return `<button type="button" id="filterToggle" aria-controls="pilotFilters" aria-expanded="false" onclick="togglePilotFilters()">${ic('sliders')}${tr('Filters','筛选')}<span id="filterCount"></span></button>
+ <div id="pilotFilters">
+  ${select('market',tr('Market','市场'),{AShare:tr('A-shares','A股'),AShareETF:'ETF'})}
+  ${select('signalType',tr('Type','类型'),scopeNames())}
+  ${select('frequency',tr('Rebalance','调仓'),cadenceNames())}
+  ${select('source',tr('Source','来源'),{official:tr('Official','官方'),community:tr('Community','社区')})}
+  <div class="mobileSort"><button type="button" onclick="sortPilots('signal_type')">${tr('Type','类型')}</button><button type="button" onclick="sortPilots('rebalance_frequency')">${tr('Rebalance','调仓')}</button></div>
+ </div>
+ <button id="clearPilotFilters" type="button" onclick="clearPilotFilters()" hidden>${tr('Clear','清除')}</button>`;
+}
+function togglePilotFilters(){
+ const button=$('filterToggle');
+ button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
+}
+function clearPilotFilters(){
+ $('pilotSearch').value='';
+ for(const key of filterKeys)$(key+'Filter').value='';
+ filterPilots();$('pilotSearch').focus();
+}
 function pilotList(){
- const {q,source,market}=browsing();
+ const {q}=browsing();
  const mine=page==='My Pilot',exploring=page==='Explore';
  const title=mine?tr('My strategies','我的策略'):tr('Explore strategies','策略广场');
  return `<section id="area-library" class="live" ${mine?'hidden':''}>
     <div class="titleRow"><h2>${title}</h2></div>
-    <div class="bar dirTools">
+    <div class="bar dirTools ${exploring?'exploreTools':''}">
       <label class="field">${ic('search')}<input id="pilotSearch" value="${esc(q)}" placeholder="${tr('Name, ticker or tag','名称、代码或标签')}" oninput="filterPilots()"></label>
+      ${exploring?pilotFilters():''}
       <div class="row">
-      ${exploring?`<select id="marketFilter" aria-label="${tr('Market','市场')}" onchange="filterPilots()">
-       <option value="">${tr('All markets','全部市场')}</option>${[['AShare',tr('A-shares','A股')],['AShareETF','ETF']].map(([k,n])=>`<option value="${k}" ${k===market?'selected':''}>${n}</option>`).join('')}</select>
-      <select id="sourceFilter" aria-label="${tr('Source','来源')}" onchange="filterPilots()">
-       <option value="">${tr('All sources','全部来源')}</option>${[['official',tr('Official','官方')],['community',tr('Community','社区')]].map(([k,n])=>`<option value="${k}" ${k===source?'selected':''}>${n}</option>`).join('')}</select>`:''}
       <button class="ib" onclick="toggleColumns(this)" aria-pressed="false" title="${tr('Show or hide all metrics','显示或收起全部指标')}">${ic('sliders')}</button>
       ${tip('info',tr('Sorted by out-of-sample results where available, otherwise by full-period results.','有样本外数据时按样本外排序，暂无时按全区间排序。'))}</div></div>
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
@@ -252,8 +276,19 @@ function sortPilots(key){
   pilotSort=key; filterPilots();
 }
 function filterPilots(){
-  const state=Object.assign(browsing(),{q:$('pilotSearch').value,source:$('sourceFilter')?.value||'',market:$('marketFilter')?.value||''});
-  const q=state.q.toLowerCase(),fields=performanceFields();
+  const state=browsing();
+  state.q=$('pilotSearch').value;
+  const q=state.q.trim().toLowerCase(),fields=performanceFields();
+  if(page==='Explore'){
+    for(const key of filterKeys)state[key]=$(key+'Filter').value;
+    const count=filterKeys.filter(k=>state[k]).length;
+    $('filterCount').textContent=count||'';
+    $('clearPilotFilters').hidden=!count&&!q;
+    document.querySelectorAll('.mobileSort button').forEach((button,i)=>{
+      const key=i?'rebalance_frequency':'signal_type';
+      button.dataset.order=pilotSort===key?(pilotDirection===1?'↑':'↓'):'↕';
+    });
+  }
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
   fields.signal_type=tr('Type','类型');fields.rebalance_frequency=tr('Rebalance','调仓');
@@ -263,7 +298,10 @@ function filterPilots(){
   const metricCell=key=>['annual_turnover','cost_initial'].includes(key)?headingCell(key).replace('</button>','<small class="basis">'+tr('Full','全区间')+'</small></button>'):headingCell(key);
   const groups=new Map(),whole=new Map(),unranked=[];
   for(const v of pilotCatalog){
-    if(page==='Explore'&&((state.market&&state.market!==v.market)||v.hidden||!isPublic(v)||(state.source&&!v[state.source])))continue;
+    if(page==='Explore'&&(v.hidden||!isPublic(v)
+      ||(state.market&&state.market!==v.market)||(state.source&&!v[state.source])
+      ||(state.signalType&&state.signalType!==v.signal_type)
+      ||(state.frequency&&state.frequency!==cadenceKey(v))))continue;
     if(page==='My Pilot'&&isPublic(v)&&!v.mine&&!v.latest&&!v.following&&!v.hidden)continue;
     if(![v.name,v.universe,v.benchmark,...(v.searchNames||[]),...v.pool,...v.tags].join(' ').toLowerCase().includes(q))continue;
     const j=isPublic(v)?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
@@ -292,7 +330,7 @@ function filterPilots(){
     else if(m&&!m.full)note=tr('Historical record','历史记录');
     else if(m&&!m.oos)note=tr('Full period','全区间');
     else if(m&&!enough)note=tr('Short sample','样本外过短')+' '+m.oos.observations+'/'+m.min_oos_observations;
-    return `<tr onclick="if(!event.target.closest('.tip'))showPilot('${v.id}')">
+    return `<tr onclick="if(!event.target.closest('.tip,.scopeLabel'))showPilot('${v.id}')">
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Made from a built-in template, not edited yet','由内置模板生成，尚未修改'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
