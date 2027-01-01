@@ -79,8 +79,8 @@ function indexLabel(code){
 }
 function universe(v){
   const snap=(v.shared||v.latest)?.snapshot;
-  if(v.locked)return esc((v.market==='AShareETF'?'ETF':tr('A-shares','A股'))+' · '+(v.universe?indexLabel(v.universe):v.tags?.[1]||tr('Portfolio','组合')));
-  if(v.pool?.length)return (v.market==='AShareETF'?'ETF · ':'')+v.pool.slice(0,3).map(code=>instrument(code,snap?.names)).join(' / ')+(v.pool.length>3?tr(' and '+(v.pool.length-3)+' more',' 等 '+v.pool.length+' 只'):'');
+  if(v.locked)return esc(marketLabel(v.market)+' · '+(v.universe?indexLabel(v.universe):v.tags?.[1]||tr('Portfolio','组合')));
+  if(v.pool?.length)return (v.market==='AShareETF'?marketLabel(v.market)+' · ':'')+v.pool.slice(0,3).map(code=>instrument(code,snap?.names)).join(' / ')+(v.pool.length>3?tr(' and '+(v.pool.length-3)+' more',' 等 '+v.pool.length+' 只'):'');
   if(v.universe)return esc(indexLabel(v.universe));
   if(v.kind==='cross')return tr('Index constituents','指数成分股');
   return instrument(snap?.benchmark||v.benchmark||'—');
@@ -95,7 +95,7 @@ function plainProfile(v){
   const more=(k,icon)=>text(k)?`<button type="button" class="chip sb" aria-expanded="false" data-text="${esc(text(k))}" data-tip="${esc(brief(text(k)))}" onclick="toggleAbout(this)">${ic(icon)}${fields[k]}</button>`:'';
   return `<div class="about"><p class="lead">${esc(text('summary')||tr('No description yet','暂无说明'))}</p>
     <div class="chips">${more('how_it_works','layers')}${more('highlights','shield')}
-     ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.join(' · '))):''}
+     ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.map(tagLabel).join(' · '))):''}
      ${v.oos_start?tip('clock',metricHint('oos'),'chip',esc(v.oos_start)):''}</div>
     <p class="aboutText" hidden></p></div>
   ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">

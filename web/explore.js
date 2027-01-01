@@ -37,7 +37,7 @@ const glyph=v=>hash(v.id)%colors.length;
 function cardCategory(v){
  const labels={'Timing':tr('Market timing','择时'),'Rotation':tr('Rotation','轮动'),'择时':tr('Market timing','择时'),'轮动':tr('Rotation','轮动'),'资产配置':tr('Asset allocation','资产配置'),'多因子选股':tr('Multi-factor stock selection','多因子选股')};
  const tag=v.tags?.find(t=>Object.hasOwn(labels,t));
- return esc(v.category||labels[tag]||v.tags?.[0]||(v.market==='AShareETF'?'ETF':tr('A-shares','A股')));
+ return esc(v.category||labels[tag]||tagLabel(v.tags?.[0])||marketLabel(v.market));
 }
 function identity(v){
  return tile(glyph(v))+'<div class="identity"><h3 class="strategyName">'+esc(v.name)+'</h3><small>'+sourceName(v)+' · '+cardCategory(v)+'</small></div>';
@@ -201,7 +201,7 @@ function pilotFilters(){
    <option value="">${label}</option>${Object.entries(values).map(([k,n])=>`<option value="${k}" ${k===state[key]?'selected':''}>${n}</option>`).join('')}</select>`;
  return `<button type="button" id="filterToggle" aria-controls="pilotFilters" aria-expanded="false" onclick="togglePilotFilters()">${ic('sliders')}${tr('Filters','筛选')}<span id="filterCount"></span></button>
  <div id="pilotFilters">
-  ${select('market',tr('Market','市场'),{AShare:tr('A-shares','A股'),AShareETF:'ETF'})}
+  ${select('market',tr('Market','市场'),{AShare:marketLabel('AShare'),AShareETF:marketLabel('AShareETF')})}
   ${select('signalType',tr('Type','类型'),scopeNames())}
   ${select('frequency',tr('Rebalance','调仓'),cadenceNames())}
   ${select('source',tr('Source','来源'),{official:tr('Official','官方'),community:tr('Community','社区')})}

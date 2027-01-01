@@ -961,6 +961,11 @@ def test_scope_filters_and_navigation(site, browser_page):
     p.goto(url + "/#Explore")
     find = p.locator
     expect(find("#pilotRows .planname")).to_have_count(2)
+    p.select_option("#language", "zh-CN")
+    expect(find('#marketFilter option[value="AShareETF"]')).to_have_text("A股ETF")
+    assert p.evaluate("tagLabel('ETF')") == "A股ETF"
+    p.select_option("#language", "en")
+    expect(find('#marketFilter option[value="AShareETF"]')).to_have_text("A-share ETF")
     p.select_option("#marketFilter", "AShare")
     p.select_option("#sourceFilter", "official")
     row = find("#pilotRows tr[onclick]").first

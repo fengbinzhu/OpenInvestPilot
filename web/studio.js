@@ -7,7 +7,7 @@ async function openGenerator(){
   if(serial!==viewSerial)return;
   d.innerHTML=`<div class="bar"><h2>${tr('Generate a private strategy','生成私有策略')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>${data.placeholder?placeholderTag():''}
     <form id="generateForm" class="editor">
-    <label>${tr('Market','市场')}<select name="market"><option value="AShare">${tr('A-shares','A股')}</option><option value="AShareETF">ETF</option></select></label>
+    <label>${tr('Market','市场')}<select name="market"><option value="AShare">${marketLabel('AShare')}</option><option value="AShareETF">${marketLabel('AShareETF')}</option></select></label>
     <label>${tr('Starter template','入门模板')}<select name="kind"><option value="time">${tr('Single instrument trend','单标的趋势')}</option><option value="cross">${tr('Constituent or ETF rotation','成分股或 ETF 轮动')}</option></select></label>
     <label id="groupPicker" hidden>${tr('Universe','股票池')}<select name="universe"></select></label>
     <div id="instrumentPicker">
@@ -317,7 +317,7 @@ function studioSamples(){
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +(account?.guest?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Start with a stock or ETF template','从 A股或 ETF 模板开始')));
+    +(account?.guest?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Start with an A-share or A-share ETF template','从 A股或 A股ETF 模板开始')));
 }
 // Decorative background, drawn from a published strategy curve.
 function heroWave(serial){

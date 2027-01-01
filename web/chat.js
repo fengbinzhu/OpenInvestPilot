@@ -57,7 +57,7 @@ function changeCard(r){
   if(!state)return '';
   const act=(name,label,cls)=>sb('ai:'+name+'.'+r.n,label,cls);
   if(!r.version){
-    const about=(r.market==='AShareETF'?'ETF':tr('A-shares','A股'))+(r.symbol?' · '+instrument(r.symbol):'');
+    const about=marketLabel(r.market)+(r.symbol?' · '+instrument(r.symbol):'');
     return `<div class="s-chip s-change"><div>${ic('file')}<b class="strategyName">${esc(r.name||tr('New strategy','新策略'))}</b><span class="s-gap"></span><span class="muted">${about}</span></div>
       <details><summary>${tr('View code','查看代码')} · ${r.code.split('\n').length-1} ${tr('lines','行')}</summary><pre>${highlightPy(r.code)}</pre></details>
       ${state==='new'?`<div class="s-acts">${act('make',tr('Save as my strategy','保存为我的策略'))}${ws.evolve.on?act('makeEvolve',tr('Save and evolve','保存并开始自进化'),'s-btn main'):act('makeRun',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`:state==='made'?`<div class="muted">${tr('Saved to my strategies','已保存到我的策略')}</div>`:''}</div>`;
