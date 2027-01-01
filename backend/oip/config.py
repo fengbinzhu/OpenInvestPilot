@@ -174,6 +174,9 @@ def database_settings(source=None):
     mode = os.getenv(prefix + "TLS", "disabled")
     if mode == "verify_identity":
         context = ssl.create_default_context(cafile=os.getenv(prefix + "CA") or None)
+        # RDS CA certificates can omit the critical bit on basicConstraints.
+        # Keep chain and hostname validation on this DB-only context.
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
         return url, {"ssl": context}
     if mode == "bundled" and not external and source is None:
         # MySQL generates its own per-volume CA and a leaf without a Docker DNS SAN.
