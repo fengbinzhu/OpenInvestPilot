@@ -344,3 +344,56 @@ def test_market_search_switches_only_for_the_latest_term(site, browser_page):
     expect(venue).to_have_attribute("data-venue", "AShare")
     expect(find(".mkSymbol b")).to_have_text("招商银行")
     expect(query).to_have_value("600036")
+
+
+@pytest.mark.parametrize(
+    "browser_page", [{}, {"is_mobile": True, "has_touch": True}], indirect=True
+)
+def test_fixed_market_strip_and_sector(site, browser_page):
+    url, _ = site
+    p = browser_page
+    mobile = p.evaluate("navigator.maxTouchPoints > 0")
+    p.set_viewport_size({"width": 360 if mobile else 1366, "height": 865})
+    p.add_init_script("localStorage.setItem('oip-language','zh-CN')")
+    p.goto(url + "/#Markets/SH.600036")
+    f = p.locator
+    expect(f("#mkStats .mkDatum")).to_have_count(6)
+    expect(f("[data-field=pe_ttm] b")).to_have_text("68.44")
+    expect(f("[data-field=market_cap] b")).to_have_text("149.03 亿")
+    assert f("#mkStats").evaluate(
+        "el=>new Set([...el.children].map(c=>c.offsetTop)).size"
+    ) == (2 if mobile else 1)
+    f("#mkMore").click()
+    expect(f("#mkExtra .mkDatum")).to_have_count(5)
+    before = f(".mkOverview").inner_text()
+    f("#mkFigure").press("ArrowLeft")
+    assert before == f(".mkOverview").inner_text()
+    f("[data-sector]").focus()
+    expect(f("#hint")).to_have_text("按成分股平均计算")
+    f("[data-sector]").click()
+    expect(f("#mkFinder")).to_be_visible()
+    expect(f("#mkSector")).to_contain_text("汽车零部件")
+    expect(f(".mkSymbol")).to_have_count(4)
+    f("#mkSector").click()
+    expect(f(".mkSymbol")).to_have_count(5)
+    f('[data-code="SH.603409"]').click()
+    expect(f("#mkName")).to_have_text("汇通控股")
+    expect(f("[data-field=pe_ttm] b")).to_have_text("—")
+    if mobile:
+        f("[data-field=pe_ttm]").tap()
+    else:
+        f("[data-field=pe_ttm]").focus()
+    expect(f("#hint")).to_have_text("公司近一年亏损或暂无数据")
+    if mobile:
+        f("#mkSearch").tap()
+    f("#marketQuery").fill("510010")
+    f('[data-code="SH.510010"]').click()
+    expect(f("#mkName")).to_have_text("证券基金")
+    expect(f("#mkContext")).to_have_text("跟踪 沪深300")
+    expect(f("[data-field=premium] b")).to_have_text("+0.06%")
+    expect(f("#mkExtra")).to_be_hidden()
+    f("#mkMore").click()
+    expect(f("#mkExtra .mkDatum")).to_have_count(3)
+    expect(f("[data-field=nav] b")).to_have_text("4.0647")
+    expect(f("[data-field=turnover] b")).to_have_text("—")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")

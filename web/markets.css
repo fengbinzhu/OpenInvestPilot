@@ -42,7 +42,24 @@ html[data-theme=dark] .marketShell{--mk10:#d8a13a;--mk20:#78a6e6;--mk30:#bd8ad1}
 .mkControls{gap:4px;margin-left:auto}
 #mkMACD{font-size:var(--fs-xs);line-height:32px;color:var(--faint);padding:0 9px;border-radius:18px}
 #mkMACD[aria-pressed=true]{background:var(--ghost);color:var(--ink)}
-.mkBar{justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:32px 0 8px}
+.mkBar{justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:18px 0 8px}
+.mkOverview{display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:12px 3px;align-items:center;margin-top:18px}
+.mkFigures{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 6px}
+.mkFigures .mkDatum{display:flex;flex-direction:column;gap:3px;align-items:flex-start;justify-self:start;max-width:100%;font-size:var(--fs-xs);line-height:1.45}
+.mkDatum b{font-size:var(--fs-base);color:var(--ink);letter-spacing:var(--number-track);font-weight:var(--medium)}
+#mkMore[aria-expanded=true]{background:var(--ghost);color:var(--ink)}
+#mkContext{font-size:var(--fs-sm);min-width:0;color:var(--muted)}
+#mkContext button{color:var(--fg);gap:5px;min-height:24px}
+#mkContext button:hover,#mkContext button:focus-visible{color:var(--blue)}
+#mkSector{align-self:flex-start;color:var(--fg);font-size:var(--fs-xs);padding:6px 10px;border-radius:24px;background:var(--ghost);max-width:100%;white-space:normal}
+#mkSector .icon{width:13px;height:13px}
+#mkSector:focus-visible,#mkSector:hover{color:var(--ink)}
+@media(min-width:761px) and (max-width:980px){
+  .mkFigures .mkDatum{font-size:10.5px}
+  .mkDatum b{font-size:12px}
+  .mkFigures{column-gap:3px}
+}
+
 #mkIntervals{flex-wrap:nowrap}
 .mkAsOf{font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums;cursor:help}
 .mkRead{flex-wrap:wrap;color:var(--muted);font-size:var(--fs-xs);line-height:18px;min-height:21px;gap:0 14px;pointer-events:none}
@@ -103,10 +120,16 @@ body:has(.mkFull){overflow:hidden}
   .mkTop,.mkBar{display:contents}
   .mkBoard{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
   #mkIntervals,#mkMA,#mkFigure,.mkBottom{grid-column:1/-1}
-  #mkIntervals{grid-row:2;margin:16px 0 4px;width:100%;justify-content:space-between;gap:0}
+  .mkOverview{grid-column:1/-1;grid-row:2;grid-template-columns:minmax(0,1fr) 26px;margin-top:12px}
+  .mkFigures{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:8px}
+  #mkContext,.mkFigures .mkDatum{font-size:11px}
+  .mkFigures .mkDatum{gap:0}
+  .mkDatum b{font-size:14px}
+  .mkIdentity{flex-basis:100%;row-gap:1px}
+  #mkIntervals{grid-row:3;margin:16px 0 4px;width:100%;justify-content:space-between;gap:0}
   #mkIntervals button[class]{font-size:12px;padding:4px clamp(4px,1.4vw,8px)!important;white-space:nowrap;flex:1}
-  .mkAsOf{grid-row:3;grid-column:1;justify-self:start}
-  .mkControls{grid-row:3;grid-column:2;gap:0}
+  .mkAsOf{grid-row:4;grid-column:1;justify-self:start}
+  .mkControls{grid-row:4;grid-column:2;gap:0}
   #mkMA{margin:6px 0;gap:0 10px}
   #mkFigure{height:clamp(345px,calc(100svh - 320px),550px)}
   .mkRead{gap:0 8px;font-size:11px}
