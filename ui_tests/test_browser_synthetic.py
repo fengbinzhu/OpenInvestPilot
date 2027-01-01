@@ -57,6 +57,7 @@ def site(workspace, request):
         OIP_CHILD="1",  # skip the checkout's .env
         DATABASE_URL=f"sqlite+aiosqlite:///{db.as_posix()}",
         OIP_ENV="test",
+        OIP_TEST_USERNAME_REGISTRATION="1",
         OIP_SECRET_KEY=secrets.token_hex(32),
         OIP_COOKIE_SECURE="0",
         OIP_PUBLIC_URL=url,
@@ -171,6 +172,27 @@ def browser_page(site, request):
         finally:
             browser.close()
             assert not errors, errors
+
+
+def legacy_credentials(page, url):
+    """Provision an existing handle using only the isolated test API."""
+    data = {"username": "t_" + secrets.token_hex(8), "password": secrets.token_hex(16)}
+    headers = {"X-OIP": "browser"}
+    assert (
+        page.request.post(url + "/api/auth/register", headers=headers, data=data).status
+        == 201
+    )
+    assert page.request.post(url + "/api/auth/logout", headers=headers).status == 204
+    return data
+
+
+def legacy_login(page, data):
+    page.locator("#account").click()
+    field = page.get_by_label("Email", exact=True)
+    field.fill(data["username"])
+    page.locator("#pass").fill(data["password"])
+    page.locator("#authSubmit").click()
+    expect(page.locator("#modal")).not_to_be_visible()
 
 
 def download(page, kind):
@@ -354,16 +376,10 @@ def test_workflow(site, browser_page):
     check_directory(p)
     assert "shared" not in opened and "code" not in opened
     p.unroute("**/api/strategies", directory_data)
-    password = secrets.token_hex(10)
-    for create in (True, False):
-        find("#account").click()
-        if create:
-            p.get_by_role("button", name="Register", exact=True).click()
-        find("#username").fill("synthetic_user")
-        find("#pass").fill(password)
-        find("#loginForm .dark").click()
-        expect(find("#modal")).not_to_be_visible()
-        if create:
+    existing = legacy_credentials(p, url)
+    for first in (True, False):
+        legacy_login(p, existing)
+        if first:
             find("#account").click()
             find('[onclick="logout()"]').click()
             expect(find("#modal")).not_to_be_visible()
@@ -612,12 +628,7 @@ def test_backtest_recovery_and_drafts(site, browser_page):
     find = page.locator
     page.goto(url + "/#Explore")
     expect(find("#pilotRows .planname").first).to_be_visible(timeout=15000)
-    find("#account").click()
-    page.get_by_role("button", name="Register", exact=True).click()
-    find("#username").fill("draft_tester")
-    find("#pass").fill(secrets.token_hex(10))
-    find("#loginForm .dark").click()
-    expect(find("#modal")).not_to_be_visible()
+    legacy_login(page, legacy_credentials(page, url))
     page.goto(url + "/#A-Shares/rotation")
     find('[aria-label="Make private copy"]').first.click()
     find('[data-do="mode:dev"]').click()

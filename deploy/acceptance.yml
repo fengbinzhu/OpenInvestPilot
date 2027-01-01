@@ -31,7 +31,10 @@ services:
       - strategies:/strategies
       - logs:/logs
   api:
-    environment: {OIP_CHART_DIR: ""}
+    environment:
+      OIP_CHART_DIR: ""
+      OIP_ENV: test
+      OIP_TEST_USERNAME_REGISTRATION: "1"
     volumes: !override
       - *db-ca
       - *engine

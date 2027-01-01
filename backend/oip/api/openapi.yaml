@@ -628,7 +628,7 @@ paths:
         '201': {$ref: '#/components/responses/Account'}
         '400': {description: Invalid or unverified credentials}
         '403': {description: Registration unavailable}
-        '409': {description: Development username taken}
+        '409': {description: Test username taken}
         '503': {description: Verification unavailable}
   /auth/login:
     post:

@@ -1,7 +1,6 @@
 """Internal identifiers and public names are separate from sign-in addresses."""
 
 import hashlib
-import os
 import secrets
 import unicodedata
 
@@ -9,7 +8,8 @@ from oip.config import mail_enabled
 
 
 def registration_open():
-    return mail_enabled() or os.getenv("OIP_ENV") != "production"
+    # The test-only credential fixture must never open social sign-up or the UI.
+    return mail_enabled()
 
 
 def new_username():

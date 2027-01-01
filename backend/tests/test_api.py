@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 
 import httpx
+import pytest
 from oip.api.handlers import digest
 from oip.app import app
 from oip.db import DeviceSession, Session, Version, now
@@ -17,9 +18,16 @@ def client():
     )
 
 
+async def create_legacy(c, data):
+    # The public UI and all other requests keep the default closed state.
+    with pytest.MonkeyPatch.context() as config:
+        config.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
+        return await c.post("/api/auth/register", json=data)
+
+
 async def register(c):
     login = {"username": secrets.token_hex(6), "password": secrets.token_hex(12)}
-    r = await c.post("/api/auth/register", json=login)
+    r = await create_legacy(c, login)
     assert r.status_code == 201, r.text
     assert "httponly" in r.headers["set-cookie"].lower()
     return login
@@ -60,7 +68,7 @@ async def test_account():
             await c.post("/api/auth/register", headers={"X-OIP": ""})
         ).status_code == 403
         creds = await register(c)
-        assert (await c.post("/api/auth/register", json=creds)).status_code == 409
+        assert (await create_legacy(c, creds)).status_code == 409
         assert (await c.get("/api/me")).json() == {
             "username": creds["username"],
             "name": None,

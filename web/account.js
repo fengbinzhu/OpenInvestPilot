@@ -218,19 +218,18 @@ function authError(err){
   const field=err.data?.field||'';
   if(err.status===429)return tr('Too many attempts. Try again later.','操作过于频繁，请稍后重试。');
   if(field==='turnstile')return err.status===503?tr('Verification is unavailable. Try again later.','暂时无法连接人机验证服务，请稍后重试。'):tr('Verification failed. Please try again.','人机验证未通过，请重试。');
-  if(err.status===401)return tr('Incorrect sign-in details.','账号或密码不正确。');
+  if(err.status===401)return tr('Incorrect email or password.','邮箱或密码不正确。');
   return ({
     email:tr('Enter a valid email address.','请填写有效的邮箱地址。'),
     code:tr('Invalid or expired code. Try again or request a new one.','验证码有误或已过期，请重试或重新发送。'),
     nickname:tr('Choose a nickname without an email address or email prefix.','昵称请勿包含邮箱或邮箱前缀。'),
-    username:tr('Username taken. Try another.','用户名已被使用，请换一个。'),
     password:tr('Incorrect current password.','当前密码不正确。')
   })[field]||tr('Could not complete the request. Try again later.','未能完成操作，请稍后重试。');
 }
 function accountForm(ctx,flow,email='',requestId=null,notice=''){
   closeAccount();
   const {settings,ready,mine,box}=ctx,d=$('modal');
-  const closed=settings.registration===false;
+  const closed=!settings.mail||settings.registration===false;
   if(closed&&flow==='register')flow='login';
   const login=flow==='login',create=flow==='register',reset=flow==='reset',bind=flow==='bind',remove=flow==='remove';
   const first=settings.mail&&!requestId&&!login&&!remove,verify=!!requestId;
@@ -239,27 +238,28 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
   const submit=first?tr('Send code','发送验证码'):reset?tr('Set new password','设置新密码'):title;
   const links=login?providers(ready):{},initial=first?'send_code':login||create?flow:'';
   const passLabel=needsCurrent?tr('Current password','当前密码'):reset?tr('New password','新密码'):tr('Password','密码');
-  const userLabel=login&&(settings.mail||closed)?tr('Email','邮箱'):tr('Username','用户名');
+  // The single sign-in field still accepts legacy handles. Email input mode
+  // supplies the keyboard without enforcing an address on existing accounts.
+  const emailLabel=tr('Email','邮箱'),emailPrompt=tr('Enter your email','请输入邮箱');
   const error=id=>`<div id="${id}Error" class="authError" aria-live="polite"></div>`;
   const change=`<button class="sb" id="editEmail" type="button">${tr('Change','更换')}</button>`;
   const newPassword=create||reset;
-  const instructions=tr('Use 2–32 letters, digits or underscores.','请用 2–32 位英文字母、数字或下划线。');
   const passwordHelp=tr('Use 8–128 characters.','请使用 8–128 个字符。');
   const legal=`<p class="legalNote">${tr('By continuing you agree to our ','继续使用即适用我们的 ')}<button type="button" onclick="modal.close();go('Terms')">${tr('Terms','使用条款')}</button>${tr(' and ',' 与 ')}<button type="button" onclick="modal.close();go('Privacy')">${tr('Privacy','隐私说明')}</button></p>`;
   d.innerHTML=`<div class="authBox">${accountTitle(title)}
     ${links.top||''}
     <form id="loginForm" aria-labelledby="accountTitle" novalidate>
       ${notice?`<div role="status">${esc(notice)}</div>`:''}
-      ${first?`<div><label for="email">${bind&&box.email?tr('New email','新邮箱'):tr('Email','邮箱')}</label>
-        <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" required value="${esc(email)}" aria-describedby="emailError">${error('email')}</div>`:''}
+      ${first?`<div><label for="email">${bind&&box.email?tr('New email','新邮箱'):emailLabel}</label>
+        <input id="email" type="email" inputmode="email" placeholder="${emailPrompt}" autocomplete="email" autocapitalize="none" spellcheck="false" required value="${esc(email)}" aria-describedby="emailError">${error('email')}</div>`:''}
       ${remove?`<p>${tr('Remove ','确认移除 ')}<b class="username">${esc(box.email)}</b>${tr('? Rebalancing emails will stop.','？换仓邮件通知将同时关闭。')}</p>`:''}
       ${verify?`<div class="sentTo"><span>${tr('Code sent to ','验证码已发送到 ')}<b class="username">${esc(email)}</b></span>${change}</div>
         <div><label for="code">${tr('Verification code','验证码')}</label>
         <div class="codeLine"><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-describedby="codeError codeHint">
         <button id="resend" type="button" class="sb"></button></div>${error('code')}
         <small id="codeHint">${tr('No email? Check your spam folder.','没收到时，先看看垃圾邮件。')}</small></div>`:''}
-      ${login||(create&&!settings.mail)?`<div><div class="fieldTitle"><label for="username">${userLabel}</label>${create?tip('info',instructions):''}</div>
-        <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="${create?32:320}" aria-describedby="usernameError">${error('username')}
+      ${login?`<div><div class="fieldTitle"><label for="username">${emailLabel}</label></div>
+        <input id="username" type="text" inputmode="email" placeholder="${emailPrompt}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="320" aria-describedby="usernameError">${error('username')}
         </div>`:''}
       ${!first&&(login||newPassword||needsCurrent)?`<div><div class="fieldTitle"><label for="pass">${passLabel}</label>${newPassword?tip('info',passwordHelp):''}
         ${login&&settings.mail?`<button class="sb" type="button" id="forgot">${tr('Forgot password?','忘记密码')}</button>`:''}</div>
@@ -304,8 +304,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
     }
     if(!sending){
       if(code&&!/^[0-9]{6}$/.test(code.value))return fieldError('code',tr('Enter the six-digit code.','请输入 6 位数字验证码。'));
-      if(create&&username&&!/^[a-zA-Z0-9_]{2,32}$/.test(username.value))return fieldError('username',instructions);
-      if(login&&!username.value.trim())return fieldError('username',userLabel);
+      if(login&&!username.value.trim())return fieldError('username',emailPrompt);
       if(pass&&pass.value.length<8)return fieldError('pass',passwordHelp);
     }
     busy=true;main.disabled=true;form.setAttribute('aria-busy','true');
@@ -327,7 +326,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
       }
       const data={...proof};
       if(code)Object.assign(data,{email,request_id:requestId,code:code.value});
-      if(username)data[login&&username.value.includes('@')?'email':'username']=username.value.trim();
+      if(login)data[username.value.includes('@')?'email':'username']=username.value.trim();
       if(create&&verify)data.nickname=$('nickname').value.trim();
       if(pass)data.password=pass.value;
       if(!login&&!create)data.language=language;

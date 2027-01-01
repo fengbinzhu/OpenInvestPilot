@@ -78,6 +78,8 @@ def test_account_dialogs(site, browser_page):
     expect(find(".factLine")).to_be_visible()
     assert not page.evaluate("!!window.turnstile")
     page.click("#account")
+    expect(find("#username")).to_have_accessible_name("邮箱")
+    expect(find("#username")).to_have_attribute("placeholder", "请输入邮箱")
     expect(find(".challenge")).to_have_attribute("data-theme", "dark")
     expect(find(".challenge")).to_have_attribute("data-language", "zh-cn")
     expect(find("#providers")).to_have_count(0)
@@ -92,6 +94,8 @@ def test_account_dialogs(site, browser_page):
     expect(find("#pass")).to_have_value("")
     page.click("#authBack")
     address = "new+user@example.test"
+    expect(find("#email")).to_have_accessible_name("邮箱")
+    expect(find("#username,#nickname,#code,#pass")).to_have_count(0)
     page.fill("#email", address)
     page.click("#authSubmit")
     expect(find("#code")).to_have_attribute("autocomplete", "one-time-code")
@@ -180,3 +184,41 @@ def test_registration_closed_does_not_close_login(site, browser_page):
     expect(page.locator("#username")).to_be_visible()
     expect(page.locator("#pass")).to_be_visible()
     expect(page.locator("#authSubmit")).to_be_enabled()
+
+
+def test_email_login_and_optional_nickname_with_mail_enabled(site, browser_page):
+    import secrets
+
+    url, mail = site
+    p = browser_page
+    f = p.locator
+    p.goto(url + "/#Explore")
+    f("#account").click()
+    email = p.get_by_role("textbox", name="Email", exact=True)
+    expect(email).to_have_attribute("placeholder", "Enter your email")
+    expect(f("#forgot")).to_be_visible()
+    f("#authBack").click()
+    expect(f("#email")).to_have_accessible_name("Email")
+    expect(f("#username,#pass,#code,#nickname")).to_have_count(0)
+    address = secrets.token_hex(8) + "@example.test"
+    email.fill(address)
+    f("#authSubmit").click()
+    expect(f("#code")).to_be_visible()
+    expect(f("#username,#email")).to_have_count(0)
+    expect(f("#nickname")).to_have_accessible_name("Nickname (optional)")
+    f("#code").fill(code_for(mail, address))
+    password = secrets.token_hex(12)
+    f("#pass").fill(password)
+    f("#authSubmit").click()
+    expect(f("#account.user")).to_be_visible()
+    assert address.partition("@")[0] not in f("#account").inner_text()
+    p.evaluate("logout()")
+    expect(f("#account.guest")).to_be_visible()
+    f("#account").click()
+    email.fill(address.upper())
+    f("#pass").fill(secrets.token_hex(10))
+    f("#authSubmit").click()
+    expect(f("#passError")).to_have_text("Incorrect email or password.")
+    f("#pass").fill(password)
+    f("#authSubmit").click()
+    expect(f("#account.user")).to_be_visible()

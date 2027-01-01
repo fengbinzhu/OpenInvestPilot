@@ -333,3 +333,50 @@ def test_guest_disabled_keeps_browsing_and_opens_login(site, browser_page, works
     expect(page.locator("#paperForm")).not_to_be_visible()
     assert attempts == []
     assert page.request.get(url + "/api/me").status == 401
+
+
+@pytest.mark.parametrize(
+    ("lang", "admin", "width"), [("zh-CN", True, 390), ("en", False, 1440)]
+)
+def test_closed_registration_and_legacy_sign_in(
+    site, browser_page, workspace, lang, admin, width
+):
+    url, _ = site
+    p = browser_page
+    zh = lang == "zh-CN"
+    p.set_viewport_size({"width": width, "height": 844})
+    p.add_init_script(f"localStorage.setItem('oip-language','{lang}')")
+    auth = ui.legacy_credentials(p, url)
+    role(workspace, auth["username"], admin)
+    p.goto(url + "/#Explore")
+    p.locator("#account").click()
+    f = p.locator
+    expect(f(".authNav")).to_have_text(
+        "注册暂未开放" if zh else "Registration is not available yet"
+    )
+    expect(f("#authBack,#forgot,#nickname,#email")).to_have_count(0)
+    # Even an old client requesting registration lands on email sign-in.
+    p.evaluate("auth(true)")
+    label = "邮箱" if zh else "Email"
+    prompt = "请输入邮箱" if zh else "Enter your email"
+    field = p.get_by_role("textbox", name=label, exact=True)
+    expect(field).to_have_attribute("placeholder", prompt)
+    expect(field).to_have_attribute("inputmode", "email")
+    expect(field).to_have_attribute("autocomplete", "username")
+    expect(f("#authBack")).to_have_count(0)
+    expect(f("#loginForm")).not_to_contain_text("用户名" if zh else "Username")
+    f("#authSubmit").click()
+    expect(field).to_be_focused()
+    expect(field).to_have_accessible_description(prompt)
+    field.fill("unknown@example.test")
+    f("#pass").fill(auth["password"])
+    f("#authSubmit").click()
+    message = "邮箱或密码不正确。" if zh else "Incorrect email or password."
+    expect(f("#passError")).to_have_text(message)
+    expect(f("#pass")).to_have_accessible_description(message)
+    field.fill(auth["username"])
+    f("#authSubmit").click()
+    expect(f("#modal")).not_to_be_visible()
+    expect(f("#account.user")).to_be_visible()
+    assert p.request.get(url + "/api/me").ok
+    assert bool(p.request.get(url + "/api/daily").json().get("admin")) == admin

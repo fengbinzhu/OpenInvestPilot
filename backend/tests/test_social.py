@@ -80,8 +80,9 @@ async def visit(c, world, provider, code="ok", path=None, **change):
     return r.headers["location"].split("=")[1]
 
 
-async def test_google_disclosure_matches_scope_and_stored_identity(world):
+async def test_google_disclosure_matches_scope_and_stored_identity(world, monkeypatch):
     """Even unsolicited profile claims must not populate the local account."""
+    monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
     world["claims"] = {
         "name": "Unrequested profile",
         "email": "unused@example.invalid",
@@ -120,7 +121,8 @@ async def test_google_disclosure_matches_scope_and_stored_identity(world):
             assert "unused" not in local.username
 
 
-async def test_every_provider_signs_in(world):
+async def test_every_provider_signs_in(world, monkeypatch):
+    monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
     async with client() as c:
         assert set((await c.get("/api/auth/providers")).json().values()) == {True}
         for n, provider in enumerate(social.PROVIDERS):
@@ -173,7 +175,7 @@ async def test_answers_that_do_not_fit(world):
         assert r.status_code == 409 and r.json()["site"] == "http://localhost"
 
 
-async def test_link_and_unlink(world):
+async def test_link_and_unlink(world, monkeypatch):
     async with client() as c, client() as other:
         login = await register(c)
         world["who"] = "300"
@@ -191,6 +193,7 @@ async def test_link_and_unlink(world):
         assert (await c.post("/api/me/logins/github/unlink")).status_code == 200
         assert (await c.post("/api/me/logins/github/unlink")).status_code == 404
         # The last way in stays.
+        monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
         world["who"] = "301"
         world["login"] = login["username"]  # Taken, so the new account gets another
         await other.post("/api/auth/logout")
@@ -220,17 +223,21 @@ async def test_configuration(world, monkeypatch):
         assert (await c.post("/api/auth/google/start")).status_code == 503
 
 
-async def test_only_existing_social_accounts_can_login_without_production_mail(
-    world, monkeypatch
+@pytest.mark.parametrize("mode", ["development", "production", "test"])
+async def test_only_existing_social_accounts_can_login_without_mail(
+    world, monkeypatch, mode
 ):
+    monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
     async with client() as c:
-        world["who"] = "991"
+        world["who"] = f"existing-{mode}"
         assert await visit(c, world, "google") == "new"
         await c.post("/api/auth/logout")
-        monkeypatch.setenv("OIP_ENV", "production")
+        monkeypatch.setenv("OIP_ENV", mode)
+        if mode == "test":
+            monkeypatch.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
         monkeypatch.setenv("OIP_MAIL_HOST", "")
         assert await visit(c, world, "google") == "ok"
         await c.post("/api/auth/logout")
-        world["who"] = "992"
+        world["who"] = f"new-{mode}"
         assert await visit(c, world, "google") == "closed"
         assert (await c.get("/api/me")).status_code == 401

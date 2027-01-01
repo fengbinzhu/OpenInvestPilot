@@ -48,6 +48,13 @@ def guest_enabled():
     return os.getenv("OIP_GUEST_ENABLED") == "1"
 
 
+def allow_test_username_registration():
+    return (
+        os.getenv("OIP_ENV") == "test"
+        and os.getenv("OIP_TEST_USERNAME_REGISTRATION") == "1"
+    )
+
+
 def mail_enabled():
     return bool(os.getenv("OIP_MAIL_HOST", "").strip())
 

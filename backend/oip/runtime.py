@@ -26,6 +26,11 @@ from oip.engine.bundle import engine_hash
 def validate(role):
     if os.getenv("OIP_ENV", "development") not in {"production", "development", "test"}:
         raise ValueError("Invalid OIP_ENV")
+    test_signup = os.getenv("OIP_TEST_USERNAME_REGISTRATION", "0")
+    if test_signup not in {"0", "1"}:
+        raise ValueError("Invalid OIP_TEST_USERNAME_REGISTRATION")
+    if test_signup == "1" and os.getenv("OIP_ENV") != "test":
+        raise ValueError("OIP_TEST_USERNAME_REGISTRATION requires OIP_ENV=test")
     if role in {"api", "mail"}:
         validate_mail()
         if not os.getenv("OIP_SECRET_KEY"):

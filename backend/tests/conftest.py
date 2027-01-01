@@ -62,6 +62,7 @@ os.environ.update(
     OIP_DAILY_WORKERS="2",
     OIP_AUTH_LIMIT="300",
     OIP_ENV="test",
+    OIP_TEST_USERNAME_REGISTRATION="0",
     OIP_CHILD="1",
     OIP_MAIL_HOST="",
     OIP_MAIL_DAILY="500",

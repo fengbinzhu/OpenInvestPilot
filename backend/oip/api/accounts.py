@@ -20,7 +20,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 
 from oip import mail
 from oip.api.handlers import digest, issue
-from oip.config import email_address, mail_enabled
+from oip.config import allow_test_username_registration, email_address, mail_enabled
 from oip.db import (
     DeviceSession,
     Identity,
@@ -124,7 +124,7 @@ async def login(body, **kwargs):
             )
             if result.rowcount:
                 return await issue(db, account, 200)
-    return {"detail": "Invalid username or password", "field": "password"}, 401
+    return {"detail": "Incorrect email or password", "field": "password"}, 401
 
 
 def code_digest(row, code):
@@ -234,11 +234,11 @@ async def consume(db, body, purpose, user=None):
 
 
 async def register(body, **kwargs):
-    if not registration_open():
+    email_signup = registration_open()
+    if not email_signup and not allow_test_username_registration():
         return {"detail": "Registration unavailable"}, 403
     if error := await challenge(body, "register"):
         return error
-    email_signup = mail_enabled()
     if not email_signup and not body.get("username"):
         return {"detail": "Username required", "field": "username"}, 400
     try:

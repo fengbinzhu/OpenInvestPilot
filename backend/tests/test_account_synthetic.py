@@ -27,7 +27,7 @@ from oip.db import (
 )
 from oip.runtime import validate
 from sqlalchemy import delete, select, update
-from test_api import client
+from test_api import client, create_legacy
 
 from scripts.account_preview import KEY, SITE, Loopback
 
@@ -114,6 +114,7 @@ async def test_switches(fake, monkeypatch, enabled, human):
     async with client() as c:
         options = (await c.get("/api/auth/settings")).json()
         assert (options["mail"], bool(options["site"])) == (enabled, human)
+        assert options["registration"] is enabled
         auth = credentials()
         address = auth["username"] + "@example.test"
         data = auth.copy()
@@ -132,6 +133,8 @@ async def test_switches(fake, monkeypatch, enabled, human):
             data.update(await get_code(c, fake, address))
         else:
             assert (await send(c, address)).status_code == 404
+            assert (await c.post("/api/auth/register", json=data)).status_code == 403
+            monkeypatch.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
         if human:
             assert (await c.post("/api/auth/register", json=data)).status_code == 400
             data.update(proof("register"))
@@ -179,7 +182,7 @@ async def test_legacy_bind_change_remove(fake, monkeypatch):
     async with client() as c:
         monkeypatch.setenv("OIP_MAIL_HOST", "")
         auth = credentials()
-        r = await c.post("/api/auth/register", json={**auth, **proof("register")})
+        r = await create_legacy(c, {**auth, **proof("register")})
         assert r.status_code == 201
         await c.post("/api/auth/logout")
         monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
@@ -620,7 +623,7 @@ async def test_wrong_account_cannot_bind_or_consume_code(fake, monkeypatch):
     async with client() as owner, client() as other:
         for c in (owner, other):
             data = {**credentials(), **proof("register")}
-            assert (await c.post("/api/auth/register", json=data)).status_code == 201
+            assert (await create_legacy(c, data)).status_code == 201
         monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
         email = "owner+local@example.test"
         code = await get_code(owner, fake, email, "bind")
@@ -713,3 +716,101 @@ async def test_mail_registration_hides_identifiers_and_masks_legacy_handles(
             assert response.status_code == 200 and response.json()["name"].startswith(
                 "用户"
             )
+
+
+@pytest.mark.parametrize("mode", [None, "development", "test", "production"])
+async def test_no_mail_is_closed_by_default_and_legacy_accounts_can_login(
+    monkeypatch, mode
+):
+    auth = credentials()
+    async with client() as c:
+        assert (await create_legacy(c, auth)).status_code == 201
+        async with Session.begin() as db:
+            row = await db.scalar(
+                select(User).filter_by(username=auth["username"].lower())
+            )
+            row.is_admin = mode == "production"
+            owner = row.id
+        await c.post("/api/auth/logout")
+        monkeypatch.delenv("OIP_TEST_USERNAME_REGISTRATION", raising=False)
+        if mode is None:
+            monkeypatch.delenv("OIP_ENV", raising=False)
+        else:
+            monkeypatch.setenv("OIP_ENV", mode)
+        settings = (await c.get("/api/auth/settings")).json()
+        assert not settings["mail"] and not settings["registration"]
+        assert (
+            await c.post("/api/auth/register", json=credentials())
+        ).status_code == 403
+        assert (
+            await c.post(
+                "/api/auth/register",
+                json={"email": "new@example.test", "password": auth["password"]},
+            )
+        ).status_code == 403
+        assert (await send(c, "new@example.test")).status_code == 404
+        for by in ({"username": auth["username"]}, {"email": "unknown@example.test"}):
+            denied = await c.post(
+                "/api/auth/login", json={**by, "password": secrets.token_hex(12)}
+            )
+            assert (
+                denied.status_code == 401
+                and denied.json()["detail"] == "Incorrect email or password"
+            )
+        result = await c.post(
+            "/api/auth/login", json={**auth, "username": auth["username"].upper()}
+        )
+        assert result.status_code == 200
+        async with Session() as db:
+            existing = await db.get(User, owner)
+            assert existing.is_admin == (mode == "production")
+
+
+async def test_test_only_signup_does_not_override_mail_or_reopen_public_signup(
+    fake, monkeypatch
+):
+    monkeypatch.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
+    async with client() as c:
+        data = credentials()
+        assert (
+            await c.post("/api/auth/register", json={**data, **proof("register")})
+        ).status_code == 400
+        monkeypatch.setenv("OIP_MAIL_HOST", "")
+        assert not (await c.get("/api/auth/settings")).json()["registration"]
+        assert (
+            await c.post("/api/auth/register", json={**data, **proof("register")})
+        ).status_code == 201
+        for mode in ("development", "production"):
+            monkeypatch.setenv("OIP_ENV", mode)
+            assert (
+                await c.post("/api/auth/register", json=credentials())
+            ).status_code == 403
+
+
+def test_production_rejects_test_signup_before_serving(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("OIP_ENV", "production")
+    monkeypatch.setenv("OIP_COOKIE_SECURE", "1")
+    monkeypatch.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
+    for role in ("api", "worker", "evolve", "daily", "mail"):
+        with pytest.raises(ValueError, match="OIP_TEST_USERNAME_REGISTRATION"):
+            validate(role)
+    # Exercise the real import used by the ASGI server, with no database service.
+    result = subprocess.run(
+        [sys.executable, "-c", "import oip.app"],
+        check=False,
+        env={
+            **os.environ,
+            "DATABASE_URL": f"sqlite+aiosqlite:///{tmp_path}/closed.db",
+            "OIP_DB_HOST": "",
+            "OIP_CHILD": "1",
+        },
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode != 0 and b"OIP_TEST_USERNAME_REGISTRATION" in result.stderr
+    monkeypatch.setenv("OIP_TEST_USERNAME_REGISTRATION", "yes")
+    with pytest.raises(ValueError, match="OIP_TEST_USERNAME_REGISTRATION"):
+        validate("api")

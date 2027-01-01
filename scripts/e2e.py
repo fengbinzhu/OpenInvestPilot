@@ -372,6 +372,7 @@ def local(root, port, mock_ai=False):
         OIP_TIME_START=START,
         OIP_ASOF=NEXT,
         OIP_ENV="test",
+        OIP_TEST_USERNAME_REGISTRATION="1",
         OIP_REPLAY="0",
         OIP_COOKIE_SECURE="0",
         OIP_GENERATOR_CMD="",
