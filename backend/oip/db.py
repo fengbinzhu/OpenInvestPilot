@@ -384,6 +384,92 @@ class AICall(Base):
     created: Mapped[datetime] = mapped_column(default=now)
 
 
+class ModelAccount(Base):
+    """A removed connection stays selected but unusable until an explicit switch."""
+
+    __tablename__ = "model_accounts"
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str | None]
+    connection_id: Mapped[str | None]
+    model: Mapped[str | None] = mapped_column(String(160))
+    consented: Mapped[datetime | None]
+    # Null means the one-off grant has not been issued. Zero is a spent account.
+    tokens: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class ModelConnection(Base):
+    __tablename__ = "model_connections"
+    __table_args__ = (
+        UniqueConstraint("owner", "provider", name="provider_per_account"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[str]
+    endpoint: Mapped[str] = mapped_column(String(512))
+    sealed: Mapped[str] = mapped_column(Text)
+    suffix: Mapped[str] = mapped_column(String(4))
+    models: Mapped[list]
+    verified: Mapped[bool]
+    usable: Mapped[bool] = mapped_column(default=True)
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
+class ModelAuthorization(Base):
+    """Short-lived browser and session binding for OpenRouter S256."""
+
+    __tablename__ = "model_authorizations"
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    state_hash: Mapped[str] = mapped_column(unique=True)
+    browser_hash: Mapped[str]
+    session_hash: Mapped[str]
+    verifier: Mapped[str] = mapped_column(Text)
+    previous: Mapped[str | None]
+    expires: Mapped[datetime]
+
+
+class PlatformDay(Base):
+    __tablename__ = "ai_platform_days"
+    day: Mapped[date] = mapped_column(primary_key=True)
+    used: Mapped[int]
+
+
+class PlatformUse(Base):
+    """One upstream request, including a repair or evolution attempt."""
+
+    __tablename__ = "ai_platform_uses"
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    model: Mapped[str] = mapped_column(String(160))
+    purpose: Mapped[str]
+    reserved: Mapped[int] = mapped_column(BigInteger)
+    charged: Mapped[int | None] = mapped_column(BigInteger)
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    estimated: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[str]
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
+class CreditEntry(Base):
+    __tablename__ = "ai_credit_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    actor: Mapped[str | None]
+    use_id: Mapped[str | None]
+    reason: Mapped[str]
+    delta: Mapped[int] = mapped_column(BigInteger)
+    balance: Mapped[int] = mapped_column(BigInteger)
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
 class Alert(Base):
     """A notice on the site. `key` keeps a repeated daily run from sending it twice."""
 

@@ -102,9 +102,9 @@ def validate(role):
                 raise ValueError
         except ValueError:
             raise ValueError(f"Invalid {key}") from None
-    ai = [os.getenv(k) or "" for k in ("OIP_AI_URL", "OIP_AI_KEY", "OIP_AI_MODEL")]
-    if any(ai) and not (all(ai) and ai[0].startswith(("https://", "http://"))):
-        raise ValueError("Set OIP_AI_URL, OIP_AI_KEY and OIP_AI_MODEL together")
+    from oip.ai.settings import validate as validate_models
+
+    validate_models()
     if role == "api":
         from oip.api.social import validate as providers
 

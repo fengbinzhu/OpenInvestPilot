@@ -90,8 +90,11 @@ async def guest(user=None, **kwargs):
 
 async def grant(session, account, response):
     """Sign this browser in and attach the cookie to the response."""
+    from oip.ai.credits import issue as issue_credits
+
     token = secrets.token_urlsafe(32)
     await session.flush()
+    await issue_credits(session, account.id)
     ttl = lifetime * TRIAL_DAYS if account.id.startswith("guest-") else lifetime
     await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
     session.add(
