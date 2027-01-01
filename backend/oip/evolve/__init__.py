@@ -14,7 +14,7 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from oip.ai import accounts
+from oip.ai import accounts, settings
 from oip.api import chat
 from oip.config import strategy_dir
 from oip.db import Job, Session, Version, now
@@ -33,7 +33,7 @@ LEASE = 120  # Seconds without a sign of life before another worker takes over
 STARTS = 5
 REPAIRS = 2
 WAITS = (5, 20, 60)
-ANSWER = 1200  # Seconds. Reasoning models can take over ten minutes for a whole file
+ANSWER = settings.EVOLVE_SECONDS
 POINTS = 160
 DAYS = (120, 60)  # Fewest sessions to train and to test
 

@@ -71,9 +71,11 @@ api.add_url_rule("/", endpoint="home", view_func=index, methods=["GET"])
 
 async def app(scope, receive, send):
     if scope["type"] == "lifespan":
-        from oip.ai.credits import backfill
+        from oip.ai.credits import backfill, recovery
 
         await backfill()
+        async with recovery():
+            return await api(scope, receive, send)
     if scope["type"] == "http":
         headers = dict(scope["headers"])
         if scope["method"] in {"GET", "HEAD"} and scope["path"] in {

@@ -1,11 +1,15 @@
 """Serialize account mutations in the database. No network calls hold these locks."""
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import SQLAlchemyError
 
 from oip.db import (
     CreditEntry,
@@ -18,7 +22,7 @@ from oip.db import (
     uid,
 )
 
-from .settings import Denied, credits_enabled, number
+from .settings import CHAT_SECONDS, EVOLVE_SECONDS, Denied, credits_enabled, number
 
 
 def scale():
@@ -259,3 +263,95 @@ async def settle(ticket, usage, success):
                 "refund" if refund else "settle",
                 use_id=ticket.id,
             )
+
+
+# A repair runs inside the same timeout as its original chat request. Every
+# evolution attempt, including a retry, has its own deadline and reservation.
+GRACE_SECONDS = 120
+SWEEP_SECONDS = 60
+log = logging.getLogger(__name__)
+
+
+def expired(at):
+    chat = at - timedelta(seconds=CHAT_SECONDS + GRACE_SECONDS)
+    longest = at - timedelta(seconds=EVOLVE_SECONDS + GRACE_SECONDS)
+    return (
+        PlatformUse.status == "running",
+        PlatformUse.created < chat,
+        or_(PlatformUse.purpose.in_(("chat", "repair")), PlatformUse.created < longest),
+    )
+
+
+async def _refund_expired(ident, owner, at):
+    async with Session.begin() as db:
+        # Match settle's lock order. The candidate may already have been
+        # settled, refunded by another worker or deleted with its owner.
+        try:
+            await lock(db, owner)
+        except Denied as exc:
+            if exc.reason == "login":
+                return False
+            raise
+        use = await db.scalar(
+            select(PlatformUse)
+            .where(PlatformUse.id == ident, PlatformUse.owner == owner, *expired(at))
+            .with_for_update()
+        )
+        if use is None:
+            return False
+        use.status = "interrupted_timeout"
+        use.charged = 0
+        # The switch can change between the reservation and this recovery.
+        # Restore exactly the recorded amount without granting new credits.
+        if use.reserved:
+            account = await db.get(ModelAccount, owner, with_for_update=True)
+            entry(db, account, use.reserved, "timeout_refund", use_id=use.id)
+        return True
+
+
+async def recover():
+    """Reconcile abandoned platform calls in bounded batches, one lock at a time."""
+    at = now()
+    count = 0
+    while True:
+        async with Session() as db:
+            batch = (
+                await db.execute(
+                    select(PlatformUse.id, PlatformUse.owner)
+                    .where(*expired(at))
+                    .order_by(PlatformUse.created, PlatformUse.id)
+                    .limit(100)
+                )
+            ).all()
+        before = count
+        for ident, owner in batch:
+            count += await _refund_expired(ident, owner, at)
+        if len(batch) < 100 or count == before:
+            return count
+
+
+@asynccontextmanager
+async def recovery():
+    """Run on startup and keep checking even when nobody is sending requests."""
+
+    async def sweep():
+        try:
+            count = await recover()
+            if count:
+                log.info("Reconciled %d interrupted platform calls", count)
+        except SQLAlchemyError:
+            # Never log query arguments, account identifiers or credentials.
+            log.warning("Platform reservation recovery will retry on the next sweep")
+
+    async def periodic():
+        while True:
+            await asyncio.sleep(SWEEP_SECONDS)
+            await sweep()
+
+    await sweep()
+    task = asyncio.create_task(periodic())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

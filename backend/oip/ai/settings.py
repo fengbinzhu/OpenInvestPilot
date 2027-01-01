@@ -6,6 +6,10 @@ import os
 import re
 from urllib.parse import urlsplit
 
+# Hard request timeouts are shared by callers and credit recovery.
+CHAT_SECONDS = 600
+EVOLVE_SECONDS = 1200
+
 PLATFORM = "platform"
 SERVICES = {
     "openai": "https://api.openai.com/v1",

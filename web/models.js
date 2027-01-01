@@ -217,7 +217,7 @@ async function adjust(form){
   if(delta&&!confirm(tr('Adjust credits by ','确认调整额度 ')+(delta>0?'+':'')+delta+'?'))return;
   const data=await api('/ai/credits',{delta,reference});
   if(!form.isConnected||!directory())return;
-  const labels={grant:tr('Initial','首次发放'),admin:tr('Adjustment','调整'),reserve:tr('Reserved','预留'),settle:tr('Settlement','结算'),refund:tr('Refund','退回')};
+  const labels={grant:tr('Initial','首次发放'),admin:tr('Adjustment','调整'),reserve:tr('Reserved','预留'),settle:tr('Settlement','结算'),refund:tr('Refund','退回'),timeout_refund:tr('Timeout refund','超时退回')};
   const fmt=v=>amount(v,data.tokens_per_credit);
   form.elements.delta.value=0;
   form.nextElementSibling.innerHTML=`<table><thead><tr><th>${tr('Time','时间')}</th><th>${tr('Entry','类型')}</th><th>${tr('Change','变动')}</th><th>${tr('Balance','余额')}</th></tr></thead>

@@ -32,7 +32,7 @@ MESSAGE = 4000
 HISTORY = 20
 MINUTE = 6
 QUIET = 15
-TOTAL = 600
+TOTAL = settings.CHAT_SECONDS
 
 
 def configured():

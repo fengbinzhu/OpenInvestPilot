@@ -13,6 +13,7 @@ from sqlalchemy import (
     Double,
     Float,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
@@ -441,6 +442,7 @@ class PlatformUse(Base):
     """One upstream request, including a repair or evolution attempt."""
 
     __tablename__ = "ai_platform_uses"
+    __table_args__ = (Index("ix_platform_status_created", "status", "created"),)
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
     owner: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
