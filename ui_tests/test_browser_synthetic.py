@@ -100,6 +100,16 @@ def site(workspace, request):
     if charts:
         env["OIP_CHART_DIR"] = str(tmp_path / "charts")
         run("backend/tests/chart_samples.py", str(tmp_path))
+    models = getattr(request, "param", None) == "models"
+    if models:
+        env.update(
+            OIP_AI_URL="https://studio.invalid/v1",
+            OIP_AI_KEY=secrets.token_urlsafe(32),
+            OIP_AI_VAULT_KEY=secrets.token_urlsafe(32),
+            OIP_AI_MODEL="glm-5.3-flash",
+            OIP_AI_MODELS="glm-5.3-flash,qwen4:35b",
+            OIP_AI_CREDITS_ENABLED="1",
+        )
     with ExitStack() as stack:
 
         def start(*args):
@@ -109,14 +119,14 @@ def site(workspace, request):
 
         server = start(
             "uvicorn",
-            "oip.app:app",
+            "ui_tests.model_app:app" if models else "oip.app:app",
             "--host",
             "127.0.0.1",
             "--port",
             str(port),
             "--no-access-log",
         )
-        worker = start("oip.worker")
+        worker = start("ui_tests.model_app" if models else "oip.worker")
         deadline = time.monotonic() + 40
         with httpx.Client(trust_env=False) as client:
             while time.monotonic() < deadline:

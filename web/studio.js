@@ -300,7 +300,7 @@ function studioShell(v){
       <div class="s-head">${v?`<h1 class="strategyName" data-strategy="${v.id}">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
       <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" ${locked||account?.guest?'disabled':''} rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${locked?tr('Locked code is never sent to AI.','锁定代码不会发送给 AI。'):account?.guest?tr('Guest trial','访客体验'):v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar">${locked?'':aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-shares & ETFs, data to ','A股和 ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <div class="s-bar">${locked?'':aiOn()?!v||v.readable?modelButton()+evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-shares & ETFs, data to ','A股和 ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
         <div class="s-note">${!locked&&!account?.guest&&aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
@@ -328,8 +328,12 @@ function heroWave(serial){
     return `<path stroke="var(${color})" d="M${y.map((n,i)=>(i/Math.max(1,y.length-1)*1000).toFixed(1)+' '+(370-(n-lo)/(hi-lo||1)*height).toFixed(1)).join('L')}"/>`;
   }).join('');
 }
+function modelButton(){
+  return `<button id="modelPick" type="button" class="sb s-pill" aria-expanded="false" aria-controls="modelMenu"><span>${tr('Model','模型')}</span>${ic('down')}</button><div id="modelMenu" popover="auto" role="group" aria-label="${tr('Choose a model','选择模型')}"></div>`;
+}
 function bindStudio(){
-  const root=$('studio');
+  const root=$('studio'),pick=$('modelPick');
+  if(pick)loadModelViews().then(view=>{if(pick.isConnected)view.bind(pick)}).catch(()=>{pick.onclick=()=>openModels()});
   root.onclick=e=>{
     const b=e.target.closest('[data-do]');
     if(!b)return;

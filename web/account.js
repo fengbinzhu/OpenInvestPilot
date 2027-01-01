@@ -81,6 +81,7 @@ function accountSettings(ctx){
     ${mailbox}
     <div class="setting">${ic('bell')}<div>${tr('Rebalance notices','换仓提醒')}<small>${tr('On this site, for strategies you follow or simulate','站内提醒，针对关注或模拟的策略')}</small></div><button type="button" class="sb switch ready" role="switch" aria-checked="${inbox.enabled}" aria-label="${tr('Rebalance notices','换仓提醒')}" onclick="switchAlerts(this)"></button></div>
     <div class="setting">${ic('doc')}<div>${mailTitle()}${settings.mail?'':`<small>${tr('Needs a mail service first','需要先接入发信服务')}</small>`}</div>${mailSwitch}</div>
+    <div class="setting">${ic('layers')}<div>${tr('Models','模型')}</div><button class="rename" id="manageModels" type="button" onclick="openModels({back:true})">${tr('Manage','管理')}</button></div>
     <div class="setting loginMethods">${ic('link')}<div>${tr('Sign-in accounts','登录方式')}${tip('info',tr('Link an account to sign in with it','绑定后可直接用它登录'))}</div><div class="logins" id="logins"></div></div>
     <button onclick="logout()">${tr('Log out','退出登录')}</button></div>`;
   paintLogins(mine,ready);
@@ -395,6 +396,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
 // Unsent work stays in memory when a session ends, but only the same user gets it back.
 let owner=null;
 function forget(){
+  clearModels();
   pilot=activeRun=wallet=null;pilotCatalog=[];clearTimeout(runsView.timer);
   ws.reply?.abort();ws=newStudio();
   Object.keys(forum.media).forEach(dropPicks);
@@ -414,7 +416,7 @@ function signedIn(user){
 }
 function sessionLost(){
   if(!account)return;
-  account=null;ws.reply?.abort();
+  account=null;ws.reply?.abort();clearModels();
   if(ws.v?.locked||feed?.admin)dropPrivateCode();
   $('account').className='guest';$('account').textContent=tr('Log in','登录');
 }

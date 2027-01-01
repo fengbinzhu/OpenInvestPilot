@@ -1,0 +1,260 @@
+"""Model selection, account settings and billing with an offline provider stub."""
+
+import os
+import re
+import secrets
+from pathlib import Path
+
+import pytest
+import test_browser_synthetic as ui
+from test_browser_synthetic import expect
+from test_permissions_browser import register, role
+
+site = ui.site
+browser_page = ui.browser_page
+workspace = ui.workspace
+pytestmark = pytest.mark.parametrize("site", ["models"], indirect=True)
+
+
+def shot(p, label, selector):
+    folder = os.getenv("OIP_UI_MODEL_SHOTS")
+    if folder:
+        p.evaluate("document.fonts.ready")
+        p.locator(selector).screenshot(
+            path=Path(folder) / f"{label}.png", animations="disabled"
+        )
+
+
+def studio(p, url, lang="zh-CN", theme="light", width=1366):
+    p.set_viewport_size({"width": width, "height": 860})
+    p.add_init_script(
+        f"""localStorage.setItem("oip-language","{lang}");localStorage.setItem("oip-theme","{theme}");localStorage.setItem('oip-nav-tip','1')"""
+    )
+    p.goto(url + "/#Studio")
+    expect(p.locator("#modelPick")).to_have_text("GLM-5.3 Flash")
+    p.wait_for_function("document.querySelector('#modelPick').offsetHeight<35")
+
+
+def test_model_choice_chat_and_deletion(site, browser_page):
+    url, _ = site
+    p = browser_page
+    find = p.locator
+    register(p, url)
+    studio(p, url)
+    button = find("#modelPick")
+    button.focus()
+    button.press("ArrowDown")
+    expect(find("#modelMenu")).to_contain_text("平台提供")
+    expect(find("#modelMenu")).to_contain_text("我的模型")
+    expect(find("#modelMenu .modelOption")).to_have_count(2)
+    p.keyboard.press("ArrowDown")
+    p.keyboard.press("Enter")
+    expect(button).to_have_text("Qwen4 35B")
+    p.reload()
+    expect(button).to_have_text("Qwen4 35B")
+    find("#chatInput").fill("Hello")
+    find("#chatInput").press("Enter")
+    expect(find(".s-ai").last).to_contain_text("Response from qwen4:35b")
+    button.click()
+    find("[data-manage]").click()
+    expect(find(".modelCredit b")).to_have_text("1,993")
+    expect(find(".modelRow")).to_have_count(7)
+    expect(find(".modelRow").first).to_have_attribute("data-kind", "platform")
+    shot(p, "models-zh-light", "#modal")
+    openai = find('[data-kind="openai"]')
+    openai.locator(".modelHead").press("Enter")
+    expect(openai.locator("[data-authorize]")).to_have_count(0)
+    key = secrets.token_urlsafe(24)
+    field = openai.locator("[data-token]")
+    expect(field).to_have_attribute("type", "password")
+    field.fill(key)
+    openai.locator("[data-connect] button.dark").click()
+    expect(openai.locator(".modelLink")).to_be_visible()
+    assert key[-4:] in openai.locator(".modelLink").inner_text()
+    assert key not in p.content()
+    assert not p.evaluate(
+        "secret=>JSON.stringify([localStorage,sessionStorage]).includes(secret)", key
+    )
+    expect(field).to_have_value("")
+    openai.locator("select").select_option("example-large")
+    confirms = []
+
+    def confirm(dialog):
+        confirms.append(dialog.message)
+        if len(confirms) == 1:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+
+    p.on("dialog", confirm)
+    use = openai.locator("[data-choice] button")
+    use.click()
+    expect(button).to_have_text("Qwen4 35B")
+    use.click()
+    expect(button).to_have_text("example-large")
+    assert confirms == ["对话内容和你当前打开的代码会发送给所选服务商。"] * 2
+    openai.locator("select").select_option("example-chat")
+    use.click()
+    expect(button).to_have_text("example-chat")
+    assert len(confirms) == 2
+    p.keyboard.press("Escape")
+    find("#chatInput").fill("Hello again")
+    find("#chatInput").press("Enter")
+    expect(find(".s-ai").last).to_contain_text("Response from example-chat")
+    button.click()
+    expect(find("#modelMenu [data-use=openai]")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    find("[data-manage]").click()
+    expect(find(".modelCredit b")).to_have_text("1,993")
+    openai.locator(".modelHead").click()
+    openai.locator("[data-replace]").click()
+    second = secrets.token_urlsafe(24)
+    field.fill(second)
+    openai.locator("[data-connect] button.dark").click()
+    expect(openai.locator("span").filter(has_text=second[-4:])).to_be_visible()
+    assert len(confirms) == 3
+    remove = openai.locator("[data-remove]")
+    remove.hover()
+    expect(find("#hint")).to_have_text("断开连接")
+    remove.click()
+    expect(openai.locator(".modelHead")).to_contain_text("未连接")
+    assert len(confirms) == 4
+    p.keyboard.press("Escape")
+    expect(button).to_have_text("example-chat")
+    expect(button).to_have_class(re.compile("inactive"))
+    find("#chatInput").fill("Hello")
+    find("#chatInput").press("Enter")
+    expect(find(".s-ai").last).to_contain_text("重新连接")
+    button.click()
+    find("#modelMenu [data-model='glm-5.3-flash']").click()
+    expect(button).to_have_text("GLM-5.3 Flash")
+
+
+@pytest.mark.parametrize(
+    "browser_page", [{"is_mobile": True, "has_touch": True}], indirect=True
+)
+def test_model_account_mobile_and_manual(site, browser_page):
+    url, _ = site
+    p = browser_page
+    find = p.locator
+    register(p, url)
+    studio(p, url, "en", "dark", 360)
+    find("#evolveSwitch").click()
+    assert p.evaluate("""()=>{
+      const items=[...document.querySelectorAll('.s-bar button')].filter(el=>el.offsetWidth&& !el.closest('#modelMenu')).map(el=>el.getBoundingClientRect())
+      return items.length===4 && items.every((r,i)=>r.right<=innerWidth&&(!i||r.left>=items[i-1].right))
+    }""")
+    find("#modelPick").tap()
+    expect(find("#modelMenu")).to_be_visible()
+    assert p.evaluate(
+        """()=>{const r=modelMenu.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight}"""
+    )
+    shot(p, "models-compact-360", "#modelMenu")
+    find("[data-manage]").tap()
+    expect(find(".modelHead").first).to_contain_text("In use")
+    router = find("[data-kind=openrouter]")
+    router.locator(".modelHead").tap()
+    expect(router.locator("[data-authorize]")).to_be_visible()
+    expect(find("[data-authorize]")).to_have_count(1)
+    shot(p, "models-en-dark-360", "#modal")
+    assert p.evaluate("modal.scrollWidth<=modal.clientWidth")
+    custom = find("[data-kind=custom]")
+    custom.locator(".modelHead").tap()
+    custom.locator("[name=address]").fill("https://127.0.0.1/v1")
+    custom.locator("[data-token]").fill(secrets.token_urlsafe(24))
+    custom.locator("[name=model]").fill("example-chat")
+    custom.locator("button.dark").tap()
+    expect(custom.locator("[role=alert]")).to_contain_text("public HTTPS")
+    expect(custom.locator("[data-token]")).to_have_value("")
+    kimi = find("[data-kind=kimi_cn]")
+    kimi.locator(".modelHead").tap()
+    kimi.locator("[data-token]").fill(secrets.token_urlsafe(24))
+    kimi.locator("button.dark").tap()
+    expect(kimi.locator("[role=alert]")).to_contain_text("unverified")
+    kimi.locator("[name=model]").fill("manual-chat")
+    kimi.locator("button.dark").tap()
+    expect(kimi.locator(".modelLink")).to_contain_text("Unverified")
+    expect(find("[data-kind=kimi_global] .modelHead")).to_contain_text("Not connected")
+    assert p.evaluate("modal.scrollWidth<=modal.clientWidth")
+    expect(find(".modelAdmin")).to_have_count(0)
+
+
+def test_model_account_entry_admin_and_oauth_result(site, browser_page, workspace):
+    url, _ = site
+    p = browser_page
+    find = p.locator
+    name = register(p, url)
+    role(workspace, name, True)
+    p.add_init_script("localStorage.setItem('oip-language','zh-CN')")
+    p.goto(url + "/?model_connect=cancelled")
+    expect(find(".modelFeedback")).to_contain_text("取消")
+    expect(find("[data-authorize]")).to_be_visible()
+    assert "model_connect" not in p.url
+    p.keyboard.press("Escape")
+    find("#account").click()
+    find("#manageModels").click()
+    expect(find("#accountTitle")).to_contain_text("模型")
+    find(".modelAdmin summary").click()
+    ref = p.request.get(url + "/api/ai/models").json()["credits"]["reference"]
+    find("[data-admin] [name=reference]").fill(ref)
+    find("[data-admin] [name=delta]").fill("-6")
+    p.once("dialog", lambda d: d.accept())
+    find("[data-admin] button").click()
+    expect(find("[data-ledger] tbody tr")).to_have_count(2)
+    expect(find(".modelCredit b")).to_have_text("1,994")
+    find(".modelPanel .bar button").first.click()
+    expect(find("#manageModels")).to_be_visible()
+
+
+def test_chat_and_evolve_share_selection_without_requiring_editor(site, browser_page):
+    url, _ = site
+    p = browser_page
+    find = p.locator
+    register(p, url)
+    studio(p, url)
+    headers = {"X-OIP": "browser"}
+    reply = p.request.post(url + "/api/strategies/trend/copy", headers=headers)
+    assert reply.status in (200, 201)
+    v = reply.json()
+    find("#modelPick").click()
+    find("#modelMenu [data-model='qwen4:35b']").click()
+    expect(find("#modelPick")).to_have_text("Qwen4 35B")
+    data = p.request.get(url + "/api/ai/models").json()
+    revisions = []
+    requests = []
+
+    def job_start(route):
+        params = route.request.post_data_json
+        revisions.append(params["selection"])
+        route.fulfill(
+            status=202,
+            json={
+                "id": "f" * 32,
+                "version_id": v["version_id"],
+                "status": "failed",
+                "stopped": "credits",
+                "error": "Platform credits exhausted. Switch to your own model.",
+                "model": data["selected"],
+                "train": params["train"],
+                "test": params["test"],
+                "rounds": 10,
+                "items": [],
+            },
+        )
+
+    p.route("**/api/versions/*/evolve", job_start)
+    p.on("request", lambda request: requests.append(request.url.split("?")[0]))
+    p.goto(url + "/#Studio/" + v["id"])
+    expect(find("#modelPick")).to_have_text("Qwen4 35B")
+    p.wait_for_function("!!ws.evolve.info")
+    find("#evolveSwitch").click()
+    find(".s-send").click()
+    expect(find(".s-evo .modelName")).to_have_text("Qwen4 35B")
+    expect(find(".s-evo .bad")).to_contain_text("改用自己的模型")
+    assert revisions == [data["revision"]]
+    assert not any(req.endswith("/code") for req in requests)
+    find("#chatInput").fill("Explain this file.")
+    find(".s-send").click()
+    expect(find(".s-ai").last).to_contain_text("Response from qwen4:35b")
+    assert any(req.endswith("/code") for req in requests)

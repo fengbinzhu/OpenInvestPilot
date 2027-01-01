@@ -3,7 +3,42 @@
 'use strict';
 const aiOn=()=>!!feed?.ai&&!account?.guest&&(!ws.v||ws.v.ai_allowed);
 const talkOf=id=>{if(!ws.talks.has(id))ws.talks.set(id,{messages:[],code:null});return ws.talks.get(id)};
-const chatProblem=reason=>({
+// Public pages never need to fetch an account's private directory.
+let modelViews;
+function loadModelViews(){
+  return modelViews??=import('/web/models.js').catch(error=>{modelViews=null;throw error});
+}
+const modelLabel=name=>name==='glm-5.3-flash'?'GLM-5.3 Flash':name==='qwen4:35b'?'Qwen4 35B':name;
+const modelProblem=reason=>({
+  credits:tr('Not enough platform credits. Switch to your own model.','平台额度不足，请改用自己的模型。'),
+  site_limit:tr('The platform has reached its daily limit.','今天的平台调用次数已用完。'),
+  model:tr('Check the model name or select another model.','请检查模型名或选择其他模型。'),
+  model_missing:tr('This model is unavailable. Choose another.','此模型不可用，请重新选择。'),
+  connection:tr('Reconnect or choose another model.','请重新连接或选择其他模型。'),
+  vault_off:tr('Personal models are unavailable.','暂未开放个人模型。'),
+  consent:tr('Confirm sharing in Models first.','请先到模型设置确认授权。'),
+  disabled:tr('The platform model is unavailable.','平台模型暂不可用。'),
+  unauthorized:tr('Authentication failed. Check your API key.','认证失败，请检查密钥。'),
+  unreachable:tr('Could not connect to the provider.','无法连接服务商。'),
+  certificate:tr('The provider certificate is invalid.','服务商证书校验失败。'),
+  redirect:tr('Redirects are blocked. Check the API address.','不接受重定向，请检查接口地址。'),
+  dns:tr('Cannot resolve the API address.','接口地址无法解析。'),
+  unsafe_address:tr('Use a public HTTPS address on port 443.','请使用公网 HTTPS 地址，端口为 443。'),
+  interrupted:tr('The reply was interrupted.','回复中断了。'),
+  restricted:tr('Protected code cannot be sent to AI.','受保护的代码不能发送给模型。'),
+  changed:tr('The selected model changed. Check it before retrying.','模型选择已变化，请核对后重试。'),
+  encoding:tr('The provider returned an unsupported response.','服务商响应格式不受支持。')
+})[reason];
+function openModels(options={}){
+  loadModelViews().then(view=>view.manage(options)).catch(()=>toast(tr('Could not open Models.','模型设置加载失败。')));
+}
+function clearModels(){modelViews?.then(view=>view.reset()).catch(()=>{})}
+function refreshModels(){modelViews?.then(view=>view.refresh()).catch(()=>{})}
+async function modelRevision(){
+  try{return await (await loadModelViews()).revision()}
+  catch(e){throw Object.assign(new Error(e.reason||'connection'),{reason:e.reason||'connection'})}
+}
+const chatProblem=reason=>modelProblem(reason)||({
   service:tr('The AI service did not answer. Try again later.','AI 服务暂时没有响应，请稍后再试。'),
   busy:tr('The AI service is busy. Try again in a moment.','AI 服务繁忙，请稍后再试。'),
   timeout:tr('The AI took too long to answer.','AI 回答超时了。'),
@@ -15,7 +50,7 @@ const chatProblem=reason=>({
   off:tr('AI chat is not configured on this server.','服务器还没有配置 AI 对话。'),
   gone:tr('This version is no longer available. Reload the page.','这个版本已不可用，请刷新页面。'),
   size:tr('The code or the message is too long.','代码或消息太长。')
-})[reason];
+})[reason]||tr('Could not get a reply.','未能取得回复。');
 
 // A small subset of Markdown. Everything is escaped first.
 function prose(text){
@@ -146,11 +181,12 @@ async function sendChat(text){
   const show=()=>{if(!queued&&state===ws){queued=true;setTimeout(()=>{queued=false;if(state===ws)paintReply(r)},60)}};
   const clock=setInterval(show,1000);
   try{
+    body.selection=await modelRevision();
     const reply=await fetch('/api/chat',{method:'POST',signal:abort.signal,headers:{'X-OIP':'browser','Content-Type':'application/json'},body:JSON.stringify(body)});
     if(reply.status===401)sessionLost();
     if(!reply.ok){
       const {detail}=await reply.json().catch(()=>({}));
-      throw {reason:{400:'size',401:'login',404:'gone',413:'size',503:'off'}[reply.status]||(reply.status===429?detail==='Daily limit'?'daily':'minute':'service')};
+      throw {reason:modelProblem(detail)?detail:{400:'size',401:'login',404:'gone',413:'size',503:'off'}[reply.status]||(reply.status===429?detail==='Daily limit'?'daily':'minute':'service')};
     }
     const reader=reply.body.pipeThrough(new TextDecoderStream()).getReader();
     let rest='',done=false;
@@ -174,6 +210,7 @@ async function sendChat(text){
   }catch(e){
     r.state=e.name==='AbortError'?'stopped':'error';
     r.reason=e.reason||'network';
+    if(modelProblem(r.reason))refreshModels();
     r.code=null;r.fault=null;
   }finally{clearInterval(clock)}
   state.reply=null;

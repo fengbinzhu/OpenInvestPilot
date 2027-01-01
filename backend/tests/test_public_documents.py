@@ -28,6 +28,11 @@ def check_page(path, content):
             "只申请 openid 权限",
             "账号编号（sub）",
             "不读取 Gmail 邮件",
+            "unpublished official code",
+            "last four characters",
+            "未公开的官方策略代码",
+            "加密后保存，只显示末四位",
+            "OpenRouter",
             "Deleting your data",
             "删除数据",
         ):

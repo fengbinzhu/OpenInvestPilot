@@ -65,6 +65,10 @@ async def test_page_files():
         ]
         assert set(markets).isdisjoint(files)
         files.extend(markets)
+        # Account-specific model management stays out of public page loads.
+        models = ["/web/models.js", "/web/models.css"]
+        assert set(models).isdisjoint(files)
+        files.extend(models)
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.split("/")[2] for f in files
         }
