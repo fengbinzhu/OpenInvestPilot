@@ -209,7 +209,7 @@ function watchCurves(){
    pending++;
    api(path).then(result=>{
     if(serial!==viewSerial)return;
-    const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>=oos):-1;
+    const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>oos):-1;
     const svg=tinyCurve(result.curve.map(x=>x.nav),Number(change),at>0?at/Math.max(1,result.curve.length-1):null);
     listCurves.set(key,svg);
     cell.innerHTML=svg;
@@ -315,7 +315,9 @@ function filterPilots(){
       whole.get(key).push(item);continue
     }
     if(v.hidden||!enough){unranked.push(item);continue}
-    const key=JSON.stringify([s.market_sha256,s.benchmark,s.synthetic,s.start,s.end,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,m.fees]);
+    // Compare like periods and costs. Excess is already measured against each strategy's benchmark.
+    const fees=Object.entries(m.fees||{}).sort(([a],[b])=>a.localeCompare(b));
+    const key=JSON.stringify([!!s.synthetic,m.accounting_version,m.oos_start,o.start,o.end,m.slippage_bps,m.initial_cash,fees]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(item);
   }
@@ -344,8 +346,9 @@ function filterPilots(){
   const heading=label=>`<tr class="cohort"><td colspan="${columns.length+5}">${label}</td></tr>`;
   let html='';
   for(const rows of groups.values()){
-    const {s,m,o}=rows[0];
-    html+=heading(tr('Out-of-sample metrics · ','样本外指标 · ')+o.start+' — '+o.end+' '+tip('info',tr('Ranked by out-of-sample results, ','按样本外排名，共 ')+o.observations+tr(' days',' 日')+'\n'+tr('Full period ','全区间 ')+s.start+' — '+s.end+'\n'+tr('Benchmark ','基准 ')+instrument(s.benchmark)+' · '+tr('Slippage ','滑点 ')+m.slippage_bps+' bp'));
+    const {m,o}=rows[0];
+    const hint=tr('Ranked over the same out-of-sample period with matching starting capital and fees. Each excess return uses its own benchmark.','按相同样本外区间、初始资金和费用口径排名。超额收益分别与各自基准比较。');
+    html+=heading(tr('Out-of-sample metrics · ','样本外指标 · ')+m.oos_start+' — '+o.end+' · '+rows.length+' '+tr('strategies','条')+' '+tip('info',hint+'\n'+o.observations+tr(' days',' 日')+' · '+tr('Slippage ','滑点 ')+m.slippage_bps+' bp'));
     html+=rows.sort(compare).map((v,i)=>row(v,(v[pilotSort]??v.o[pilotSort])==null?null:i+1)).join('');
   }
   for(const rows of whole.values()){

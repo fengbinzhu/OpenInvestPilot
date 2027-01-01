@@ -255,6 +255,8 @@ function paintCompareChart(){
   const {ticks}=axis(lo,hi),step=ticks[1]-ticks[0],digits=[0,1,2].find(k=>Math.abs(step*10**k-Math.round(step*10**k))<1e-6)??2,marks=ticks.map(n=>n.toFixed(digits)+'%'),left=10+Math.max(...marks.map(m=>m.length))*7;
   lo=ticks[0];hi=ticks.at(-1);
   const W=Math.max(280,box.clientWidth-parseFloat(getComputedStyle(box).paddingLeft)*2),H=W<500?210:320,right=24,n=d.dates.length,x=i=>left+i/(n-1)*(W-left-right),y=k=>16+H-(k-lo)/(hi-lo)*H;
+  const boundary=d.oos_start?d.dates.findIndex(day=>day>d.oos_start):-1;
+  const cut=boundary>0?x(boundary-.5):null;
   const within=range=>range==='OOS'?!!d.oos_start:rangeFits(d.bounds.start,d.bounds.end,range);
   const ends=lines.filter(l=>l.key).map(l=>({l,at:y(l.y.at(-1))})).sort((a,b)=>a.at-b.at);
   // Numbers at the line ends are pushed apart so none covers another.
@@ -265,6 +267,7 @@ function paintCompareChart(){
     <div class="row presets">${['1M','3M','6M','1Y','3Y','OOS','All'].filter(within).map(r=>button(v.range===r,`loadCompare(viewSerial,'${r}')`,r==='All'?tr('All','全部'):r==='OOS'?tr('OOS','样本外'):r,r==='OOS'?tr('After the design cut-off of every strategy, ','所有策略的样本外分界日之后，')+d.oos_start:'')).join('')}</div></div>
     <div class="walletRead"></div><svg viewBox="0 0 ${W} ${H+48}" role="img" aria-label="${tr('Results over the same days','相同日期内的走势对比')}">
     ${ticks.map((t,i)=>`<path stroke="${Math.abs(t)<1e-9?'var(--edge)':'var(--line)'}" d="M${left} ${y(t).toFixed(1)}H${W-right}"/><text x="0" y="${(y(t)+5).toFixed(1)}">${marks[i]}</text>`).join('')}
+    ${cut===null?'':`<rect x="${cut}" y="16" width="${W-right-cut}" height="${H}" fill="var(--teal)" opacity=".08"/><path class="oosMark" d="M${cut} 16v${H}" stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4"/><text x="${Math.min(W-right-84,Math.max(left,cut-35))}" y="12">${d.oos_start}</text>`}
     ${[...lines].reverse().map(l=>`<path fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" ${l.key?'':'stroke-dasharray="5 4"'} d="${l.y.map((k,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(k).toFixed(1)).join('')}"/>`).join('')}
     ${ends.map(e=>`<circle cx="${W-10}" cy="${e.at.toFixed(1)}" r="8" fill="${e.l.color}"/><text class="slotText" x="${W-10}" y="${(e.at+4).toFixed(1)}" text-anchor="middle">${e.l.label}</text>`).join('')}
     <path class="at" stroke="var(--ink)" stroke-dasharray="3 4"/>

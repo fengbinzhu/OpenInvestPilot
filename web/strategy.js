@@ -403,7 +403,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
     </div>
     <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 ${-headroom} 800 ${65+H+headroom}" style="width:100%;cursor:crosshair;display:block">
     ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${24+H-H*r}H780"/><text fill="currentColor" x="0" y="${24+H-H*r}" dy=".35em">${(lo+(hi-lo)*r).toFixed(2)}</text>`).join('')}
-    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${x(boundary-.5)}" text-anchor="${boundary>curve.length/2?'end':'start'}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
+    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path class="oosMark" stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${x(boundary-.5)}" text-anchor="${boundary>curve.length/2?'end':'start'}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
     ${curve.length===1?`<circle cx="72" cy="${y(curve[0].nav)}" r="4" fill="var(--teal)"/><circle cx="72" cy="${y(curve[0].benchmark)}" r="4" fill="#a277e3"/>`:''}
     <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".16"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient></defs>
     <polygon fill="url(#area)" points="72,${24+H} ${line('nav')} ${x(curve.length-1)},${24+H}"/>

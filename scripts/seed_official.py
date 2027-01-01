@@ -41,6 +41,11 @@ async def install(args):
     from oip.projects import seed
 
     try:
+        if args.refresh_oos:
+            from oip.library import refresh_boundaries
+
+            print(f"Republished {await refresh_boundaries()} official results")
+            return
         count = await seed(args.source, args.manifest, fixtures=args.fixtures)
         print(f"Registered {count} strategies")
     finally:
@@ -57,7 +62,14 @@ if __name__ == "__main__":
     parser.add_argument(
         "--check", action="store_true", help="Inspect without installing"
     )
+    parser.add_argument(
+        "--refresh-oos",
+        action="store_true",
+        help="Update installed official results without importing code",
+    )
     args = parser.parse_args()
+    if args.refresh_oos and (args.source or args.fixtures or args.check):
+        parser.error("Use --refresh-oos alone")
     if args.manifest and not args.source:
         parser.error("--manifest requires --source")
     try:

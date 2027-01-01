@@ -1,11 +1,12 @@
 """The catalogue importer works on disposable sources, never editing the originals."""
 
 from dataclasses import replace
+from datetime import date
 
 from oip.api.handlers import strategies
 from oip.catalog import CATALOG, FEATURED
 from oip.db import Project, Session, Version
-from oip.library import inspect_library, seed_library
+from oip.library import inspect_library, refresh_boundaries, seed_library
 from sqlalchemy import func, select
 
 EXAMPLE = """from aqtrader import Strategy
@@ -67,7 +68,8 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         assert by_id[edited].summary == "Custom text"
         assert by_id[edited].tags == ["Custom tag"]
         assert all(
-            v.oos_start is None and v.profile_draft and v.restricted for v in versions
+            v.oos_start == date(2026, 1, 1) and v.profile_draft and v.restricted
+            for v in versions
         )
         assert all(v.standard_start.isoformat() == "2021-01-01" for v in versions)
         assert sum(v.market == "AShare" for v in versions) == 18
@@ -77,6 +79,18 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         )
         assert (await db.get(Project, "trend")).withdrawn
         assert (await db.get(Version, old_id)).engine == "akquant"
+    async with Session.begin() as db:
+        legacy = await db.get(Version, old_id)
+        legacy.oos_start = date(2023, 10, 1)
+        for v in await db.scalars(select(Version).where(Version.locked)):
+            v.oos_start = None
+    assert await refresh_boundaries() == 0  # No closes published yet.
+    async with Session() as db:
+        assert (await db.get(Version, old_id)).oos_start == date(2023, 10, 1)
+        assert all(
+            v.oos_start == date(2026, 1, 1)
+            for v in await db.scalars(select(Version).where(Version.locked))
+        )
     visible = await strategies()
     assert all(v["signal_type"] == CATALOG[v["id"]].signal_type for v in visible)
     featured = sorted(

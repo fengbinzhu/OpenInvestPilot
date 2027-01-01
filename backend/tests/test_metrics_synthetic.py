@@ -51,6 +51,18 @@ def test_oos_boundary():
     assert after(None) is None
 
 
+def test_new_year_uses_last_close_only_as_base():
+    base = {"date": "2025-12-31", "nav": 2, "benchmark": 1.5, "opening_nav": 1.0}
+    first = {"date": "2026-01-05", "nav": 2.1, "benchmark": 1.53}
+    before = summarize([base, first], [], 1000, {}, 0, None)
+    after = summarize([base, first], [], 1000, {}, 0, "2026-01-01")
+    assert before["full"] == after["full"]
+    assert after["oos"]["observations"] == 1
+    assert after["oos"]["cumulative"] == pytest.approx(0.05)
+    assert after["oos"]["excess"] == pytest.approx(0.03)
+    assert summarize([base], [], 1000, {}, 0, "2026-01-01")["oos"] is None
+
+
 def test_calendar_returns_and_constant_benchmark():
     dates = ["2023-02-28", "2023-11-29", "2024-01-29", "2024-02-29"]
     result = period(

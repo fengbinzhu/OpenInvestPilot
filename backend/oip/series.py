@@ -1,5 +1,6 @@
 """One engine run per immutable input tuple, shared across daily consumers."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from oip.engine import fees
 from oip.engine.bundle import LEGACY, engine_hash, options
 from oip.errors import clean
 from oip.isolation import environment
-from oip.metrics import present, range_metrics, summarize
+from oip.metrics import out_of_sample, present, range_metrics, summarize
 
 
 def key(*values):
@@ -152,6 +153,42 @@ class Series:
             snapshot=snapshot,
             signal=signal,
         )
+
+
+async def republish_boundary(db, version):
+    """Publish a new pointer. Keep the original close, ledger and fills immutable."""
+    from oip.db import Close, Shared
+
+    pointer = await db.get(Shared, version.id, with_for_update=True)
+    if not pointer:
+        return False
+    old = await db.get(Close, pointer.close_id)
+    boundary = version.oos_start.isoformat() if version.oos_start else None
+    if old.metrics.get("oos_start") == boundary:
+        return False
+    stamp = old.day.isoformat()
+
+    def calculate():
+        curve = [p for p in read(old.series_ref, "curve") if p["date"] <= stamp]
+        if not curve or curve[-1]["date"] != stamp:
+            raise ValueError("Published curve does not contain the closing day")
+        return out_of_sample(curve, boundary)
+
+    oos = await asyncio.to_thread(calculate)
+    updated = Close(
+        id=key(old.series_ref, stamp, boundary),
+        version_id=version.id,
+        day=old.day,
+        series_ref=old.series_ref,
+        cash=old.cash,
+        metrics=dict(old.metrics, oos_start=boundary, oos=oos),
+        snapshot=old.snapshot,
+        signal=old.signal,
+    )
+    await db.merge(updated)
+    await db.flush()
+    pointer.close_id = updated.id
+    return True
 
 
 def payload(close, day=None, start=None):

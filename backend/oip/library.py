@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -13,6 +14,8 @@ from oip.catalog import CATALOG
 from oip.config import ROOT, strategy_dir
 from oip.engine.bundle import MARKETS
 from oip.strategy import validate_strategy
+
+OFFICIAL_OOS = date(2026, 1, 1)
 
 
 def libraries():
@@ -70,7 +73,7 @@ def stage_library(temp):
                 {
                     "standard_start": "2021-01-01",
                     "profile_draft": True,
-                    "oos_start": None,
+                    "oos_start": OFFICIAL_OOS.isoformat(),
                     "summary": listing.summary,
                     "tags": listing.tags,
                 }
@@ -102,6 +105,34 @@ def refresh_listing(version, listing):
             version.summary = listing.summary
         if version.tags == defaults.get("tags"):
             version.tags = listing.tags
+
+
+async def apply_boundary(db, version):
+    from oip.series import republish_boundary
+
+    version.oos_start = OFFICIAL_OOS
+    return await republish_boundary(db, version)
+
+
+async def refresh_boundaries():
+    """Update only the current official editions, without importing any source."""
+    from oip.api.handlers import visible
+    from oip.db import Project, Session
+
+    async with Session.begin() as db:
+        rows = (
+            await db.execute(
+                visible(None).where(
+                    Project.official, Project.id.in_(CATALOG), Project.owner.is_(None)
+                )
+            )
+        ).all()
+        if len(rows) != len(CATALOG) or not all(v.locked for _, v in rows):
+            raise ValueError("Expected the complete, installed official catalogue")
+        changes = 0
+        for _, version in rows:
+            changes += await apply_boundary(db, version)
+        return changes
 
 
 async def seed_library():
@@ -152,6 +183,7 @@ async def seed_library():
                     project.withdrawn = False
                     version.locked = True
                     version.restricted = True
+                    await apply_boundary(db, version)
             return len(staged)
     finally:
         lock.release()

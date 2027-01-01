@@ -984,3 +984,56 @@ def test_scope_filters_and_navigation(site, browser_page):
     expect(find("#clearPilotFilters")).to_be_hidden()
     expect(find("#pilotRows .planname")).to_have_count(2)
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+def test_oos_cohorts_and_markers(site, browser_page):
+    url, _ = site
+    p = browser_page
+    cutoff = "2025-03-04"
+
+    def update(item):
+        metrics = item["metrics"]
+        metrics.update(
+            oos_start=cutoff,
+            min_oos_observations=1,
+            oos=dict(metrics["full"], start=cutoff, observations=8),
+        )
+
+    def listing(route):
+        data = route.fetch().json()
+        for index, item in enumerate(data):
+            result = item["shared"]
+            update(result)
+            result["snapshot"]["benchmark"] = f"distinct-{index}"
+            result["snapshot"]["market_sha256"] = str(index)
+        route.fulfill(json=data)
+
+    def shared(route):
+        data = route.fetch().json()
+        update(data)
+        route.fulfill(json=data)
+
+    def compare(route):
+        data = route.fetch().json()
+        data["oos_start"] = cutoff
+        route.fulfill(json=data)
+
+    p.route("**/api/strategies", listing)
+    p.route("**/api/strategies/*/shared", shared)
+    p.route("**/api/comparison?*", compare)
+    p.goto(url + "/#Explore")
+    section = p.locator("#pilotRows .cohort")
+    expect(section).to_have_count(1)
+    expect(section).to_contain_text(cutoff)
+    section.locator("[data-tip]").focus()
+    expect(p.locator("#hint")).to_contain_text("own benchmark")
+    expect(p.locator(".miniCell .oosMark")).to_have_count(2)
+    p.evaluate(
+        "pilotCatalog[0].shared.metrics.initial_cash+=100; $('pilotSearch').dispatchEvent(new Event('input'))"
+    )
+    expect(section).to_have_count(2)
+    p.goto(url + "/#A-Shares/trend")
+    expect(p.locator("#navPlot .oosMark")).to_have_count(1)
+    p.goto(url + "/#Compare/s:trend,s:rotation")
+    expect(p.locator("#compareChart .oosMark")).to_have_count(1)
+    expect(p.locator("#compareChart")).to_contain_text(cutoff)

@@ -34,7 +34,7 @@ from oip.engine.bundle import LEGACY
 from oip.market import current_market, publication_status
 from oip.metrics import present
 from oip.permissions import protected
-from oip.series import Series, payload
+from oip.series import payload, republish_boundary
 
 
 def iso(value):
@@ -173,17 +173,7 @@ async def profile(id, user, body, **kwargs):
         if old_range != (version.standard_start, version.standard_end):
             await db.execute(delete(Shared).where(Shared.version_id == version.id))
         elif previous != version.oos_start:
-            pointer = await db.get(Shared, version.id)
-            if pointer:
-                current = await db.get(Close, pointer.close_id)
-
-                def refresh():
-                    return Series(current.series_ref).close(version, current.day)
-
-                updated = await asyncio.to_thread(refresh)
-                await db.merge(updated)
-                await db.flush()
-                pointer.close_id = updated.id
+            await republish_boundary(db, version)
         return await describe(db, user, project, version)
 
 

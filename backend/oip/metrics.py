@@ -110,6 +110,18 @@ def period(points):
     }
 
 
+def out_of_sample(curve, cutoff):
+    """Use the closing valuation on or before the cutoff as the denominator."""
+    if not cutoff:
+        return None
+    index = bisect_right([p["date"] for p in curve], cutoff)
+    if not index:
+        return period(curve)
+    # Even if the base is the first trading day, exclude its opening return.
+    base = {k: v for k, v in curve[index - 1].items() if k != "opening_nav"}
+    return period([base, *curve[index:]])
+
+
 def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
     full = period(curve)
     if len(curve) == 1 and "opening_nav" not in curve[0]:
@@ -122,11 +134,6 @@ def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
             "max_drawdown": 0.0,
             "sharpe": None,
         }
-    oos = None
-    if oos_start:
-        # The last close on or before finalization is only a base, not an OOS return.
-        index = bisect_right([p["date"] for p in curve], oos_start)
-        oos = period(curve[max(0, index - 1) :])
     average = mean(p["nav"] for p in curve) * cash
     cost = sum(t["fee"] + t["slippage"] for t in trades)
     volume = sum(abs(t.get("quantity", 0) * t.get("price", 0)) for t in trades)
@@ -149,6 +156,6 @@ def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
         "oos_start": oos_start,
         "min_oos_observations": MIN_OOS,
         "full": full,
-        "oos": oos,
+        "oos": out_of_sample(curve, oos_start),
         **{k: full[k] for k in ("cumulative", "excess", "max_drawdown", "sharpe")},
     }
