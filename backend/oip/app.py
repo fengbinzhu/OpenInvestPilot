@@ -70,6 +70,17 @@ api.add_url_rule("/", endpoint="home", view_func=index, methods=["GET"])
 async def app(scope, receive, send):
     if scope["type"] == "http":
         headers = dict(scope["headers"])
+        if scope["method"] in {"GET", "HEAD"} and scope["path"] in {
+            "/privacy",
+            "/terms",
+        }:
+            return await FileResponse(
+                ROOT / "web" / (scope["path"][1:] + ".html"),
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )(scope, receive, send)
         if scope["path"].startswith("/web/"):
 
             async def fresh(message):

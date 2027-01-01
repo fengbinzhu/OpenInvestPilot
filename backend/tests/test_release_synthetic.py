@@ -53,6 +53,9 @@ async def test_page_files():
         # Only the signed confirmation page needs this script.
         assert "/web/unsubscribe.js" not in files
         files.append("/web/unsubscribe.js")
+        documents = ["/web/privacy.html", "/web/terms.html", "/web/document.js"]
+        assert set(documents).isdisjoint(files)
+        files.extend(documents)
         # Market code and its charting library stay off the initial page.
         markets = [
             "/web/markets.js",
@@ -73,6 +76,7 @@ async def test_page_files():
 
         types = {
             "css": "text/css",
+            "html": "text/html",
             "js": "text/javascript",
             "svg": "image/svg+xml",
             "woff2": "font/woff2",

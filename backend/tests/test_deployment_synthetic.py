@@ -129,6 +129,7 @@ def nginx(tmp_path, tls):
             .replace("/dev/stdout", f"{tmp_path}/access.log")
             .replace("/dev/stderr", f"{tmp_path}/error.log")
             .replace("/etc/nginx/mime.types", types)
+            .replace("/usr/share/nginx/html", str(DEPLOY.parent))
             .replace("/certs/", f"{tmp_path}/")
             .replace("api:8000", f"127.0.0.1:{upstream.server_port}")
             .replace("listen 8080", f"listen 127.0.0.1:{http_port}")

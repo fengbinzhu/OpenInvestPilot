@@ -38,6 +38,7 @@ def world(monkeypatch):
 
     def answer(request):
         host = request.url.host
+        state.setdefault("routes", []).append((request.method, host, request.url.path))
         if host == "api.github.com":
             assert request.headers["authorization"] == "Bearer secret-token"
             login = {"id": int(state["who"]), "login": state["login"]}
@@ -77,6 +78,46 @@ async def visit(c, world, provider, code="ok", path=None, **change):
     r = await c.get(f"/api/auth/{provider}/callback", params=back)
     assert r.status_code == 303 and "oip_flow=" in r.headers["set-cookie"]
     return r.headers["location"].split("=")[1]
+
+
+async def test_google_disclosure_matches_scope_and_stored_identity(world):
+    """Even unsolicited profile claims must not populate the local account."""
+    world["claims"] = {
+        "name": "Unrequested profile",
+        "email": "unused@example.invalid",
+        "email_verified": True,
+        "picture": "https://example.invalid/unused",
+    }
+    world["who"] = "synthetic-google-subject"
+    async with client() as c:
+        start = await c.post("/api/auth/google/start")
+        assert start.status_code == 200
+        target = urlsplit(start.json()["url"])
+        assert target.hostname == "accounts.google.com"
+        query = parse_qs(target.query)
+        assert query["scope"] == ["openid"]
+        assert query.get("include_granted_scopes") != ["true"]
+        world["nonce"] = query["nonce"][0]
+        finish = await c.get(
+            "/api/auth/google/callback",
+            params={"state": query["state"][0], "code": "ok"},
+        )
+        assert finish.headers["location"].endswith("login=new")
+        assert world["routes"] == [("POST", "oauth2.googleapis.com", "/token")]
+        me = (await c.get("/api/me")).json()
+        assert not me.get("email") and me["name"] != "Unrequested profile"
+        async with Session() as db:
+            identity = await db.get(Identity, ("google", world["who"]))
+            assert identity is not None
+            assert set(Identity.__table__.columns.keys()) == {
+                "provider",
+                "subject",
+                "created",
+                "user_id",
+            }
+            local = await db.get(User, identity.user_id)
+            assert local.email is None and local.nickname != "Unrequested profile"
+            assert "unused" not in local.username
 
 
 async def test_every_provider_signs_in(world):

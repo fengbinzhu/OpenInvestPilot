@@ -105,7 +105,10 @@ function render(){
   $('account').className=name?'user':'guest';
   $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
   $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
-  $('footLinks').innerHTML=find('header .brand').outerHTML+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
+  $('footLinks').innerHTML=find('header .brand').outerHTML+
+    `<a href="/terms">${ic('doc')}${tr('Terms','使用条款')}</a>
+     <a href="/privacy">${ic('shield')}${tr('Privacy','隐私说明')}</a>
+     <button class="sb" onclick="go('Feedback')">${ic('chat')}${tr('Feedback','反馈')}</button>`;
   $('account').title=name||'Log in · 登录';
   $('searchToggle').innerHTML=ic('search');paintBell();paintBasket();
   const remote=page!=='Home';
@@ -126,7 +129,7 @@ function render(){
   if(page==='Forum')return forumPage(serial);
   if(page==='Compare')return comparePage(serial);
   if(page==='Notifications')return inboxPage(serial);
-  if(page==='Terms'||page==='Privacy'){$('app').innerHTML=legalPage(page);return}
+  if(page==='Terms'||page==='Privacy')return legalPage(page,serial);
   if(remote)return livePage(serial);
   $('app').innerHTML=landing();
   initScene();featured(serial);

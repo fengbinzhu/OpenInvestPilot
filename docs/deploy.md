@@ -166,3 +166,10 @@ tools/test-mail.sh preview-mail.env
 - 先完成当日策略发布，按数据库已发布日期建图表。自动构建会避开北京时间 18:20–19:25，在下次轮询时补齐。手动构建也请避开该时段。使用当前环境的 Compose 命令前缀 `dc`，在正常发布后可运行 `dc run --rm --no-deps daily python -m oip.charts.build`。后续由 19:30 的发布流程在策略事务完成并释放锁后增量追加。失败保持旧版，下一轮 watch 重试。
 - 首次构建和增量文件按标的索引。新文件逐块做 SHA-256 校验，旧文件的文件号或时间戳有变化时重新核对摘要。双市场全部写完并校验后原子切换 `CURRENT`，前一版本保留。`dc run --rm --no-deps daily python -m oip.charts.build --verify` 核对全部文件摘要。修复上游历史、变更列顺序或恢复数据库后，可用 `--rebuild` 重建。预留空间同时容纳新旧数据。
 - `GET /api/health` 中 `charts.status` 为 `ready`、`behind` 或 `unavailable`，`charts.asof` 是可读快照日期。图表单独降级，基础站点与策略仍可用。未完成发布的日期不会返回。网络接入仅有本站的 `/api/markets` 与 `/api/markets/{symbol}/bars`。页面按需加载本地 Lightweight Charts 5.4.0，许可与校验值位于 `web/vendor/lightweight-charts-5.4.0/`。
+
+
+### 公开审核页面
+
+首页 `/` 的用途和隐私链接、隐私说明 `/privacy` 及使用条款 `/terms` 无需登录，关闭脚本也能阅读。两份正文维护在 `web/privacy.html` 和 `web/terms.html`，每份都有中英文。站内旧链接 `/#Privacy` 与 `/#Terms` 读取同一份 HTML。修改正文后请按 `web/fonts/README.md` 更新中文字体。
+
+正式站启用后，可在 Google 登录审核中分别填写 `https://openinvestpilot.ai/`、`https://openinvestpilot.ai/privacy` 和 `https://openinvestpilot.ai/terms`。请用未登录浏览器关闭 JavaScript 检查页面，并核对反向代理返回 HTML 正文和 HTTP 200。Google 登录目前只请求 `openid`，关联身份只取 `sub`，不申请 Gmail 读取权限。第三方登录权限变更时需同步更新中英文说明并重新核验同意页。

@@ -1940,3 +1940,33 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
  header #nav button{min-width:0;width:100%;white-space:nowrap;font-size:clamp(10px,3.06vw,12px);letter-spacing:0}
 }
 @media print{.instrumentLink{text-decoration:none}}
+
+
+/* Public documents and the home page when scripting is unavailable. */
+footer .foot a{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--muted);text-decoration:none}
+footer .foot a:hover,footer .foot a:focus-visible,.docBar a:hover,.docBar a:focus-visible{color:var(--blue);text-decoration:underline;text-underline-offset:.2em}
+body:has(.basicHome){padding-bottom:0}
+body:has(.basicHome) header :is(#nav,.utilities){display:none}
+body:has(.basicHome) header .brand{pointer-events:none}
+.basicHome{max-width:720px;padding:clamp(28px,9svh,88px) 0}
+.basicHome h1,.publicDoc h1{font:var(--semibold) var(--page-size)/1.2 var(--display);margin:0 0 16px}
+.basicHome p{font-size:var(--fs-md);color:var(--fg);margin:18px 0;line-height:1.8}
+.documentPage body{padding:0;display:flex;flex-direction:column;min-height:100svh}
+.documentPage body>main{flex:1;margin:18px auto}
+.documentPage .docBar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:920px}
+.docBar .brand{font:var(--semibold) clamp(15px,3vw,19px) var(--sans);letter-spacing:-.035em;color:var(--ink)}
+.docBar a{color:var(--muted);text-decoration:none;font-size:var(--fs-sm)}
+.docLanguages{gap:0;padding:3px;background:var(--ghost);border-radius:22px}
+.docLanguages a{padding:6px 12px;border-radius:18px}
+.docLanguages [aria-current]{background:var(--paper);color:var(--ink)}
+.documentPage footer{padding:20px 0}
+.publicDoc{counter-reset:clause;scroll-margin-top:var(--h)}
+.publicDoc section{grid-template-columns:36px minmax(0,1fr);gap:4px 14px;counter-increment:clause}
+.publicDoc section::before{content:counter(clause,decimal-leading-zero);grid-row:1/3;font-size:var(--fs-sm);font-variant-numeric:tabular-nums;line-height:1.8;color:var(--blue)}
+.publicDoc section h2{font:var(--semibold) var(--fs-md)/1.45 var(--sans);margin:0}
+.publicDoc section p{color:var(--fg)}
+@media(max-width:480px){
+ .publicDoc section{grid-template-columns:22px minmax(0,1fr);gap:5px 8px}
+ .docLanguages a{font-size:var(--fs-xs);padding-inline:9px}
+ .basicHome h1{font-size:26px}
+}
