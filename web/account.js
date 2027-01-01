@@ -226,6 +226,11 @@ async function auth(create=false,notice=''){
     pending.lastElementChild.querySelector('button').onclick=()=>auth(create,notice);
   }
 }
+function nicknameError(err){
+  return err.data?.code==='reserved_nickname'
+    ?tr('That name is reserved. Choose another nickname.','该昵称为保留名称，请换一个。')
+    :tr('Avoid email addresses, email prefixes and control characters.','昵称请勿包含邮箱、邮箱前缀或控制字符。');
+}
 function authError(err){
   const field=err.data?.field||'';
   if(err.status===429)return tr('Too many attempts. Try again later.','操作过于频繁，请稍后重试。');
@@ -234,7 +239,7 @@ function authError(err){
   return ({
     email:tr('Enter a valid email address.','请填写有效的邮箱地址。'),
     code:tr('Invalid or expired code. Try again or request a new one.','验证码有误或已过期，请重试或重新发送。'),
-    nickname:tr('Choose a nickname without an email address or email prefix.','昵称请勿包含邮箱或邮箱前缀。'),
+    nickname:nicknameError(err),
     password:tr('Incorrect current password.','当前密码不正确。')
   })[field]||tr('Could not complete the request. Try again later.','未能完成操作，请稍后重试。');
 }

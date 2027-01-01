@@ -96,13 +96,16 @@ function mediaBox(p){
   const one=list.length===1&&list[0].width&&list[0].height?Math.min(2.4,Math.max(.8,list[0].width/list[0].height)):0;
   return `<div class="shots n${list.length}" ${one?`style="aspect-ratio:${one};max-width:${Math.round(520*one)}px"`:''}>${list.map((m,i)=>`<button type="button" class="sb" data-shot="${i}" aria-label="${tr('View image','查看图片')} ${i+1}"><img src="${esc(src(m))}" alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`;
 }
+function authorBadge(post){
+  return post.admin===true?`<small class="adminBadge">${tr('Admin','管理员')}</small>`:'';
+}
 function postCard(p,view='list'){
   // An own reply in My posts stands alone, with the post it answers above it.
   const name=p.name||p.username,open=view==='list'||view==='brief',up=p.parent,nested=view==='reply'||up;
   const count=n=>`<span>${n||''}</span>`;
   return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(up?.id||p.id)}"`:''}>${face(p.username,p.name)}<div>
-    <div class="by"><b class="username">${esc(name)}</b>${p.name&&p.name!==p.username?`<span class="username">@${esc(p.username)}</span>`:''}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
-    ${up?`<small class="above">${ic('reply')}<b class="username">${esc(up.name||'@'+up.username)}</b><span class="strategyName">${esc(up.text)||tr('Media','图片或音视频')}</span></small>`:''}${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
+    <div class="by"><b class="username">${esc(name)}</b>${authorBadge(p)}${p.name&&p.name!==p.username?`<span class="username">@${esc(p.username)}</span>`:''}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
+    ${up?`<small class="above">${ic('reply')}<b class="username">${esc(up.name||'@'+up.username)}</b>${authorBadge(up)}<span class="strategyName">${esc(up.text)||tr('Media','图片或音视频')}</span></small>`:''}${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
     ${view==='brief'?'':p.strategies.filter(s=>s.id).slice(0,2).map(s=>strategyQuote(s.id)).join('')}
     <div class="acts">${nested?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
      <button class="sb like ${p.liked?'on':''}" data-like="${esc(p.id)}" aria-pressed="${p.liked}" title="${tr('Like','点赞')}" aria-label="${tr('Like','点赞')} ${p.likes}">${ic('heart')}${count(p.likes)}</button>
@@ -287,7 +290,7 @@ function nameDialog(then){
     try{
       account=await api('/me/name',{name:$('nickname').value});
       d.close();then();
-    }catch(err){$('nameErr').textContent=err.status===400?tr('Use a nickname without email details or special control characters.','昵称请勿包含邮箱信息或控制字符。'):err.message}
+    }catch(err){$('nameErr').textContent=err.status===400?nicknameError(err):err.message}
   };
   if(!d.open)d.showModal();
   $('nickname').focus();

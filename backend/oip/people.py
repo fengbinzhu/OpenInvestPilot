@@ -1,6 +1,7 @@
 """Internal identifiers and public names are separate from sign-in addresses."""
 
 import hashlib
+import re
 import secrets
 import unicodedata
 
@@ -29,7 +30,37 @@ def discloses_address(name, email):
     return bool(local and (label == local or len(local) >= 3 and local in label))
 
 
-def nickname(value, email=None):
+class ReservedNickname(ValueError):
+    pass
+
+
+def reserved(value):
+    # Match the visible letters across case, width, punctuation and joiners.
+    # Do not treat an innocent inner substring (e.g. badminton) as a role.
+    label = unicodedata.normalize("NFKD", value).casefold()
+    letters = "".join(c for c in label if c.isalnum())
+    return (
+        any(
+            tag in letters
+            for tag in (
+                "官方",
+                "管理员",
+                "管理員",
+                "openinvestpilot",
+                "administrator",
+                "official",
+            )
+        )
+        or any(
+            re.search(r"(?<![a-z])(?:admin|oip)(?![a-z])", text)
+            for text in (label, letters)
+        )
+        or letters.endswith("admin")
+        or letters.startswith("admin")
+    )
+
+
+def nickname(value, email=None, *, admin=False):
     name = " ".join(value.split())
     if (
         discloses_address(name, email)
@@ -37,14 +68,20 @@ def nickname(value, email=None):
         or (name and not any(unicodedata.category(c)[0] in "LNPS" for c in name))
     ):
         raise ValueError("Invalid nickname")
+    if not admin and reserved(name):
+        raise ReservedNickname
     return name or None
 
 
-def public_identity(username, name, email):
+def public_identity(username, name, email, *, admin=False):
     """Protect legacy handles too, including names set before linking an email."""
-    if name and discloses_address(name, email):
+    if name and (discloses_address(name, email) or (not admin and reserved(name))):
         name = None
-    if automatic(username) or discloses_address(username, email):
+    if (
+        automatic(username)
+        or discloses_address(username, email)
+        or (not admin and reserved(username))
+    ):
         handle = "用户" + hashlib.sha256(username.encode()).hexdigest()[:6].upper()
         return {"username": handle, "name": name or handle}
     return {"username": username, "name": name}

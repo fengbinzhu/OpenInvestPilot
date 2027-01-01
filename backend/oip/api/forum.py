@@ -44,6 +44,7 @@ def posts(user):
             Post,
             User.username,
             User.nickname,
+            User.is_admin,
             User.email,
             replies.correlate(Post).scalar_subquery().label("replies"),
             people.correlate(Post).scalar_subquery().label("people"),
@@ -87,7 +88,8 @@ async def render(db, user, rows):
             "parent_id": r.Post.parent_id,
             "text": r.Post.text,
             "created": r.Post.created.isoformat() + "Z",
-            **public_identity(r.username, r.nickname, r.email),
+            **public_identity(r.username, r.nickname, r.email, admin=r.is_admin),
+            "admin": r.is_admin,
             "replies": r.replies,
             "likes": r.likes,
             "liked": bool(r.liked),
@@ -116,6 +118,7 @@ async def own(user, replies=False, offset=0):
                     author.username.label("above_username"),
                     author.nickname.label("above_name"),
                     author.email.label("above_email"),
+                    author.is_admin.label("above_admin"),
                 )
             )
         else:
@@ -128,7 +131,13 @@ async def own(user, replies=False, offset=0):
                 item["parent"] = {
                     "id": r.above,
                     "text": r.above_text[:120],
-                    **public_identity(r.above_username, r.above_name, r.above_email),
+                    **public_identity(
+                        r.above_username,
+                        r.above_name,
+                        r.above_email,
+                        admin=r.above_admin,
+                    ),
+                    "admin": r.above_admin,
                 }
         return {"items": found, "next": offset + PAGE if len(rows) > PAGE else None}
 

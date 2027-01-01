@@ -31,7 +31,13 @@ from oip.db import (
     now,
     uid,
 )
-from oip.people import automatic, new_username, nickname, registration_open
+from oip.people import (
+    ReservedNickname,
+    automatic,
+    new_username,
+    nickname,
+    registration_open,
+)
 
 WIDGET = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
 VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
@@ -253,6 +259,12 @@ async def register(body, **kwargs):
         return {"detail": "Username required", "field": "username"}, 400
     try:
         name = nickname(body.get("nickname", ""), body.get("email"))
+    except ReservedNickname:
+        return {
+            "code": "reserved_nickname",
+            "field": "nickname",
+            "detail": "Reserved nickname",
+        }, 400
     except ValueError:
         return {"detail": "Invalid nickname", "field": "nickname"}, 400
     hashed = await asyncio.to_thread(hasher.hash, body["password"])

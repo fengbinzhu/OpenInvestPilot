@@ -37,7 +37,7 @@ from oip.engine.bundle import LEGACY, options
 from oip.errors import clean
 from oip.market import publication_status
 from oip.metrics import present, range_metrics
-from oip.people import automatic, nickname, public_identity
+from oip.people import ReservedNickname, automatic, nickname, public_identity
 from oip.permissions import ai_allowed, guest_scope, protected, readable, released
 from oip.projects import create
 from oip.strategy import check_params
@@ -120,7 +120,9 @@ async def authenticate(apikey, required_scopes=None):
 
 
 def profile(account):
-    visible = public_identity(account.username, account.nickname, account.email)
+    visible = public_identity(
+        account.username, account.nickname, account.email, admin=account.is_admin
+    )
     fields = {"username": account.username, "name": visible["name"]}
     if automatic(account.username):
         fields["automatic"] = True
@@ -195,7 +197,15 @@ async def rename(user, body, **kwargs):
     async with Session.begin() as session:
         account = await session.get(User, user)
         try:
-            account.nickname = nickname(body["name"], account.email)
+            account.nickname = nickname(
+                body["name"], account.email, admin=account.is_admin
+            )
+        except ReservedNickname:
+            return {
+                "code": "reserved_nickname",
+                "field": "nickname",
+                "detail": "Reserved nickname",
+            }, 400
         except ValueError:
             return {"detail": "Nickname contains unsupported characters"}, 400
         return profile(account)

@@ -392,3 +392,45 @@ def test_closed_registration_and_legacy_sign_in(
     expect(f("#account.user")).to_be_visible()
     assert p.request.get(url + "/api/me").ok
     assert bool(p.request.get(url + "/api/daily").json().get("admin")) == admin
+
+
+def test_reserved_nickname_and_forum_admin_label(site, browser_page, workspace):
+    url, _ = site
+    p = browser_page
+    creds = register(p, url)
+    p.goto(url + "/#Forum")
+    p.locator("#account").click()
+    p.locator("#modal .setting").filter(has_text="Nickname").locator(".rename").click()
+    p.fill("#nickname", "oPen Ｉnvest Pilot")
+    p.locator("#nameForm button").click()
+    expect(p.locator("#nameErr")).to_contain_text("reserved")
+    change_role(p, url, workspace, creds, True)
+    headers = {"X-OIP": "browser"}
+    assert (
+        p.request.post(
+            url + "/api/me/name", headers=headers, data={"name": "平台管理员"}
+        ).status
+        == 200
+    )
+    post = p.request.post(
+        url + "/api/posts", headers=headers, data={"text": "Hello"}
+    ).json()["id"]
+    assert (
+        p.request.post(
+            url + "/api/posts", headers=headers, data={"text": "Hi", "parent_id": post}
+        ).status
+        == 201
+    )
+    p.goto(url + "/#Forum/" + post)
+    p.reload()
+    badges = p.locator(".by .adminBadge")
+    expect(badges).to_have_text(["Admin", "Admin"])
+    p.set_viewport_size({"width": 360, "height": 800})
+    p.select_option("#language", "zh-CN")
+    expect(badges).to_have_text(["管理员", "管理员"])
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    change_role(p, url, workspace, creds, False)
+    p.reload()
+    expect(p.locator(".by")).to_have_count(2)
+    expect(p.locator(".post").first).not_to_contain_text("平台管理员")
+    expect(badges).to_have_count(0)

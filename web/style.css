@@ -1163,6 +1163,8 @@ button.chip:hover,.chip[aria-expanded=true]{border-color:var(--ink);color:var(--
 .by b{color:var(--ink);font-size:var(--fs-md)}
 .by b,.by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .by time{flex:none}
+.adminBadge{display:inline-block;flex:none;padding:2px 7px;border-radius:12px;background:var(--tint);color:var(--blue);font:var(--medium) var(--fs-xs)/1.4 var(--sans)}
+.post .above b{overflow:hidden;text-overflow:ellipsis}
 .post p{margin:4px 0 0;font-size:var(--fs-md);line-height:1.65;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .post[data-open] p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:10;overflow:hidden}
 .post.brief p{-webkit-line-clamp:4;font-size:var(--fs-md)}

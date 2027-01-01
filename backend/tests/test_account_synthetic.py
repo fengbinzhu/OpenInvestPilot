@@ -660,7 +660,14 @@ async def test_mail_registration_hides_identifiers_and_masks_legacy_handles(
         local = "hidden" + uid()[:10]
         email = local + "@mail.example.org"
         data = await get_code(a, fake, email)
-        for nickname in (email, local.upper(), "@" + local, "bad\u202econtrol"):
+        for nickname in (
+            email,
+            local.upper(),
+            "@" + local,
+            "bad\u202econtrol",
+            "Open Ｉnvest Pilot",
+            "管 理 员",
+        ):
             result = await a.post(
                 "/api/auth/register",
                 json={

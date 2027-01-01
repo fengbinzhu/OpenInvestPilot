@@ -168,3 +168,66 @@ async def test_long_thread_and_own_totals(monkeypatch):
         assert (await a.post(f"/api/posts/{id}/delete")).status_code == 200
         totals = {"posts": 0, "replies": 0, "likes": 0}
         assert (await b.get(mine)).json() == totals
+
+
+async def test_reserved_names_and_author_badges_track_current_role():
+    async with client() as a, client() as b:
+        credentials = await register(a)
+        await register(b)
+        for name in (
+            "官 方",
+            "我是管理員",
+            "管\u200d理 员",
+            "admin",
+            "aＤｍ iＮ",
+            "Official 账户",
+            "OpenＩＮＶＥＳＴ Pilot",
+            "O.p.e.n-Investpilot",
+            "平台OIP",
+        ):
+            response = await a.post("/api/me/name", json={"name": name})
+            assert (
+                response.status_code == 400
+                and response.json()["code"] == "reserved_nickname"
+            )
+        assert (
+            await a.post("/api/me/name", json={"name": "Badminton"})
+        ).status_code == 200
+
+        async def update_role(enabled):
+            async with Session.begin() as db:
+                await db.execute(
+                    update(User)
+                    .where(User.username == credentials["username"])
+                    .values(is_admin=enabled)
+                )
+            await relogin(a, credentials)
+
+        await update_role(True)
+        assert (await a.post("/api/me/name", json={"name": "平台管理员"})).json()[
+            "name"
+        ] == "平台管理员"
+        post = (await a.post("/api/posts", json={"text": "Hello"})).json()["id"]
+        assert (
+            await b.post(
+                "/api/posts", json={"text": "hello", "parent_id": post, "admin": True}
+            )
+        ).status_code == 400
+        for caller in a, b:
+            assert (
+                await caller.post("/api/posts", json={"text": "hi", "parent_id": post})
+            ).status_code == 201
+        path = "/api/posts/" + post
+        for caller in a, b:
+            data = (await caller.get(path)).json()
+            assert data["post"]["admin"] is True
+            assert data["post"]["name"] == "平台管理员"
+            assert sorted(item["admin"] for item in data["replies"]) == [False, True]
+        mine = (await b.get("/api/posts/own?replies=true")).json()["items"][0]
+        assert mine["parent"]["admin"] and not mine["admin"]
+        await update_role(False)
+        for route in (path, "/api/posts", "/api/posts/own?replies=true"):
+            response = await b.get(route)
+            assert "平台管理员" not in str(response.json())
+            if "post" in response.json():
+                assert response.json()["post"]["admin"] is False
