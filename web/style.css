@@ -2011,3 +2011,6 @@ button.oipWaiting::after,.oipSpinner{content:"";display:inline-block;width:14px;
 button.oipWaiting::after{position:absolute;inset:0;margin:auto}
 @keyframes oipSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.oipLoad.visible:after{display:none}.oipSpinner,button.oipWaiting::after{animation:none}}
+
+/* Scriptless readers see both translations. With scripts the choice is known before layout. */
+html[data-doc-language="zh"] #en.publicDoc,html[data-doc-language="en"] #zh.publicDoc{display:none}

@@ -2,7 +2,18 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenInvestPilot · Strategies</title>
+<title>OpenInvestPilot</title>
+<script>
+// Resolve the first language before anything in the body can be painted.
+(()=>{
+  let saved;
+  try{saved=localStorage.getItem('oip-language')}catch{}
+  const root=document.documentElement;
+  root.lang=['en','zh-CN'].includes(saved)?saved:/^zh(?:-|$)/i.test(navigator.language)?'zh-CN':'en';
+  root.dataset.choosingLanguage='';
+})();
+</script>
+<style>html[data-choosing-language] :is(#language,footer){visibility:hidden}</style>
 <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
 <link rel="preload" href="/web/fonts/oip-sans-276b6357b023.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/web/fonts/fonts.css">
@@ -40,6 +51,7 @@
   const stuck=()=>{
     const app=document.getElementById('app');
     if(document.getElementById('nav').children.length||app.querySelector(':scope > :not(noscript)'))return;
+    delete document.documentElement.dataset.choosingLanguage;
     app.innerHTML='<div class="wrap stuck" role="alert"><p>The page did not finish loading.<br>页面没有加载完整。</p><button class="cta" onclick="location.reload()">Reload · 重新加载</button></div>';
   };
   addEventListener('error',e=>{if(e.target.tagName==='SCRIPT')stuck()},true);

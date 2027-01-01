@@ -55,7 +55,7 @@ const zh={
  "OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.":"本社区仅供投资者学习与交流。社区展示的策略、观点及收益数据仅供参考，不构成投资建议。回测与模拟交易结果均为模拟表现，过往业绩不保证未来收益。投资有风险，请独立判断，谨慎决策。",
  "Synthetic data":"模拟数据"
 };
-let currentLang=storage.getItem('oip-language')==='zh-CN'?'zh-CN':'en';
+let currentLang=document.documentElement.lang;
 const originals=new WeakMap(),fields=new WeakMap();
 function localized(value){
  const v=value.trim();if(!v)return value;
@@ -71,11 +71,11 @@ function localize(){
  const val=currentLang==='en'?src:localized(src);if(n.data!==val)n.data=val}
  for(const el of document.querySelectorAll('[placeholder]')){if(!fields.has(el))fields.set(el,el.placeholder);el.placeholder=currentLang==='en'?fields.get(el):localized(fields.get(el))}
 }
-async function setLanguage(lang){
+async function setLanguage(lang,manual=true){
   $('language').value=lang;
   currentLang=lang;
   document.documentElement.lang=lang;
-  storage.setItem('oip-language',lang);
+  if(manual)storage.setItem('oip-language',lang);
   localize();
   if(!viewSerial)return;
   if(['Home','Markets','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(page)){render();return}
@@ -96,7 +96,7 @@ async function setLanguage(lang){
     }
   }
 }
-$('language').value=currentLang;setLanguage(currentLang);
+setLanguage(currentLang,false);
 new MutationObserver(changes=>{
   // The chart is already localized. Moving the crosshair must not trigger
   // a full traversal of the page and the symbol directory on every frame.

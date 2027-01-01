@@ -164,6 +164,7 @@ async function render(){
     `<a href="/terms">${ic('doc')}${tr('Terms','使用条款')}</a>
      <a href="/privacy">${ic('shield')}${tr('Privacy','隐私说明')}</a>
      <button class="sb" onclick="go('Feedback')">${ic('chat')}${tr('Feedback','反馈')}</button>`;
+  delete document.documentElement.dataset.choosingLanguage;
   $('searchToggle').innerHTML=ic('search');paintBasket();
   const remote=page!=='Home';
   const target=remote?'#'+page.replace(' ','-')+(page==='Markets'?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';

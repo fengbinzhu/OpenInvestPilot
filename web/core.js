@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>(
 const storage={getItem(k){try{return localStorage.getItem(k)}catch{return null}},setItem(k,v){try{localStorage.setItem(k,v)}catch{}}};
 // Start the Chinese interface font with the first script. Titles can use
 // the same file as navigation while the separate serif face is arriving.
-if(storage.getItem('oip-language')==='zh-CN')document.fonts?.load('400 14px "OIP Han Sans"','首页').catch(()=>{});
+if(document.documentElement.lang==='zh-CN')document.fonts?.load('400 14px "OIP Han Sans"','首页').catch(()=>{});
 let page='Home',afterLogin=null;
 // Unknown is distinct from a confirmed signed-out session.
 let identityPending=true,identityFailed=false;
