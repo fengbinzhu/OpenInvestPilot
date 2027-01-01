@@ -327,11 +327,14 @@ def test_workflow(site, browser_page):
         )
         route.fulfill(json=strategies)
 
+    opened = []
+    p.on("request", lambda r: opened.append(r.url.split("?")[0].split("/")[-1]))
     p.route("**/api/strategies", directory_data)
     visit("Explore")
     trend = find("tr[onclick]").filter(has_text="Moving average")
     expect(trend).to_be_visible(timeout=15000)
     check_directory(p)
+    assert "shared" not in opened and "code" not in opened
     p.unroute("**/api/strategies", directory_data)
     password = secrets.token_hex(10)
     for create in (True, False):
@@ -441,9 +444,11 @@ def test_workflow(site, browser_page):
     visit("A-Shares/trend")
     find('[aria-label="Make private copy"]').first.click()
     expect(find(".s-row [aria-current=true]:visible")).to_be_visible()
+    assert "code" not in opened
     find('[data-do="mode:dev"]').click()
     editor = find("textarea.s-code")
     editor.fill(editor.input_value() + "\n# synthetic edit\n")
+    assert opened.count("code") == 1
     find(".s-memo").fill("synthetic revision")
     find('[data-do="saveRun"]:visible').first.click()
     expect(find("#modal")).not_to_be_visible()
@@ -702,9 +707,13 @@ def test_range_race_and_home_disclosure(site, browser_page):
     url, _ = site
     page = browser_page
     find = page.locator
+    paths = []
+    page.on("request", lambda r: paths.append(r.url.split("?")[0].split("/")[-1]))
     page.route("**/api/daily", lambda route: route.fulfill(json={"ai": True}))
     page.goto(url)
     check_colors(find("#demoBacktest"), "green", "red")
+    expect(find("#homeStrategies .thumb svg").first).to_be_visible()
+    assert "shared" not in paths and "code" not in paths
     order, labels = page.evaluate("""() => {
         const candidates=Array.from({length:8},(_,i)=>({
             id:'p'+i, name:'Z'+i, official:true, kind:'cross',

@@ -126,14 +126,14 @@ function myAccounts(w,papers,list){
     if(!p.asof)return `<article class="rowItem waiting">${id}<div class="cell wide">${p.closed?tr('Cancelled before it started','开始前已取消'):esc(p.error||(computing(p)?tr('Computing…','回放计算中…'):tr('Waiting for settlement','等待盘后结算')))}${p.amount==null?'':' · '+usd(p.amount,0)}</div>${p.closed||p.amount==null?'':`<div class="cell go">${iconButton('close',tr('Cancel and return the money','取消并退回资金'),`redeemPaper('${p.id}','',${p.amount})`)}</div>`}</article>`;
     const cash=p.amount==null?n=>whole(n):n=>usd(n,0),put=p.amount??p.initial_cash,value=p.amount==null?p.metrics.final_value??p.initial_cash*p.metrics.nav:p.value;
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip')){pilot='${p.id}';render()}">${id}
-      <div class="cell spark"><span data-path="/papers/${p.id}" data-change="${value-put}"></span></div>
+      <div class="cell spark">${miniature(p,value-put)}</div>
       ${rowCell(money[0],cash(value))}${rowCell(money[1],`<b class="${signed(value-put)}">${value>put?'+':''}${cash(value-put)}</b> <small class="${signed(value-put)}">${percentShort(value/put-1)}</small>`,'key')}${rowCell(money[2],cash(put))}
       ${rowCell(money[3],p.frozen||p.closed?'—':signalChips(p.signal))}<div class="cell go">${ic('arrow')}</div></article>`;
   };
   const followRow=v=>{
     const m=v.shared?.metrics,full=m?.full||m;
     return `<article class="rowItem" onclick="if(!event.target.closest('.tip'))showPilot('${v.id}')"><div class="sid">${tile(glyph(v))}<div class="identity"><button class="planname strategyName">${esc(v.name)}</button><small>${sourceName(v)} · ${universe(v)}</small></div></div>
-      ${m?`<div class="cell spark">${miniature(v,v.shared)}</div>${rowCell(labels[0],`<b class="${signed(full.cumulative)}">${percentShort(full.cumulative)}</b>`,'key')}${rowCell(labels[1],percentShort(full.max_drawdown))}${rowCell(tr('Sharpe','夏普比率'),metricShort('sharpe',full.sharpe))}${rowCell(labels[3],signalChips(v.shared.signal))}`:`<div class="cell wide">${tr('Awaiting close','等待盘后更新')}</div>`}
+      ${m?`<div class="cell spark">${miniature(v.shared)}</div>${rowCell(labels[0],`<b class="${signed(full.cumulative)}">${percentShort(full.cumulative)}</b>`,'key')}${rowCell(labels[1],percentShort(full.max_drawdown))}${rowCell(tr('Sharpe','夏普比率'),metricShort('sharpe',full.sharpe))}${rowCell(labels[3],signalChips(v.shared.signal))}`:`<div class="cell wide">${tr('Awaiting close','等待盘后更新')}</div>`}
       <div class="cell go">${followStar(v)}</div></article>`;
   };
   return `${portfolioNav(followed)}<section class="live" id="area-papers">${walletArea(w,papers,money,paperRow)}</section>
@@ -142,7 +142,7 @@ function myAccounts(w,papers,list){
 async function livePage(serial,quiet){
   if(!quiet&&!$('studio')&&!entering)$('app').textContent=tr('Loading…','加载中…');
   try{
-    const status=await api('/daily');
+    const [status,directory]=await Promise.all([api('/daily'),page==='Explore'?api('/strategies'):null]);
     if(serial!==viewSerial)return;
     if(feed?.admin&&!status.admin)dropPrivateCode();
     feed=status;
@@ -179,7 +179,7 @@ async function livePage(serial,quiet){
       else $('jobState').textContent=tr('No personal backtest yet. Run one in Studio.','尚无个人回测，请前往工作台运行。');
     }else{
       const own=page==='My Pilot';
-      const [list,papers,w]=await Promise.all([api('/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
+      const [list,papers,w]=await Promise.all([directory||api(own?'/strategies?signals=true':'/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
       if(serial!==viewSerial)return;
       pilotCatalog=list;
       const section=own&&openTab||find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);

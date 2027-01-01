@@ -69,7 +69,7 @@ function mentioned(text){
   for(const [name,id] of forum.picked)byName.set(name,id);
   return [...new Set(splitMentions(text,byName.keys()).filter(x=>x.name!==undefined).map(x=>x.name))].map(name=>({name,id:byName.get(name)}));
 }
-const curveOf=v=>v?.shared?`<span class="curve" data-path="/strategies/${esc(v.id)}/shared" data-change="${v.shared.metrics.full?.annualized??v.shared.metrics.cumulative??0}"></span>`:'';
+const curveOf=v=>v?.shared?`<span class="curve">${miniature(v.shared,v.shared.metrics.full?.annualized)}</span>`:'';
 function strategyQuote(id){
   const v=forum.catalog.find(x=>x.id===id);
   if(!v)return '';
@@ -414,7 +414,6 @@ async function loadMine(more){
     box.querySelector('.more')?.remove();
     box.insertAdjacentHTML('beforeend',got.items.filter(p=>!box.querySelector(`[data-post="${p.id}"]`)).map(p=>postCard(p)).join('')+(got.next==null?'':`<button type="button" class="sb more" onclick="this.disabled=true;loadMine(true)">${tr('Show more','加载更多')}</button>`));
     if(!box.children.length)box.innerHTML=`<p class="feedNote">${kind==='posts'?tr('You have not posted yet','你还没有发过帖子'):tr('You have not replied yet','你还没有回复过')}</p>`;
-    watchCurves();
   }catch(e){if(!stale())if(more){toast(e.message);box.querySelector('.more').disabled=false}else box.innerHTML=`<p class="feedNote">${esc(e.message)}</p>`}
 }
 // Offers newer posts instead of moving the page while someone reads.
@@ -474,7 +473,6 @@ async function forumPage(serial){
       if(!box.children.length)box.innerHTML=`<p class="feedNote">${tr('No replies yet','还没有回复')}</p>`;
       if(forum.focus)composerOf(id).querySelector('textarea').focus();
       forum.focus=false;
-      watchCurves();
       return;
     }
     if(forum.strategy){
@@ -490,7 +488,6 @@ async function forumPage(serial){
       box.insertAdjacentHTML('beforeend',items.filter(p=>!more||!seen.has(p.id)).map(p=>postCard(p)).join('')+(next==null?'':`<button class="sb more">${tr('Show more','加载更多')}</button>`));
       if(!box.children.length)box.innerHTML=`<p class="feedNote">${forum.strategy?tr('No posts about this strategy yet','还没有讨论这个策略的帖子'):tr('No posts yet. Write the first one.','还没有帖子，来发第一条吧')}</p>`;
       [...box.querySelectorAll('.post')].slice(0,6).forEach((n,i)=>{if(!more&&!reducedMotion.matches)n.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:420,delay:i*60,easing:'cubic-bezier(.2,.75,.2,1)',fill:'backwards'})});
-      watchCurves();
       const button=box.querySelector('.more');
       if(button)button.onclick=async()=>{
         button.disabled=true;

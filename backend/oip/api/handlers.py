@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
+from oip.api.previews import conditional, miniature, preview, published_previews
 from oip.calendar_clock import next_investment, next_rebalance, periodic
 from oip.catalog import CATALOG, FEATURED
 from oip.config import guest_enabled, secret, slippage, strategy_dir
@@ -207,22 +208,39 @@ async def describe(session, user, project, version):
     return (await describe_all(session, user, [(project, version)]))[0]
 
 
-async def describe_all(session, user, pairs):
-    """Read everything the list needs in a fixed number of queries."""
+async def describe_all(session, user, pairs, *, revisions=None, signals=False):
+    """Fetch current permissions and publications on every request, even for a 304."""
+    compact = revisions is not None
     ids = [version.id for _, version in pairs]
-    closes = dict(
-        (
-            await session.execute(
-                select(Shared.version_id, Close)
-                .join(Close, Shared.close_id == Close.id)
-                .where(Shared.version_id.in_(ids))
+    if compact:
+        pointers = dict(
+            (
+                await session.execute(
+                    select(Shared.version_id, Shared.close_id).where(
+                        Shared.version_id.in_(ids)
+                    )
+                )
             )
+            .tuples()
+            .all()
         )
-        .tuples()
-        .all()
-    )
+        revisions.extend(pointers.values())
+        closes = await published_previews(session, pointers)
+    else:
+        closes = dict(
+            (
+                await session.execute(
+                    select(Shared.version_id, Close)
+                    .join(Close, Shared.close_id == Close.id)
+                    .where(Shared.version_id.in_(ids))
+                )
+            )
+            .tuples()
+            .all()
+        )
     viewer = await session.get(User, user) if user else None
     follows, jobs, results = set(), {}, {}
+    curves = {}
     if user:
         follows = set(
             await session.scalars(
@@ -240,16 +258,51 @@ async def describe_all(session, user, pairs):
         latest = select(ranked.c.id).where(ranked.c.rank == 1)
         for job in await session.scalars(select(Job).where(Job.id.in_(latest))):
             jobs[job.version_id] = job
-        done = [job.id for job in jobs.values() if job.status == "succeeded"]
-        results = dict(
-            (
+        # In the directory public rows use the published curve, not a user's run.
+        private = {v.id for p, v in pairs if not (p.official or p.community)}
+        done = [
+            job.id
+            for job in jobs.values()
+            if job.status == "succeeded" and (not compact or job.version_id in private)
+        ]
+        if done:
+            rows = (
                 await session.execute(
-                    select(Result.job_id, Result.metrics).where(Result.job_id.in_(done))
+                    select(Result.job_id, Result.metrics, Result.files).where(
+                        Result.job_id.in_(done)
+                    )
                 )
-            )
-            .tuples()
-            .all()
-        )
+            ).all()
+            results = {r.job_id: r.metrics for r in rows}
+            if compact:
+                curves = await asyncio.to_thread(
+                    lambda: {
+                        r.job_id: miniature(r.files.get("curve"), r.job_id, r.metrics)
+                        for r in rows
+                    }
+                )
+        if compact and signals and follows:
+            # Only the user's follow view needs signal chips. Never mutate the cache.
+            ids_followed = {
+                v.id for p, v in pairs if p.id in follows and v.id in closes
+            }
+            if ids_followed:
+                details = dict(
+                    (
+                        await session.execute(
+                            select(Shared.version_id, Close.signal)
+                            .join(Close, Shared.close_id == Close.id)
+                            .where(Shared.version_id.in_(ids_followed))
+                        )
+                    )
+                    .tuples()
+                    .all()
+                )
+                for _, v in pairs:
+                    if v.id in details:
+                        closes[v.id] = dict(
+                            closes[v.id], signal=present(details[v.id], v.market)
+                        )
     synthetic = (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file()
     rules = {
         (v.market, v.rebalance_frequency)
@@ -257,14 +310,21 @@ async def describe_all(session, user, pairs):
         if v.engine == "aqtrader" and periodic(v.rebalance_frequency)
     }
     schedule = {}
-    if rules and (state := await session.get(DailyState, 1)) and state.asof:
+    if (
+        not compact
+        and rules
+        and (state := await session.get(DailyState, 1))
+        and state.asof
+    ):
         schedule = await asyncio.to_thread(investment_dates, rules, state.asof)
     items = []
     for project, version in pairs:
         public = latest = None
         shown = project.official or project.community
         close = closes.get(version.id) if shown else None
-        if close:
+        if compact:
+            public = close
+        elif close:
             public = {
                 "status": "succeeded",
                 "asof": close.day.isoformat(),
@@ -273,16 +333,29 @@ async def describe_all(session, user, pairs):
                 "signal": present(close.signal, version.market),
             }
         if job := jobs.get(version.id):
-            latest = summary(job, version)
-            if job.status == "succeeded":
-                latest["metrics"] = personal_metrics(results[job.id])
+            latest = (
+                {"id": job.id, "status": job.status}
+                if compact
+                else summary(job, version)
+            )
+            if job.id in results:
+                metrics = personal_metrics(results[job.id])
+                if compact and not shown:
+                    latest.update(preview(metrics, job.snapshot, curves[job.id]))
+                elif not compact:
+                    latest["metrics"] = metrics
         following = shown and project.id in follows
         item = entry(
             user, project, version, synthetic, public, latest, following, viewer
         )
-        item["next_rebalance"] = schedule.get(
-            (version.market, version.rebalance_frequency)
-        )
+        if compact:
+            item = {key: item[key] for key in DIRECTORY_FIELDS}
+            if item["en"]:
+                item["en"] = {k: item["en"][k] for k in ("name", "category", "tags")}
+        else:
+            item["next_rebalance"] = schedule.get(
+                (version.market, version.rebalance_frequency)
+            )
         items.append(item)
     return items
 
@@ -362,7 +435,46 @@ def entry(user, project, version, synthetic, public, latest, following, viewer):
 missing = ({"detail": "Not found"}, 404)
 
 
-async def strategies(user=None):
+DIRECTORY_FIELDS = (
+    "id",
+    "name",
+    "en",
+    "version_id",
+    "revision",
+    "official",
+    "community",
+    "mine",
+    "category",
+    "hidden",
+    "locked",
+    "code_public",
+    "can_copy",
+    "ai_allowed",
+    "readable",
+    "featured_rank",
+    "synthetic",
+    "placeholder",
+    "market",
+    "universe",
+    "benchmark",
+    "pool",
+    "tags",
+    "signal_type",
+    "rebalance_frequency",
+    "runnable",
+    "following",
+    "shared",
+    "latest",
+)
+
+
+async def strategy_index(user=None, signals=False):
+    revisions = []
+    items = await strategies(user, signals, revisions)
+    return conditional(items, user, revisions)
+
+
+async def strategies(user=None, signals=False, revisions=None):
     async with Session() as session:
         query = visible(user)
         if not user or not (await session.get(User, user)).is_admin:
@@ -370,7 +482,13 @@ async def strategies(user=None):
         pairs = (
             await session.execute(query.order_by(Project.official.desc(), Project.name))
         ).all()
-        return await describe_all(session, user, pairs)
+        return await describe_all(
+            session,
+            user,
+            pairs,
+            revisions=revisions if revisions is not None else [],
+            signals=signals,
+        )
 
 
 async def detail(id, user=None):

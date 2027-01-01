@@ -15,6 +15,7 @@ from starlette.responses import Response
 from oip import participation
 from oip.api.chat import configured
 from oip.api.handlers import describe, execution, missing, visible
+from oip.api.previews import conditional, miniature
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
 from oip.calendar_clock import next_investment, next_rebalance, periodic, publish_time
 from oip.config import guest_enabled
@@ -39,6 +40,10 @@ from oip.series import payload, republish_boundary
 
 def iso(value):
     return value.isoformat() if value else None
+
+
+async def daily_response(user=None):
+    return conditional(await daily_status(user), user)
 
 
 async def daily_status(user=None):
@@ -242,7 +247,20 @@ async def accounts(user):
         market = None
         if any(periodic(row[2].rebalance_frequency) for row in rows):
             market = await asyncio.to_thread(publication_status)
-        return [summary(*row, wallet.rate, market) for row in rows]
+        items = [summary(*row, wallet.rate, market) for row in rows]
+
+    def add_charts():
+        for item, (_, _, _, close) in zip(items, rows):
+            if close:
+                item["curve"] = miniature(
+                    f"{close.series_ref}/curve.json",
+                    close.id,
+                    close.metrics,
+                    item["asof"],
+                )
+        return items
+
+    return await asyncio.to_thread(add_charts)
 
 
 async def create_account(user, body, **kwargs):

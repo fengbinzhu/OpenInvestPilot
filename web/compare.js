@@ -70,9 +70,8 @@ function paintRuns(){
       const id=`<div class="sid">${tile(color)}<div class="identity"><button class="planname strategyName" ${open?'':'disabled'}>${esc(r.name)}</button><small>v${r.revision}${text(r)?' · '+esc(text(r)):''}${r.strategy_id?'':tip('lock',tr('Strategy withdrawn. Open the saved result or compare it.','策略已撤回，可查看或对比已保存的结果。'),'warn')}${old?' · '+tr('Legacy engine · read only','旧引擎，不能再运行'):''}</small>
         ${runNotes(r,n)}</div></div>`;
       const range=rowCell(tr('Range','回测区间'),`<span class="span">${r.inputs.start}<i> — </i><br>${r.inputs.end}</span>`,'when'),go=`<div class="cell go">${runPick(r)}</div>`,time=rowCell(tr('Run','运行时间'),runTime(r),'ran');
-      return `<article class="rowItem ${m?'':'waiting'}" ${open?`style="cursor:pointer" onclick="if(!event.target.closest('.tip'))openRun(runsView.items[${n}])"`:'style="cursor:default"'}>${id}${m?`<div class="cell spark"><span data-path="/backtests/${r.id}/result" data-change="${m.cumulative}"></span></div>${range}${rowCell(f.cumulative,`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`,'key')}${rowCell(f.max_drawdown,percentShort(m.max_drawdown))}${rowCell(f.sharpe,metricShort('sharpe',m.sharpe))}`
+      return `<article class="rowItem ${m?'':'waiting'}" ${open?`style="cursor:pointer" onclick="if(!event.target.closest('.tip'))openRun(runsView.items[${n}])"`:'style="cursor:default"'}>${id}${m?`<div class="cell spark">${miniature(r,m.cumulative)}</div>${range}${rowCell(f.cumulative,`<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`,'key')}${rowCell(f.max_drawdown,percentShort(m.max_drawdown))}${rowCell(f.sharpe,metricShort('sharpe',m.sharpe))}`
         :`<div class="cell spark"></div>${range}<div class="cell state ${r.status==='failed'?'bad':''}">${stateLabel(r.status)}${r.error?' '+tip('alert',r.error,'warn'):''}</div>`}${time}${go}</article>`}).join('')}</div>${more?`<button class="more" onclick="loadRuns()">${tr('Show more','显示更多')}</button>`:''}`;
-  watchCurves();
 }
 function runNotes(r,n,list='runsView'){
   const item=list+'.items['+n+']';

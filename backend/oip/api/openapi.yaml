@@ -430,9 +430,10 @@ paths:
         '404': {description: Resource not visible}
   /daily:
     get:
-      operationId: oip.api.portfolios.daily_status
+      operationId: oip.api.portfolios.daily_response
       security: [{session: []}, {}]
       responses:
+        '304': {description: Unchanged market and viewer status}
         '200':
           description: Last published session and dual-market feed status
           content:
@@ -723,10 +724,13 @@ paths:
   /strategies:
     get:
       security: [{session: []}, {}]
-      operationId: oip.api.handlers.strategies
+      operationId: oip.api.handlers.strategy_index
+      parameters:
+        - {in: query, name: signals, schema: {type: boolean, default: false}, description: Include signals for followed strategies}
       responses:
+        '304': {description: Directory unchanged for the current viewer}
         '200':
-          description: Visible official and community versions and own private drafts
+          description: Compact visible strategies with up to 120 dated curve points per result. Open details for full profiles and metrics.
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/Strategy'}}
@@ -1184,6 +1188,7 @@ components:
         history: {type: array, description: Private publication previews for the author, items: {type: object}}
         revision: {type: integer}
         kind: {type: string, nullable: true, enum: [time, cross, null]}
+        signal_type: {type: string, nullable: true, enum: [time_series, cross_sectional, null]}
         source_id: {type: string, nullable: true}
         name: {type: string}
         profile_draft: {type: boolean}

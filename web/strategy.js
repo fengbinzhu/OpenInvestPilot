@@ -286,7 +286,11 @@ async function runForm(form,version,serial,compare=false){
   ws.forms.set(version.id,Object.fromEntries(fields));
   const choice=await chooseRunVersion(version);
   if(!choice||serial!==viewSerial||form.querySelector('button.dark').disabled)return;
-  if(choice==='save')return saveVersion(compare?'compare':true);
+  if(choice==='save'){
+    if(!ws.src){studioActions.panel('code');if(!await openSource())return}
+    if(serial===viewSerial)return saveVersion(compare?'compare':true);
+    return;
+  }
   const params=Object.fromEntries(Object.keys(version.limits).map(key=>[key,Number(fields.get(key))]));
   const body={params,start:fields.get('start'),end:fields.get('end'),version_id:version.version_id};
   const signal=stopTracking();

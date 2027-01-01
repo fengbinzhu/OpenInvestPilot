@@ -6,6 +6,7 @@ from connexion import AsyncApp
 from connexion.exceptions import BadRequestProblem
 from connexion.validators import VALIDATOR_MAP, JSONRequestBodyValidator
 from starlette.exceptions import HTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
@@ -53,6 +54,7 @@ api.add_url_rule(
     "/api/auth/{provider}/callback", "callback", social.callback, methods=["GET"]
 )
 api.add_api("api/openapi.yaml", strict_validation=True)
+compressed = GZipMiddleware(api, minimum_size=1024, compresslevel=5)
 
 
 async def index(request):
@@ -111,9 +113,13 @@ async def app(scope, receive, send):
             )
         path = scope["path"].rstrip("/")
 
+        conditional = scope["method"] == "GET" and (
+            path in {"/api/strategies", "/api/daily"} or path.endswith("/shared")
+        )
+
         async def private(message):
-            if message["type"] == "http.response.start" and not path.endswith(
-                "/shared"
+            if message["type"] == "http.response.start" and not (
+                conditional and message["status"] in {200, 304}
             ):
                 message["headers"] = [
                     (k, v)
@@ -127,7 +133,8 @@ async def app(scope, receive, send):
             bool(GUEST_ROUTE.fullmatch(scope["method"] + " " + path))
         )
         try:
-            return await api(
+            handler = compressed if conditional else api
+            return await handler(
                 scope,
                 receive,
                 private

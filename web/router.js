@@ -72,7 +72,7 @@ function render(){
   const leaving=document.body.classList.contains('studioOn'),flight=navSpots();
   document.querySelectorAll('.flyer,.navTip').forEach(n=>n.remove());
   $('app').inert=false;entering=null;
-  $('searchDialog').close();stopScene();stopTune();miniObserver?.disconnect();listCurves.clear();++requestDay;
+  $('searchDialog').close();stopScene();stopTune();++requestDay;
   clearTimeout(pollTimer);stopTracking();
   if($('versionChoice'))$('modal').close();
   const serial=++viewSerial;

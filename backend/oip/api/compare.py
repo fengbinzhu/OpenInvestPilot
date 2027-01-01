@@ -16,6 +16,7 @@ from oip.api.handlers import (
     summary,
     visible,
 )
+from oip.api.previews import miniature
 from oip.config import strategy_dir
 from oip.data.securities import resolve
 from oip.db import Close, Job, Project, Result, Session, Shared, Version
@@ -57,7 +58,7 @@ async def annotate(id, user, body):
 async def history(user, strategy=None, q="", before=None, favorite=False):
     async with Session() as db:
         query = (
-            select(Job, Version, Project, Result.metrics)
+            select(Job, Version, Project, Result.metrics, Result.files)
             .join(Version, Job.version_id == Version.id)
             .join(Project, Version.strategy_id == Project.id)
             .outerjoin(Result, Result.job_id == Job.id)
@@ -81,6 +82,13 @@ async def history(user, strategy=None, q="", before=None, favorite=False):
             query = older(query, last)
         query = query.order_by(Job.created.desc(), Job.id.desc()).limit(PAGE + 1)
         rows = (await db.execute(query)).all()
+    charts = await asyncio.to_thread(
+        lambda: {
+            job.id: miniature(files.get("curve"), job.id, metrics)
+            for job, _, _, metrics, files in rows[:PAGE]
+            if metrics and files
+        }
+    )
     return {
         "items": [
             {
@@ -88,6 +96,7 @@ async def history(user, strategy=None, q="", before=None, favorite=False):
                 "favorite": job.favorite,
                 "memo": job.memo,
                 "metrics": personal_metrics(metrics) if metrics else None,
+                "curve": charts.get(job.id, []),
                 "created": job.created.isoformat() + "Z",
                 "strategy_id": project.id if open_to(user, project) else None,
                 "color_id": project.id,
@@ -98,7 +107,7 @@ async def history(user, strategy=None, q="", before=None, favorite=False):
                 if project.owner == user and not version.locked
                 else None,
             }
-            for job, version, project, metrics in rows[:PAGE]
+            for job, version, project, metrics, _ in rows[:PAGE]
         ],
         "more": len(rows) > PAGE,
     }

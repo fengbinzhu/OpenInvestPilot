@@ -1,7 +1,5 @@
 // Strategy lists, search and small curves.
 'use strict';
-// Compact, bounded previews use existing result endpoints. No simulated fallback
-// for missing data. Keep raw series out of the page after drawing.
 // Retain all sortable metrics, with a narrower default directory on small screens.
 function toggleColumns(button){
  const expanded=button.getAttribute('aria-pressed')!=='true';
@@ -53,8 +51,7 @@ function signed(n){return n>0?'pos':n<0?'neg':''}
 const returnColor=value=>'--'+(signed(value)||'muted');
 function tinyCurve(values,change,mark=null){
  if(!values?.length)return '—';
- const stride=Math.max(1,Math.ceil(values.length/110));
- return spark(values.filter((_,i)=>i%stride===0||i===values.length-1),`var(${returnColor(change)})`,true,mark);
+ return spark(values,`var(${returnColor(change)})`,true,mark);
 }
 function homeSelection(visible){
  const selected=visible.filter(v=>v.official&&v.featured_rank!=null);
@@ -74,17 +71,11 @@ async function featured(serial){
   if(serial!==viewSerial)return;
   const items=homeSelection(visible);
   box.innerHTML=items.map((v,i)=>featureCard({v,m:v.shared?.metrics?.full},'<span id="mini'+i+'"></span>')).join('')||'<p>'+tr('No public strategies yet.','暂无公开策略。')+'</p>';
-  const loaded=await Promise.all(items.map(async(v,i)=>{
-   if(!v.shared)return null;
-   try{
-    const result=await api('/strategies/'+v.id+'/shared');
-    if(serial!==viewSerial)return null;
-    $('mini'+i).innerHTML=tinyCurve(result.curve.map(p=>p.nav),v.shared.metrics.full?.annualized??v.shared.metrics.cumulative);
-    return {v,result,m:v.shared.metrics.full||v.shared.metrics,synthetic:v.shared.snapshot.synthetic,points:smoothCurve(result)};
-   }catch{if(serial===viewSerial)$('mini'+i).textContent=tr('Chart unavailable','曲线暂不可用');return null}
-  }));
-  if(serial!==viewSerial)return;
-  homeItems=loaded.filter(Boolean);
+  homeItems=items.flatMap((v,i)=>{
+   const result=v.shared;
+   $('mini'+i).innerHTML=miniature(result);
+   return result?.curve?.length?[{v,result,m:result.metrics.full,synthetic:result.snapshot.synthetic,points:smoothCurve(result)}]:[];
+  });
   if(homeItems.length)ready();
  }catch(e){if(serial===viewSerial)box.textContent=e.message}
 }
@@ -193,42 +184,12 @@ const sourceName=v=>v.official?tr('Official','官方'):v.community?tr('Community
 const placeholderTag=()=>`<b class="warning">${tr('Built-in template','内置模板')}</b>`;
 const costTag=m=>m?.cost_initial>feed.cost_threshold?tip('alert',tr('High cost: ','高成本：成本占初始资金 ')+percentPlain(m.cost_initial)+tr(' of starting cash',''),'warn'):'';
 const frozenTag=p=>p.frozen?`<p class="warning">${tr('Strategy withdrawn by its author','策略已被作者撤回')}</p>`:'';
-// Chart previews are loaded lazily, with bounded concurrency and one cache per listing.
-let miniObserver;
-const listCurves=new Map();
-function watchCurves(){
- miniObserver?.disconnect();
- const serial=viewSerial,queue=[];
- let pending=0;
- function flush(){
-  while(serial===viewSerial && pending<2 && queue.length){
-   const cell=queue.shift();
-   if(!cell.isConnected)continue;
-   const {path,change}=cell.dataset,key=path+':'+cell.dataset.revision+':'+change;
-   if(listCurves.has(key)){cell.innerHTML=listCurves.get(key);continue}
-   pending++;
-   api(path).then(result=>{
-    if(serial!==viewSerial)return;
-    const oos=result.metrics?.oos_start,at=oos?result.curve.findIndex(x=>x.date>oos):-1;
-    const svg=tinyCurve(result.curve.map(x=>x.nav),Number(change),at>0?at/Math.max(1,result.curve.length-1):null);
-    listCurves.set(key,svg);
-    cell.innerHTML=svg;
-   }).catch(()=>cell.textContent='—').finally(()=>{pending--;flush()});
-  }
- }
- miniObserver=new IntersectionObserver(entries=>{
-   for(const entry of entries)if(entry.isIntersecting){
-     miniObserver?.unobserve(entry.target);
-     queue.push(entry.target);
-   }
-   flush()
- },{rootMargin:'140px 0px'});
- $('app').querySelectorAll('[data-path]').forEach(el=>miniObserver.observe(el));
-}
-function miniature(v,j){
- if(j?.status!=='succeeded')return '—';
- const path=isPublic(v)?'/strategies/'+v.id+'/shared':'/backtests/'+j.id+'/result';
- return `<span data-path="${esc(path)}" data-revision="${esc((j.asof||j.id||'')+v.version_id)}" data-change="${j.metrics?.full?.cumulative??j.metrics?.cumulative??0}">…</span>`;
+// The API already samples the visible interval, including the last pre-cutoff close.
+function miniature(result,change=result?.metrics?.full?.cumulative){
+ const curve=result?.curve;
+ if(!curve?.length)return '—';
+ const cutoff=result.metrics?.oos_start,at=cutoff?curve.findIndex(p=>p.date>cutoff):-1;
+ return tinyCurve(curve.map(p=>p.nav),change,at>0?(at-.5)/(curve.length-1):null);
 }
 // Keep independent search and filter state across route and language changes.
 const browse={};
@@ -339,7 +300,7 @@ function filterPilots(){
       ${strategyBadges(v)}</div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
      <td data-metric="signal_type" class="${sorted('signal_type')}">${scopeTag(v)}</td>
      <td data-metric="rebalance_frequency" class="${sorted('rebalance_frequency')}">${cadenceTag(v)}</td>
-     <td data-metric="full_cumulative" class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
+     <td data-metric="full_cumulative" class="miniCell ${sorted('full_cumulative')}">${miniature(j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
      <td data-metric="status" class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
      ${columns.map(k=>'<td data-metric="'+k+'" class="'+sorted(k)+' '+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
@@ -367,5 +328,4 @@ function filterPilots(){
   }
   $('pilotHead').innerHTML='<tr>'+headingCell('name')+headingCell('signal_type')+headingCell('rebalance_frequency')+headingCell('full_cumulative').replace('</button>','<small class="basis">'+tr('NAV · return','净值 · 累计')+'</small></button>')+headingCell('status')+columns.map(groups.size?metricCell:headingCell).join('')+'</tr>';
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
-  watchCurves();
 }

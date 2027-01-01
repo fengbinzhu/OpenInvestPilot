@@ -126,7 +126,11 @@ function applyProposal(r){
   studioLayout();
 }
 async function sendChat(text){
-  if(!aiOn())return;
+  if(!aiOn()||ws.v&&!ws.v.ai_allowed)return;
+  if(ws.v&&!ws.src){
+    studioActions.panel('code');
+    if(!await openSource())return;
+  }
   const state=ws,id=ws.v?.id||'',talk=talkOf(id),prior=ws.lastReply.get(id);
   const r={n:++ws.replies,id,version:ws.v?.version_id||null,kind:null,base:ws.draft,ask:text,text:'',lines:null,state:'busy',at:Date.now()};
   // Kept until the answer is complete, so a failed message is not repeated to the model.

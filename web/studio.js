@@ -185,6 +185,32 @@ function serverFault(text){
 const currentFault=()=>ws.fault||(ws.src?.editable&&dirty()?codeFault(ws.draft):null);
 const faultText=f=>f[0]?tr('Line ','第 ')+f[0]+tr(': ',' 行：')+f[1]:f[1];
 
+// Only an open editor or diff needs a source file. Discard late responses.
+async function openSource(){
+  const state=ws,{v}=state,serial=viewSerial;
+  if(!v?.readable||state.src)return state.src;
+  if(state.loading)return state.loading;
+  const current=()=>ws===state&&ws.v===v&&serial===viewSerial&&$('studio');
+  state.loading=(async()=>{
+    try{
+      const src=await api('/versions/'+v.version_id+'/code');
+      if(!current())return;
+      state.src=src;state.saved=src.code.replace(/\r\n/g,'\n');
+      state.draft=state.drafts.get(v.version_id)??state.saved;
+      mountCode();
+      $('compareSource').hidden=!src.base_id;
+      paintStudio();paintChat();
+      if(ws.panel==='code')$('paneCode').querySelector('textarea')?.focus({preventScroll:true});
+      return src;
+    }catch(error){
+      if(current()){
+        toast(error.message);
+        ws.panel='test';studioLayout();
+      }
+    }finally{if(current())state.loading=null}
+  })();
+  return state.loading;
+}
 async function studioLive(serial){
   const [list,gone,opened]=await Promise.all([api('/strategies'),account?.guest?[]:api('/strategies/deleted'),pilot?api('/strategies/'+pilot):null]);
   if(serial!==viewSerial)return;
@@ -197,18 +223,15 @@ async function studioLive(serial){
       v=await api('/strategies/'+pilot);
     }
   }
-  const src=v?.readable?await api('/versions/'+v.version_id+'/code'):null;
   if(serial!==viewSerial)return;
   if(ws.v?.id!==v?.id){ws.before=null;if(ws.panel==='info')ws.panel=''}
   if(ws.v?.version_id!==v?.version_id){ws.fault=null;ws.note=''}
-  Object.assign(ws,{list:visible,gone,v,src,last:null,shown:null,peek:null,saving:false,saved:src?src.code.replace(/\r\n/g,'\n'):''});
-  if(v&&!src){
+  Object.assign(ws,{list:visible,gone,v,src:null,loading:null,last:null,shown:null,peek:null,saving:false,saved:'',draft:'',changes:[]});
+  if(v&&!v.readable){
     ws.drafts.delete(v.version_id);ws.saves.delete(v.version_id);ws.before=null;
     if(!ws.panel||['code','diff'].includes(ws.panel))ws.panel='test';
     if(ws.view==='diff')ws.view='test';
   }
-  ws.draft=src&&ws.drafts.has(v.version_id)?ws.drafts.get(v.version_id):ws.saved;
-  ws.changes=lineDiff(ws.saved,ws.draft);
   if(!wide.matches)ws.rail=false;
   const flight=entering;entering=null;
   $('app').inert=false;$('app').className='';document.body.classList.add('studioOn');
@@ -283,7 +306,7 @@ function studioShell(v){
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
       <div class="s-panes"><div class="s-pane" id="paneCode"></div><div class="s-pane" id="paneDiff"></div>
-        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
+        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${sb('compare',tr('Backtest both versions','与来源版本同区间对比'),'s-btn','id="compareSource" hidden')}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
         <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}</div></div></div>
       <div class="s-foot"></div></section>`:''}
   </div><div class="s-status"></div></div>`;
@@ -297,18 +320,13 @@ function studioSamples(){
     +(account?.guest?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Start with a stock or ETF template','从 A股或 ETF 模板开始')));
 }
 // Decorative background, drawn from a published strategy curve.
-async function heroWave(serial){
-  const v=ws.list.find(s=>s.official&&s.shared);
-  if(!v)return;
-  try{
-    const {curve}=await api('/strategies/'+v.id+'/shared');
-    if(serial!==viewSerial||!$('wave'))return;
-    const step=Math.max(1,Math.floor(curve.length/60)),points=curve.filter((_,i)=>i%step===0);
-    $('wave').innerHTML=[['nav','--blue',300],['benchmark','--benchmark',210]].map(([k,color,height])=>{
-      const y=points.map(p=>p[k]),lo=Math.min(...y),hi=Math.max(...y);
-      return `<path stroke="var(${color})" d="M${y.map((n,i)=>(i/Math.max(1,y.length-1)*1000).toFixed(1)+' '+(370-(n-lo)/(hi-lo||1)*height).toFixed(1)).join('L')}"/>`;
-    }).join('');
-  }catch(e){/* Decoration only */}
+function heroWave(serial){
+  const points=ws.list.find(s=>s.official&&s.shared?.curve?.length)?.shared.curve;
+  if(!points||serial!==viewSerial||!$('wave'))return;
+  $('wave').innerHTML=[['nav','--blue',300],['benchmark','--benchmark',210]].map(([k,color,height])=>{
+    const y=points.map(p=>p[k]),lo=Math.min(...y),hi=Math.max(...y);
+    return `<path stroke="var(${color})" d="M${y.map((n,i)=>(i/Math.max(1,y.length-1)*1000).toFixed(1)+' '+(370-(n-lo)/(hi-lo||1)*height).toFixed(1)).join('L')}"/>`;
+  }).join('');
 }
 function bindStudio(){
   const root=$('studio');
@@ -358,6 +376,7 @@ const studioActions={
   mode(m){
     if(m==='dev'&&!wide.matches)return toast(tr('Developer mode needs a wider screen','开发者模式需要更宽的屏幕'));
     ws.mode=m;storage.setItem('oip-studio-mode',m);
+    if(m==='dev'&&ws.v?.readable)ws.panel='code';
     if(m==='dev'&&!ws.v)return render();
     if(m==='agent'&&ws.panel==='code')ws.panel='';
     studioLayout();
@@ -398,7 +417,10 @@ function studioLayout(){
   if(!root)return;
   const dev=devMode(),{v}=ws;
   if(dev&&!ws.panel)ws.panel=v?.readable?'code':'test';
-  if(v&&!ws.src&&['code','diff'].includes(ws.panel))ws.panel='test';
+  if(v&&['code','diff'].includes(ws.panel)){
+    if(!v.readable)ws.panel='test';
+    else if(!ws.src)openSource();
+  }
   if(ws.panel!=='diff')ws.peek=null;
   root.className=[dev?'dev':'agent',v?'':'home',talking()?'talking':'',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
   studioWidths();paintSend();
@@ -426,7 +448,7 @@ function paintStudio(){
     b.querySelector('.dot')?.remove();
     if(changed&&b.dataset.tool==='diff')b.insertAdjacentHTML('beforeend',dot);
   });
-  const tabs=[...(src?['code','diff']:[]),'test',...(ws.panel==='info'?['info']:[])];
+  const tabs=[...(v.readable?['code','diff']:[]),'test',...(ws.panel==='info'?['info']:[])];
   root.querySelector('.s-tabs').innerHTML=tabs.map(k=>sb('panel:'+k,(k==='code'?'strategy.py':k==='test'?tr('Result','回测结果'):names[k])+(k==='code'&&changed?dot:''),'',`role="tab" aria-selected="${k===ws.panel}"`)).join('');
   root.querySelector('.s-sub').innerHTML=seen?countOf(seen.rows):ws.panel==='diff'&&changed?count:ws.panel==='code'?(src?src.editable?'':tr('Read only','只读'):''):'';
   if(ws.panel==='diff')paintDiff();
@@ -457,6 +479,7 @@ const percentShort=n=>n==null?'—':(n>0?'+':'')+(n*100).toFixed(2)+'%';
 
 function mountCode(){
   const pane=$('paneCode'),{src}=ws;
+  if(!src&&ws.v.readable){pane.textContent=tr('Loading…','加载中…');return}
   if(!src){pane.innerHTML=`<div class="s-empty">${ic('lock')} ${tr('Source code is private. Backtests remain available.','源码未公开，仍可运行回测。')}</div>`;return}
   pane.innerHTML=`<div class="s-ed"><pre class="s-gut" aria-hidden="true"></pre><div class="s-lay"><pre aria-hidden="true"></pre><textarea class="s-code" spellcheck="false" wrap="off" autocapitalize="off" aria-label="${tr('Strategy code','策略代码')}"></textarea></div></div>`;
   const area=pane.querySelector('textarea');

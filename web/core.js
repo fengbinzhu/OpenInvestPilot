@@ -126,7 +126,7 @@ const percent=n=>(n*100).toFixed(3)+'%';
 const stateLabel=s=>({cancelled:tr('Cancelled','已取消'),queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
 
 async function api(path,body,method='POST'){
-  const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')?'no-cache':'no-store'}:{
+  const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')||path==='/daily'||path.split('?')[0]==='/strategies'?'no-cache':'no-store'}:{
     method,headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
     body:body===null?undefined:JSON.stringify(body)
   });
