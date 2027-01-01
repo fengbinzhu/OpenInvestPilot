@@ -142,6 +142,7 @@ class Version(Base):
     revision: Mapped[int] = mapped_column(server_default="1", default=1)
     edit_regions: Mapped[list | None]  # Unused since whole files became editable
     kind: Mapped[str | None]
+    signal_type: Mapped[str | None] = mapped_column(String(16))
     code_ref: Mapped[str] = mapped_column(String(200))
     digest: Mapped[str]
     pool: Mapped[list]

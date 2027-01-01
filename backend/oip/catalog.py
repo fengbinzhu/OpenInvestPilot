@@ -12,6 +12,7 @@ class Listing:
     translation: str
     category: str
     category_en: str
+    signal_type: str
 
     @property
     def tags(self):
@@ -133,14 +134,18 @@ def listings():
                 f"Combines market signals to select among {pool_en}. {cadence_en}, and {risk_en}.",
                 "多因子选股",
                 "Multi-factor stock selection",
+                "cross_sectional",
             )
-    for key, (name, en, kind, kind_en, text, english) in FUNDS.items():
-        result[key] = Listing("AShareETF", name, en, text, english, kind, kind_en)
+    for key, (signal, name, en, kind, kind_en, text, english) in FUNDS.items():
+        result[key] = Listing(
+            "AShareETF", name, en, text, english, kind, kind_en, signal
+        )
     return result
 
 
 FUNDS = {
     "allweather_permanent": (
+        "cross_sectional",
         "永久组合",
         "Permanent Portfolio",
         "资产配置",
@@ -149,6 +154,7 @@ FUNDS = {
         "Spreads exposure across asset classes through ETFs and restores the allocation at month-end. Several asset classes can fall together.",
     ),
     "contrarian_mr_alloc": (
+        "cross_sectional",
         "逆向均值回归",
         "Contrarian Reversion",
         "资产配置",
@@ -157,6 +163,7 @@ FUNDS = {
         "Reviews ETFs across asset classes at month-end for a potential recovery in laggards. Buying too early can deepen losses if weakness persists.",
     ),
     "core_satellite_vg": (
+        "cross_sectional",
         "核心卫星",
         "Core and Satellite",
         "资产配置",
@@ -165,6 +172,7 @@ FUNDS = {
         "Pairs a core ETF allocation with smaller positions reviewed at the end of each trading week. A change in market leadership can hurt those positions.",
     ),
     "equity_alpha_bond_defense": (
+        "cross_sectional",
         "股债攻守",
         "Equity and Bond Allocation",
         "资产配置",
@@ -173,6 +181,7 @@ FUNDS = {
         "Balances equity and bond ETFs in stages over three trading days. Bonds may offer little protection if both markets decline.",
     ),
     "global_dual_momentum": (
+        "cross_sectional",
         "全球双动量",
         "Global Dual Momentum",
         "轮动",
@@ -181,6 +190,7 @@ FUNDS = {
         "Reviews ETFs across markets at month-end using their own trends and relative strength. Sudden reversals or currency swings can hurt returns.",
     ),
     "global_slope_r2": (
+        "cross_sectional",
         "全球趋势",
         "Global Trends",
         "轮动",
@@ -189,6 +199,7 @@ FUNDS = {
         "Compares the direction and consistency of ETF trends across markets at each week-end. Choppy conditions can lead to buying near short-lived peaks.",
     ),
     "min_variance_macro": (
+        "cross_sectional",
         "宏观最小方差",
         "Macro Minimum Variance",
         "资产配置",
@@ -197,6 +208,7 @@ FUNDS = {
         "Uses past volatility and co-movement across ETFs to seek a smoother allocation at month-end. Historical relationships may change abruptly.",
     ),
     "risk_parity_allweather": (
+        "cross_sectional",
         "风险平价全天候",
         "All-Weather Risk Parity",
         "资产配置",
@@ -205,6 +217,7 @@ FUNDS = {
         "Adjusts a mix of ETFs at month-end to spread risk across asset classes. Simultaneous market shocks can still produce a large drawdown.",
     ),
     "sector_vol_managed": (
+        "cross_sectional",
         "行业轮动控波动",
         "Volatility-Managed Sectors",
         "轮动",
@@ -213,6 +226,7 @@ FUNDS = {
         "Rotates gradually among sector ETFs, avoiding crowded sectors and favoring those where buyers step in on declines. It cuts sector exposure as volatility rises and puts the balance in a government bond ETF, so it may miss a rebound.",
     ),
     "single_broad_timing_510500": (
+        "time_series",
         "中证500择时",
         "CSI 500 Timing",
         "择时",

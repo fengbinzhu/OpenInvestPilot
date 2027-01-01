@@ -91,8 +91,17 @@ def identity(source, meta):
     }
 
 
+def signal_type(pool):
+    """Only an explicit investment set gives a reliable count for user code."""
+    if not pool:
+        return None
+    return "time_series" if len(set(pool)) == 1 else "cross_sectional"
+
+
 def version_fields(meta):
-    return {
+    fields = {
         k: meta[k]
         for k in ("engine", "market", "universe", "benchmark", "rebalance_frequency")
     }
+    fields["signal_type"] = signal_type(meta.get("pool"))
+    return fields

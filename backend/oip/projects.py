@@ -82,6 +82,7 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
                 "rebalance_frequency",
                 "rebalance_threshold",
                 "kind",
+                "signal_type",
             )
         }
     else:

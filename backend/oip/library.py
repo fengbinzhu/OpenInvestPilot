@@ -147,6 +147,7 @@ async def seed_library():
                         db, directory, meta["name"], meta["pool"], {}, {}
                     )
                     refresh_listing(version, CATALOG[directory.name])
+                    version.signal_type = CATALOG[directory.name].signal_type
                     project.code_public = False
                     project.withdrawn = False
                     version.locked = True

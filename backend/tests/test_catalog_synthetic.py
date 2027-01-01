@@ -56,6 +56,11 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         assert all(not p.code_public and not p.hidden for p in items)
         versions = list(await db.scalars(select(Version).where(Version.locked)))
         assert len(versions) == 28
+        assert {v.strategy_id for v in versions if v.signal_type == "time_series"} == {
+            "single_broad_timing_510500"
+        }
+        assert sum(v.signal_type == "cross_sectional" for v in versions) == 27
+        assert all(v.kind == "cross" and not v.pool for v in versions)
         by_id = {v.strategy_id: v for v in versions}
         assert by_id[changed].summary == CATALOG[changed].summary
         assert by_id[changed].tags == CATALOG[changed].tags
@@ -73,6 +78,7 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         assert (await db.get(Project, "trend")).withdrawn
         assert (await db.get(Version, old_id)).engine == "akquant"
     visible = await strategies()
+    assert all(v["signal_type"] == CATALOG[v["id"]].signal_type for v in visible)
     featured = sorted(
         [v for v in visible if v["featured_rank"]], key=lambda v: v["featured_rank"]
     )
@@ -155,3 +161,11 @@ def test_fixed_featured_mix():
         "轮动",
         "择时",
     }
+
+
+def test_scope_uses_definition_only():
+    from oip.engine.identity import signal_type
+
+    assert signal_type([]) is None
+    assert signal_type(["sh.510500"]) == "time_series"
+    assert signal_type(["sh.510500", "sh.510300"]) == "cross_sectional"
