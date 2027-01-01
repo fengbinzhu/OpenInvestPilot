@@ -1025,12 +1025,12 @@ def test_rebalance_descriptions(site, browser_page):
         page.select_option("#language", lang)
         expect(page.locator("#pilotRows .planname").first).to_be_visible()
         for i, (key, cn, en) in enumerate(descriptions):
-            sample = dict(
-                official=True,
-                id="single_broad_timing_510500" if i == 5 else "sample",
-                rebalance_frequency=key,
-                tags=[],
-            )
+            sample = {
+                "official": True,
+                "id": "single_broad_timing_510500" if i == 5 else "sample",
+                "rebalance_frequency": key,
+                "tags": [],
+            }
             hint, badge, profile = page.evaluate(
                 "v => [cadenceHint(v), cadenceTag(v), plainProfile(v)]", sample
             )
