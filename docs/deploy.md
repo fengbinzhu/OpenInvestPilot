@@ -163,6 +163,6 @@ tools/test-mail.sh preview-mail.env
 
 - 仅 `daily` 读取 A 股与 A股ETF 的 `raw/adjust_factor`，只读挂载。缓存、交易日历和证券名称表仍为只读。为每个项目准备 `/pan1/web/stacks/<项目名>/charts`，目录归容器 UID/GID 10001 所有，权限 700。新建环境的主机准备脚本会创建该目录。已有环境在升级前补齐。
 - `OIP_CHART_DIR=/charts` 是独立的可再生目录，`daily` 可写，`api` 只读。计算工作进程和备份不挂载。不要将该目录加入数据库、策略或上传内容的备份。合成验收环境关闭真实行情目录。
-- 先完成当日策略发布，按数据库已发布日期建图表。首次构建请避开 18:20–19:25。使用当前环境的 Compose 命令前缀 `dc`，在正常发布后可运行 `dc run --rm --no-deps daily python -m oip.charts.build`。后续由 19:30 的发布流程在策略事务完成并释放锁后增量追加。失败保持旧版，下一轮 watch 重试。
-- 首次构建和增量文件按标的索引。双市场全部写完并校验后原子切换 `CURRENT`，前一版本保留。`dc run --rm --no-deps daily python -m oip.charts.build --verify` 核对全部文件摘要。修复上游历史、变更列顺序或恢复数据库后，可用 `--rebuild` 重建。预留空间同时容纳新旧数据。
+- 先完成当日策略发布，按数据库已发布日期建图表。自动构建会避开北京时间 18:20–19:25，在下次轮询时补齐。手动构建也请避开该时段。使用当前环境的 Compose 命令前缀 `dc`，在正常发布后可运行 `dc run --rm --no-deps daily python -m oip.charts.build`。后续由 19:30 的发布流程在策略事务完成并释放锁后增量追加。失败保持旧版，下一轮 watch 重试。
+- 首次构建和增量文件按标的索引。新文件逐块做 SHA-256 校验，旧文件的文件号或时间戳有变化时重新核对摘要。双市场全部写完并校验后原子切换 `CURRENT`，前一版本保留。`dc run --rm --no-deps daily python -m oip.charts.build --verify` 核对全部文件摘要。修复上游历史、变更列顺序或恢复数据库后，可用 `--rebuild` 重建。预留空间同时容纳新旧数据。
 - `GET /api/health` 中 `charts.status` 为 `ready`、`behind` 或 `unavailable`，`charts.asof` 是可读快照日期。图表单独降级，基础站点与策略仍可用。未完成发布的日期不会返回。网络接入仅有本站的 `/api/markets` 与 `/api/markets/{symbol}/bars`。页面按需加载本地 Lightweight Charts 5.4.0，许可与校验值位于 `web/vendor/lightweight-charts-5.4.0/`。

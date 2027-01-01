@@ -1,4 +1,5 @@
 import gzip
+import json
 from datetime import date
 
 import numpy as np
@@ -88,6 +89,48 @@ def test_sessions_and_indicator_seams(files, interval, count):
     assert more["before"] is None
 
 
+def test_warmup_skips_halts_and_previously_retired_columns():
+    from oip.charts.warmup import Accumulator, minute_sessions
+
+    class Calendar:
+        start = 145
+        stop = np.array([146, 146, 110, 146])
+
+        def active(self, start, end):
+            data = np.ones((end - start, 4), dtype=bool)
+            data[40:140, 1] = False
+            data[:144, 3] = False
+            return data
+
+    sessions = list(minute_sessions(Calendar()))
+    assert len(sessions) == 144
+    assert [d for d, indices in sessions if 0 in indices] == list(range(144, 40, -1))
+    assert [d for d, indices in sessions if 1 in indices] == list(
+        range(144, 139, -1)
+    ) + list(range(39, -1, -1))
+    assert not any(2 in indices for _, indices in sessions)
+    state = Accumulator(4)
+    for d, cols in reversed(sessions):
+        state.add(10 * cols + d + 1, 100 * cols + d + 1, cols)
+    assert state.count.tolist() == [104, 45, 0, 1]
+    data = state.snapshot()
+    assert data[1, 5] == sum([x + 11 for x in [39, 140, 141, 142, 143, 144]])
+    assert data[3, 29] == 445 and np.isnan(data[3, 1])
+
+
+def test_period_close_uses_next_scheduled_session(files):
+    root, directory = files
+    for market in ("AShare", "AShareETF"):
+        calendar = root / market / "data/raw/trade_calendar.csv"
+        days = calendar.read_text().splitlines()
+        calendar.write_text("\n".join(days[: days.index(DAY) + 1] + ["2026-02-02"]))
+    build(directory, DAY, rebuild=True)
+    for interval in ("1w", "1M"):
+        (bar,) = read(directory, interval)["bars"]
+        assert "partial" not in bar
+        assert bar["time"] == DAY
+
+
 def test_suspended_new_retired_missing_and_zero_volume(files):
     _, d = files
     assert len(read(d, symbol="SH.600000")["bars"]) == 1
@@ -145,6 +188,54 @@ def test_increment_publication_failure_and_rollback(files, monkeypatch):
     assert fallback["asof"] == DAY
 
 
+def test_changed_blocks_do_not_propagate_to_the_next_publication(files):
+    _, directory = files
+    assert build(directory, LATER)["changed"]
+    before = store.pointer(directory)
+    latest = store.current(directory, LATER)
+    part = latest["markets"]["AShareETF"]["parts"][-1]
+    path = store.resource(directory, part["daily"])
+    original = path.read_bytes()
+    # An in-place edit has the same length and inode. Size checks alone miss it.
+    path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    with pytest.raises(ChartError, match="digest"):
+        build(directory, "2026-01-08")
+    assert store.pointer(directory) == before
+    assert store.current(directory, LATER, probe=True)["asof"] == DAY
+    assert store.current(directory, LATER)["asof"] == DAY
+    path.write_bytes(original)
+    assert build(directory, "2026-01-08")["changed"]
+
+
+def test_new_listing_in_reserved_column_has_no_history(files):
+    root, directory = files
+    data = root / "AShare/data"
+    raw = data / "raw"
+    meta = data / "cache/meta"
+    symbol = "SZ.300001"
+    # The reserved storage in this fixture contains otherwise valid values.
+    with (raw / "stock_basic.csv").open("a") as names:
+        names.write(f"{symbol},IPO,{LATER},\n")
+    (raw / "adjust_factor" / (symbol + ".csv")).write_text(
+        f"date,adj_factor\n{LATER},1\n"
+    )
+    with (meta / "symbol.csv").open("a") as symbols:
+        symbols.write("\n" + symbol)
+    manifest = meta / "manifest.json"
+    marker = json.loads(manifest.read_bytes())
+    marker["n_symbol"] += 1
+    manifest.write_text(json.dumps(marker))
+    build(directory, LATER)
+    daily = read(directory, symbol=symbol, asof=LATER)
+    assert len(daily["bars"]) == 1
+    assert daily["quote"]["change"] is None
+    assert daily["bars"][0]["time"] == LATER
+    assert "ma5" not in daily["bars"][0]
+    assert len(read(directory, "1m", symbol=symbol, asof=LATER)["bars"]) == 240
+    build(directory, LATER, rebuild=True)
+    assert read(directory, symbol=symbol, asof=LATER)["bars"] == daily["bars"]
+
+
 def test_directory_and_spare_columns(files):
     _, d = files
     catalog = store.current(d, DAY)
@@ -169,6 +260,7 @@ async def test_publication_gate_validation_and_etag(files, monkeypatch):
         assert (await anon.get(path)).status_code == 503
         async with Session.begin() as db:
             await db.merge(DailyState(id=1, asof=date.fromisoformat(DAY)))
+        validators = set()
         for c in [anon, member, guest]:
             assert (
                 (await c.get(endpoint)).status_code
@@ -182,11 +274,28 @@ async def test_publication_gate_validation_and_etag(files, monkeypatch):
             assert reply.json()["bars"][-1]["time"][:10] == DAY
             assert "factor" not in reply.text and str(d) not in reply.text
             etag = reply.headers["etag"]
+            assert "cookie" in reply.headers["vary"].lower()
+            assert "private" in reply.headers["cache-control"]
+            validators.add(etag)
             again = await c.get(path + "?interval=1m", headers={"If-None-Match": etag})
             assert again.status_code == 304 and not again.content
+        assert len(validators) == 3
+        cross = await anon.get(path + "?interval=1m", headers={"If-None-Match": etag})
+        assert cross.status_code == 200
         assert (await anon.get(endpoint + "?market=AShareETF&limit=1&offset=1")).json()[
             "total"
         ] == 2
+        # Match Explore's public read access, but no client can advance a
+        # publication or write even with a cached response validator.
+        for c in [anon, member, guest]:
+            denied = await c.post(
+                path,
+                json={},
+                headers={"Sec-Fetch-Site": "cross-site", "If-None-Match": etag},
+            )
+            assert denied.status_code == 403
+            assert (await c.post(endpoint, json={})).status_code in (403, 405)
+            assert (await c.get("/api/markets/CURRENT")).status_code in (400, 404)
         for invalid in [
             "interval=4h",
             "interval=3d",
@@ -298,12 +407,17 @@ def test_chart_declarations_and_no_future_factor(files):
 async def test_daily_after_commit_retries_without_holding_strategy_lock(
     files, monkeypatch
 ):
+    from datetime import datetime
+
     from filelock import FileLock
-    from oip import daily
+    from oip import calendar_clock, daily
     from oip.api.system import chart_status
     from oip.config import strategy_dir
 
     root, directory = files
+    monkeypatch.setattr(
+        calendar_clock, "local_now", lambda: datetime(2026, 1, 7, 19, 30)
+    )
     assert chart_status(LATER) == {"status": "behind", "asof": DAY}
 
     async def publish(*args):
@@ -330,6 +444,12 @@ async def test_daily_after_commit_retries_without_holding_strategy_lock(
             return build(*args)
 
     monkeypatch.setattr("oip.charts.build.build", unlocked)
+    with monkeypatch.context() as blocked:
+        blocked.setattr(
+            calendar_clock, "local_now", lambda: datetime(2026, 1, 7, 18, 30)
+        )
+        assert await daily.process(watch=True) == 0
+        assert chart_status(LATER)["status"] == "behind"
     assert await daily.process(watch=True) == 0
     assert chart_status(LATER) == {"status": "ready", "asof": LATER}
     monkeypatch.setenv("OIP_CHART_DIR", str(directory / "absent"))

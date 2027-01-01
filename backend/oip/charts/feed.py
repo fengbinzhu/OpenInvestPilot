@@ -32,9 +32,9 @@ def metadata(market):
         ) as stream:
             for row in csv.DictReader(stream):
                 result[row["symbol"].strip().upper()] = (
-                    row["name"].strip(),
-                    row.get("list_date") or "",
-                    row.get("delist_date") or "",
+                    (row.get("name") or "").strip(),
+                    (row.get("list_date") or "").strip(),
+                    (row.get("delist_date") or "").strip(),
                 )
     except FileNotFoundError:
         pass
@@ -116,6 +116,16 @@ class Feed:
         following = calendar[bisect_right(calendar, asof) :]
         self.next_day = following[0] if following else None
         self.basic = metadata(market)
+        # A newly allocated column can contain old reserved values. Neither
+        # those rows nor post-delisting stale quotes should warm the averages.
+        self.first = np.zeros(self.n, dtype=int)
+        self.stop = np.full(self.n, len(self.days), dtype=int)
+        for i, code in enumerate(self.symbols):
+            _, first, last = self.basic.get(code, ("", "", ""))
+            if first:
+                self.first[i] = bisect_left(self.days, first)
+            if last:
+                self.stop[i] = bisect_right(self.days, last)
         self.factors = load_factors(
             self.root.parent / "raw/adjust_factor", self.symbols, self.days
         )
@@ -127,7 +137,7 @@ class Feed:
             "outside": 0,
         }
 
-    def field(self, key, start, end, *, minute=False):
+    def field(self, key, start, end, *, minute=False, columns=None):
         """Short-lived mmap so resident memory is bounded by the current block."""
         path = self.root / (key + ".npy")
         a = np.load(path, mmap_mode="r", allow_pickle=False)
@@ -140,10 +150,18 @@ class Feed:
             or a.dtype.kind not in "fiu"
         ):
             raise ChartError("Incomplete market array")
-        return a[start:end, ..., : self.n].copy(order="C")
+        visible = a[start:end, ..., : self.n]
+        if columns is not None:
+            visible = visible[..., columns]
+        return visible.copy(order="C")
 
     def active(self, start, end):
-        return self.field("status/is_tradable", start, end) == 1
+        index = np.arange(start, end)[:, None]
+        return (
+            (self.field("status/is_tradable", start, end) == 1)
+            & (index >= self.first)
+            & (index < self.stop)
+        )
 
     def daily(self, start, end):
         section = "capital" if self.market == "AShare" else "fund"
@@ -166,6 +184,10 @@ class Feed:
         if np.any(active & ((lo > np.minimum(op, cl)) | (hi < np.maximum(op, cl)))):
             raise ChartError("Invalid daily extremes")
         turn[~np.isfinite(turn) | (turn < 0)] = np.nan
+        if self.market == "AShareETF":
+            # Active daily volume is positive. A zero daily rate without
+            # outstanding shares is not a measured zero-percent turnover.
+            turn[turn == 0] = np.nan
         data[~active, :-1] = np.nan
         self.stats["active_days"] += int(active.sum())
         return data

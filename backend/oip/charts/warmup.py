@@ -17,14 +17,16 @@ class Accumulator:
         self.slow = np.zeros(n)
         self.dea = np.zeros(n)
 
-    def add(self, c, v):
+    def add(self, c, v, columns=None):
         ix = np.flatnonzero((c > 0) & np.isfinite(c) & np.isfinite(v) & (v >= 0))
         if not len(ix):
             return
+        price, volume = c[ix], v[ix]
+        if columns is not None:
+            ix = columns[ix]
         before = self.count[ix]
-        price = c[ix]
         self.close[before % 29, ix] = price
-        self.volume[before % 9, ix] = v[ix]
+        self.volume[before % 9, ix] = volume
         self.count[ix] += 1
         for values, alpha in ((self.fast, 2 / 13), (self.slow, 2 / 27)):
             previous = values[ix]
@@ -73,30 +75,39 @@ def daily_seeds(feed, states):
                     total.fill(0)
 
 
-def minute_seeds(feed, states):
-    # 104 sessions provide up to 416 hourly bars. Shorter periods use the same
-    # history so long trading halts do not consume the warm-up window.
-    for day in range(max(0, feed.start - 104), feed.start):
+def minute_sessions(feed):
+    """Each symbol gets up to 104 of its own sessions (416 hourly closes)."""
+    if not feed.start:
+        return
+    active = feed.active(0, feed.start)
+    left = np.where(feed.stop > feed.start, 104, 0)
+    for day in reversed(range(feed.start)):
+        mask = active[day] & (left > 0)
+        if mask.any():
+            yield day, np.flatnonzero(mask)
+            left[mask] -= 1
 
-        def minute(name, day=day):
-            return feed.field("1minK_adjusted/" + name, day, day + 1, minute=True)[0]
+
+def minute_seeds(feed, states):
+    # Plan against cheap daily status first. Read older minute data only
+    # for instruments whose history was interrupted by a trading halt.
+    for day, columns in reversed(list(minute_sessions(feed))):
+
+        def minute(name, day=day, columns=columns):
+            return feed.field(
+                "1minK_adjusted/" + name, day, day + 1, minute=True, columns=columns
+            )[0]
 
         c = minute("close")
         v = minute("volume")
-        valid = (
-            (c > 0)
-            & np.isfinite(c)
-            & np.isfinite(v)
-            & (v >= 0)
-            & feed.active(day, day + 1)
-        )
+        valid = (c > 0) & np.isfinite(c) & np.isfinite(v) & (v >= 0)
         c[~valid] = np.nan
-        actual = np.where(valid, np.rint(v * feed.factors[day]), 0.0)
+        actual = np.where(valid, np.rint(v * feed.factors[day, columns]), 0.0)
         for key, span in MINUTES.items():
             state = states[key]
             if span == 1:
                 for price, amount in zip(c, actual, strict=True):
-                    state.add(price, amount)
+                    state.add(price, amount, columns)
             else:
                 for i in range(0, 240, span):
                     present = valid[i : i + span]
@@ -104,7 +115,7 @@ def minute_seeds(feed, states):
                     price = np.take_along_axis(c[i : i + span], last[None, :], axis=0)[
                         0
                     ]
-                    state.add(price, actual[i : i + span].sum(axis=0))
+                    state.add(price, actual[i : i + span].sum(axis=0), columns)
 
 
 def seed(feed):

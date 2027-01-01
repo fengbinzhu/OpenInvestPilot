@@ -16,7 +16,7 @@ COPY web ./web
 RUN python -m pip install --no-cache-dir --no-deps -e ./backend \
     && useradd -m -u 10001 pilot \
     && chmod -R a+rX /app \
-    && install -d -o pilot -g pilot /strategies /cache /inbox /outbox /logs /backups
+    && install -d -o pilot -g pilot /strategies /cache /inbox /outbox /logs /backups /charts
 ARG OIP_SHA=unknown
 ENV OIP_SHA=$OIP_SHA
 USER pilot

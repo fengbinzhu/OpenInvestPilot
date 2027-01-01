@@ -7,6 +7,7 @@ import re
 import struct
 from functools import lru_cache
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 
 import numpy as np
@@ -139,27 +140,47 @@ def read_seed(directory, venue, pos, interval):
     return state.reshape(-1, SEED_SIZE)[INTERVALS.index(interval)]
 
 
-def check_files(directory, venue, *, full=False):
+def check_files(directory, venue, *, full=False, baseline=None):
+    """Recheck new or changed blocks before publishing, not a year of clean data.
+
+    Each new block has already been hashed on durable write. Re-read it here
+    through the completed file index. Older immutable blocks inherit a check
+    only when both the digest and their on-disk identity still match.
+    """
+    stamps = {}
+    verified = venue.get("verified") if baseline is None else baseline
+
     def valid(digest, size):
         path = resource(directory, digest)
-        if path.is_symlink() or path.stat().st_size != size:
+        stat = path.lstat()
+        if not S_ISREG(stat.st_mode) or stat.st_size != size:
             raise ChartError("Invalid block size")
-        if full:
+        stamp = [stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns]
+        # Older catalogues do not have stamps. Verify them when they are
+        # first carried into an incremental publication (baseline={}).
+        if full or (verified is not None and verified.get(digest) != stamp):
             with path.open("rb") as f:
                 if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                     raise ChartError("Invalid block digest")
+            if stat.st_ctime_ns != path.lstat().st_ctime_ns:
+                raise ChartError("Block changed during verification")
+        stamps[digest] = stamp
 
     valid(venue["seed"], venue["seed_width"] * SEED_BYTES)
     for item in venue["parts"]:
         valid(item["daily"], item["width"] * len(item["days"]) * DAY_BYTES)
         valid(item["minute"], item["size"])
+    return stamps
 
 
 def pointer(directory):
     path = directory / "CURRENT"
     if not path.exists():
         return {}
-    return json.loads(path.read_bytes())
+    refs = json.loads(path.read_bytes())
+    if not isinstance(refs, dict) or not refs.get("active"):
+        raise ChartError("No active publication")
+    return refs
 
 
 @lru_cache(maxsize=4)
@@ -194,6 +215,10 @@ def current(directory, asof, *, probe=False):
                     check_files(directory, v)
             return data
         except (ValueError, OSError, KeyError, TypeError):
+            # A health probe may discover damage after the API cached a
+            # manifest. Recheck the catalogue before another request uses it.
+            if probe:
+                catalog.cache_clear()
             continue
     raise ChartError("No usable publication")
 

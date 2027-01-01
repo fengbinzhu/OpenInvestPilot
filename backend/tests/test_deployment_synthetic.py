@@ -35,6 +35,10 @@ def test_compose_exposure_and_logging():
     assert services["nginx"]["ports"][0].startswith("127.0.0.1:")
     prod = (DEPLOY / "production.yml").read_text()
     assert "ports: !override" in prod
+    assert (
+        "!web/vendor/lightweight-charts-5.4.0/*"
+        in (DEPLOY.parent / ".dockerignore").read_text()
+    )
     overlay = yaml.safe_load(prod.replace("!override", ""))["services"]
     assert {k for k, v in overlay.items() if "ports" in v} == {"nginx"}
     assert overlay["nginx"]["ports"] == [

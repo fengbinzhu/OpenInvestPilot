@@ -349,6 +349,14 @@ async def process(
 
 
 async def refresh_charts():
+    from datetime import time
+
+    from oip import calendar_clock
+
+    # Never compete with collection for the daily data feeds, including a
+    # first-time rebuild after a restart. The watch loop will catch up.
+    if time(18, 20) <= calendar_clock.local_now().time() < time(19, 25):
+        return
     try:
         from oip.charts import START, chart_dir
         from oip.charts.build import build, published

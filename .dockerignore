@@ -3,6 +3,7 @@
 !web/
 !web/*
 !web/fonts/*
+!web/vendor/lightweight-charts-5.4.0/*
 !backend/
 !backend/pyproject.toml
 !backend/alembic.ini

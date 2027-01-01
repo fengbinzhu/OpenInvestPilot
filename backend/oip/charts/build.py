@@ -137,7 +137,9 @@ def build(directory, asof, *, rebuild=False):
             feed = Feed(market, asof)
             old = baseline.get("markets", {}).get(market, {})
             venue = append(directory, feed, old)
-            store.check_files(directory, venue)
+            venue["verified"] = store.check_files(
+                directory, venue, baseline=old.get("verified", {})
+            )
             data["markets"][market] = venue
             counts[market] = dict(
                 feed.stats,
