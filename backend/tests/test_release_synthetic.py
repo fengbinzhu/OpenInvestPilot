@@ -53,6 +53,15 @@ async def test_page_files():
         # Only the signed confirmation page needs this script.
         assert "/web/unsubscribe.js" not in files
         files.append("/web/unsubscribe.js")
+        # Market code and its charting library stay off the initial page.
+        markets = [
+            "/web/markets.js",
+            "/web/candles.js",
+            "/web/markets.css",
+            "/web/vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.js",
+        ]
+        assert set(markets).isdisjoint(files)
+        files.extend(markets)
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.split("/")[2] for f in files
         }

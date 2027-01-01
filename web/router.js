@@ -14,19 +14,19 @@ function navSpots(){
     const root=$('studio');
     if(!root)return null;
     const all=q=>[...root.querySelectorAll(q)].find(shown),compass=all('.s-act [data-do="site:Explore"]'),fold=all('[data-do=fold]');
-    for(const key of ['Home','Explore','Forum','My Pilot']){
-      // Developer mode only has the Explore icon, so the other entries have nowhere to go and just fade.
+    for(const key of ['Home','Explore','Markets','Forum','My Pilot']){
+      // The developer rail has compact icons instead of labels.
       const el=all('.s-item[data-do="site:'+key+'"]');
-      if(el)add(key,el);else if(!compass)add(key,fold,true);else if(key==='Explore')add(key,compass,true);
+      if(el)add(key,el);else if(!compass)add(key,fold,true);else add(key,all('.s-act [data-do="site:'+key+'"]'),true);
     }
     add('Studio',root.querySelector('.s-mode'),true);
-  }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Forum','Studio','My Pilot'][i],el));
+  }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Markets','Forum','Studio','My Pilot'][i],el));
   return Object.keys(spots).length?spots:null;
 }
 function flyNav(from,into){
   const to=navSpots();
   if(!to)return;
-  const names={Home:['home',tr('Home','首页')],Explore:['compass',tr('Explore','策略广场')],Forum:['users',tr('Forum','论坛')],Studio:['work',tr('Studio','工作台')],'My Pilot':['pilot',tr('My Pilot','我的领航员')]};
+  const names={Home:['home',tr('Home','首页')],Explore:['compass',tr('Explore','策略广场')],Markets:['candles',tr('Markets','行情')],Forum:['users',tr('Forum','论坛')],Studio:['work',tr('Studio','工作台')],'My Pilot':['pilot',tr('My Pilot','我的领航员')]};
   const calm=reducedMotion.matches||!document.body.animate,time=720;
   let last=0;
   if(!calm){
@@ -68,7 +68,27 @@ function navTip(spots){
   const close=()=>{tip.remove();document.removeEventListener('pointerdown',close)};
   document.addEventListener('pointerdown',close);setTimeout(close,7000);
 }
+let marketView=null,marketSymbol='SH.600036',marketStyles;
+const validMarketCode=code=>/^(?:SH|SZ)\.[0-9]{6}$/i.test(code)&&!/^(?:sh\.000|sz\.399)/i.test(code);
+async function openMarkets(serial,options){
+  $('app').innerHTML=`<p class="muted">${tr('Loading…','加载中…')}</p>`;
+  try{
+    if(!marketStyles)marketStyles=new Promise((resolve,reject)=>{
+      const styles=document.createElement('link');
+      styles.rel='stylesheet';styles.href='/web/markets.css';
+      styles.onload=resolve;
+      styles.onerror=()=>{marketStyles=null;styles.remove();reject()};
+      document.head.append(styles);
+    });
+    const [{mountMarkets}]=await Promise.all([import('/web/markets.js'),marketStyles]);
+    if(serial===viewSerial)marketView=mountMarkets($('app'),marketSymbol,options);
+  }catch{
+    if(serial===viewSerial)$('app').innerHTML=`<p>${tr('Chart unavailable.','行情暂不可用。')}</p>`;
+  }
+}
 function render(){
+  const marketOptions=page==='Markets'?marketView?.options():null;
+  marketView?.dispose();marketView=null;
   const leaving=document.body.classList.contains('studioOn'),flight=navSpots();
   document.querySelectorAll('.flyer,.navTip').forEach(n=>n.remove());
   $('app').inert=false;entering=null;
@@ -79,7 +99,7 @@ function render(){
   // Stay in the open section of My Pilot when the page is drawn again.
   if(page==='My Pilot'&&!pilot)openTab??=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||null;
   const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
-  const menus=[['Home','home'],['Explore','compass'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
+  const menus=[['Home','home'],['Explore','compass'],['Markets','candles'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
   $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
   const name=account?.guest?tr('Guest','访客'):account?.name||account?.username||'';
   $('account').className=name?'user':'guest';
@@ -89,7 +109,7 @@ function render(){
   $('account').title=name||'Log in · 登录';
   $('searchToggle').innerHTML=ic('search');paintBell();paintBasket();
   const remote=page!=='Home';
-  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
+  const target=remote?'#'+page.replace(' ','-')+(page==='Markets'?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
   const shell=remote&&page==='Studio';
   // Entering Studio keeps the old page, dimmed, until the shell can be drawn, so the menu has a place to fly to.
   if(shell&&!leaving&&flight)entering=flight;
@@ -101,6 +121,7 @@ function render(){
   if(!shell)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
   if(!account&&membersOnly.includes(page))return showError({status:401},serial);
+  if(page==='Markets')return openMarkets(serial,marketOptions);
   if(page==='Feedback')return feedbackPage(serial);
   if(page==='Forum')return forumPage(serial);
   if(page==='Compare')return comparePage(serial);
@@ -114,7 +135,7 @@ function readRoute(){
   const [slug,id,about]=location.hash.slice(1).split('/');
   const link=location.hash;
   pilot=null;forum.strategy=null;
-  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  page=['Explore','Markets','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
   if(page==='Compare'){
     compareKeys=validKeys(decodeURIComponent(id||''));compareView.range='All';
     // Own backtests need the account they belong to.
@@ -124,6 +145,7 @@ function readRoute(){
       return backendAction(()=>{compareKeys=keys;go('Compare')},link);
     }
   }
+  if(page==='Markets')marketSymbol=validMarketCode(id)?id.toUpperCase():'SH.600036';
   if(page==='Notifications')inboxView.name=inboxViews()[id]?id:'all';
   if(page==='My Pilot')openTab=pilotTabs.includes(id)?id:'papers';
   const known=/^[a-z0-9_-]{1,36}$/;
@@ -137,6 +159,65 @@ function readRoute(){
     render();
     return backendAction(()=>{pilot=at;forum.strategy=about;go(to,true)},link);
   }
-  render();
+  const saved=history.state?.marketReturn;
+  const ready=render();
+  if(saved&&saved.hash===location.hash)restoreInstrument(saved,ready,viewSerial);
 }
 window.addEventListener('hashchange',readRoute);
+
+// Preserve the selected trading day and the clicked row's position, including
+// tables inside expanded signal panels. Modified clicks still open a normal link.
+document.addEventListener('click',event=>{
+  const link=event.target.closest('a[data-instrument]');
+  if(!link||event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||event.button)return;
+  const code=link.dataset.instrument;
+  if(!validMarketCode(code))return;
+  event.preventDefault();event.stopPropagation();
+  const peers=[...document.querySelectorAll(`a[data-instrument="${code}"]`)];
+  const day=$('dayPicker')?.value,box=link.closest('.scroll,details p');
+  const saved={hash:location.hash,day,code,ordinal:peers.indexOf(link),top:link.getBoundingClientRect().top,y:scrollY,
+    opened:[...$('app').querySelectorAll('details')].flatMap((el,i)=>el.open?[i]:[]),
+    wallet:link.closest('[data-pane]')?.dataset.pane,
+    logged:link.closest('#walletLog')?walletView.items.length:0,
+    left:box?.scrollLeft||0,scroll:box?.scrollTop||0};
+  history.replaceState({...history.state,marketReturn:saved},'',location.href);
+  marketSymbol=code;
+  go('Markets');
+},true);
+async function restoreInstrument(saved,ready,serial){
+  await ready;
+  if(serial!==viewSerial)return;
+  if(saved.wallet&&$('walletChart')){
+    await walletView.ready;
+    if(serial!==viewSerial)return;
+    if(walletView.tab!==saved.wallet)await walletTab(saved.wallet);
+    // A trade can be several pages into the history. Restore only the pages
+    // that were actually open, and stop immediately on navigation or an error.
+    while(serial===viewSerial&&walletView.items.length<Math.min(saved.logged,walletView.count)){
+      const previous=walletView.items.length;
+      await walletLog();
+      if(walletView.items.length===previous)break;
+    }
+  }
+  if(serial!==viewSerial)return;
+  if(saved.day&&$('dayPicker')&&activeRun?.curve){
+    const i=activeRun.curve.findIndex(p=>p.date===saved.day);
+    if(i>=0)await selectDay(i);
+  }
+  if(serial!==viewSerial)return;
+  $('app').querySelectorAll('details').forEach((el,i)=>{if(saved.opened.includes(i))el.open=true});
+  // The view entrance moves the whole app a few pixels. Measure after it
+  // settles so repeated round trips do not gradually shift the selected row.
+  await Promise.allSettled($('app').getAnimations().map(a=>a.finished));
+  await new Promise(requestAnimationFrame);
+  if(serial!==viewSerial)return;
+  const links=document.querySelectorAll(`a[data-instrument="${saved.code}"]`);
+  const target=links[saved.ordinal];
+  if(target){
+    const box=target.closest('.scroll,details p');
+    if(box){box.scrollLeft=saved.left;box.scrollTop=saved.scroll}
+    target.focus({preventScroll:true});
+    scrollTo({top:scrollY+target.getBoundingClientRect().top-saved.top,behavior:'instant'});
+  }else scrollTo({top:saved.y,behavior:'instant'});
+  history.replaceState({...history.state,marketReturn:null},'',location.href);
+}

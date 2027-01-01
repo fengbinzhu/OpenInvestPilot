@@ -3,6 +3,7 @@
 const zh={
  "Home":"首页",
  "Explore":"策略广场",
+ "Markets":"行情",
  "Studio":"工作台",
  "Forum":"论坛",
  "My Pilot":"我的领航员",
@@ -77,7 +78,7 @@ async function setLanguage(lang){
   storage.setItem('oip-language',lang);
   localize();
   if(!viewSerial)return;
-  if(['Home','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(page)){render();return}
+  if(['Home','Markets','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(page)){render();return}
   const selectedTab=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
   const form=$('paramsForm')||$('generateForm');
   const values=form?new FormData(form):null;
@@ -96,7 +97,11 @@ async function setLanguage(lang){
   }
 }
 $('language').value=currentLang;setLanguage(currentLang);
-new MutationObserver(localize).observe(document.body,{childList:true,subtree:true});
+new MutationObserver(changes=>{
+  // The chart is already localized. Moving the crosshair must not trigger
+  // a full traversal of the page and the symbol directory on every frame.
+  if(changes.some(change=>!change.target.closest?.('#markets')))localize();
+}).observe(document.body,{childList:true,subtree:true});
 
 const themeMedia=window.matchMedia('(prefers-color-scheme: dark)');
 let themePreference=storage.getItem('oip-theme');

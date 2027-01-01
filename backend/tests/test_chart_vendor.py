@@ -1,5 +1,6 @@
 """The local bundle and its attribution are the pinned upstream artifacts."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -23,6 +24,12 @@ def test_lightweight_charts_package():
     assert hashes["lightweight-charts.standalone.production.js"] == (
         "c46c8cf0ece6dbb2c827220ac3c4f530b839766b3f87ec604c6e4a4587f48cbd"
     )
+    sri = base64.b64encode(
+        bytes.fromhex(hashes["lightweight-charts.standalone.production.js"])
+    ).decode()
+    page = (directory.parents[1] / "markets.js").read_text()
+    assert f"sha256-{sri}" in page
+    assert 'href="https://www.tradingview.com/"' in page
     for name, digest in hashes.items():
         assert hashlib.sha256((directory / name).read_bytes()).hexdigest() == digest
     assert "https://www.tradingview.com/" in (directory / "NOTICE").read_text()

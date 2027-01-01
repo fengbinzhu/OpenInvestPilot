@@ -20,6 +20,10 @@ $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 const find = selector => document.querySelector(selector);
 const paths={
+candles:'M5 4v3m0 9v4M2.5 7h5v9h-5zM12 2v2m0 8v4M9.5 4h5v8h-5zM19 7v4m0 7v4M16.5 11h5v7h-5z',
+maximize:'M9 4H4v5M15 4h5v5M4 15v5h5m6 0h5v-5',
+minimize:'M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5',
+latest:'M20 5v14M4 12h12m-6-6 6 6-6 6',
 edit:'M4 20l1-4L16.500 4.500l3 3L8 19ZM14 7l3 3',
 save:'M12 4v11m-5-4 5 5 5-5M4 20h16',
 mail:'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3.500 6.500 12 13l8.500-6.500',

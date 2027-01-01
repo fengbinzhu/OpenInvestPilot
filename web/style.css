@@ -1917,3 +1917,26 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
  .mobileSort button{font-size:var(--fs-sm);padding:5px}
  .mobileSort button:after{content:attr(data-order);margin-left:.35em}
 }
+
+
+/* Six destinations, including the narrower signed-in header. */
+.instrumentLink{color:inherit;text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+.instrumentLink:hover,.instrumentLink:focus-visible{color:var(--blue);text-decoration-color:currentColor}
+@media(min-width:761px) and (max-width:1380px){
+ header>.wrap{grid-template-columns:auto 1fr auto;gap:10px}
+ header nav{justify-self:center;gap:2px}
+ header nav button{padding:0 clamp(6px,1vw - 2px,12px);white-space:nowrap}
+}
+@media(min-width:761px) and (max-width:1060px){
+ header .username{display:none}
+ header nav button{padding:0 7px;font-size:var(--fs-sm)}
+}
+@media(min-width:761px) and (max-width:900px){
+ header>.wrap{gap:5px}header nav button{padding-inline:5px}
+ header #nav{gap:0}
+}
+@media(max-width:760px){
+ header #nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding-inline:0}
+ header #nav button{min-width:0;width:100%;white-space:nowrap;font-size:clamp(10px,3.06vw,12px);letter-spacing:0}
+}
+@media print{.instrumentLink{text-decoration:none}}

@@ -81,7 +81,12 @@ def site(workspace, request):
             [sys.executable, *args], cwd=ROOT, env=env, check=True, timeout=120
         )
 
-    run("-m", "oip.data.synthetic")
+    charts = getattr(request, "param", None) == "charts"
+    if charts:
+        env["OIP_ASOF"] = "2026-01-07"
+        run("-m", "oip.data.synthetic", "--extended")
+    else:
+        run("-m", "oip.data.synthetic")
     run("-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head")
     run("scripts/seed_official.py", "--fixtures")
     with sqlite3.connect(db) as conn:
@@ -91,7 +96,10 @@ def site(workspace, request):
     def daily(day):
         run("-m", "oip.daily", "run", "--date", day)
 
-    daily("2025-03-14")
+    daily("2026-01-07" if charts else "2025-03-14")
+    if charts:
+        env["OIP_CHART_DIR"] = str(tmp_path / "charts")
+        run("backend/tests/chart_samples.py", str(tmp_path))
     with ExitStack() as stack:
 
         def start(*args):
@@ -435,7 +443,13 @@ def test_workflow(site, browser_page):
     find("#language").select_option("en")
     visit("Compare/s:trend,s:rotation")
     expect(find("#overlap tbody tr")).to_have_count(1)
-    assert p.evaluate("instrument('sz.000001', {'sz.000001': 'A'})") == "000001 A"
+    assert p.evaluate("""()=>{
+        const row=document.createElement('td');
+        row.innerHTML=instrument('sz.000001', {'sz.000001': 'A'});
+        const link=row.querySelector('a');
+        return [row.textContent,link.dataset.instrument,link.hash];
+    }""") == ["000001 A", "SZ.000001", "#Markets/SZ.000001"]
+    assert "<a" not in p.evaluate("instrument('sh.000300')")
     find("#overlap select").select_option(index=1)
     expect(find("#overlap")).not_to_have_attribute("aria-busy", "true")
     assert len(download(p, "curve")[0]) == 4

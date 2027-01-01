@@ -1,15 +1,18 @@
 """Build web/fonts from pinned npm packs. See web/fonts/README.md."""
 
 import argparse
+import csv
 import hashlib
 import io
 import re
 import tarfile
+from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "web/fonts"
+MARKET_TITLE_CHARS = ROOT / "scripts/market-title-characters.txt"
 # @fontsource-variable package, version and SHA-256 of npm pack's tarball.
 SOURCES = {
     "geist": (
@@ -156,10 +159,35 @@ def han_font(template, chars):
     return font
 
 
-def chinese(directory, name, family, stem, ui, weight):
+def market_title_chars(data_dir=None):
+    """Use a reproducible character set, without shipping security metadata."""
+    if data_dir is not None:
+        counts = Counter()
+        for name, filename in [
+            ("AShare", "stock_basic.csv"),
+            ("AShareETF", "etf_basic.csv"),
+        ]:
+            with (data_dir / name / "data/raw" / filename).open(
+                encoding="utf-8-sig", newline=""
+            ) as stream:
+                for row in csv.DictReader(stream):
+                    counts.update(re.findall(r"[\u3400-\u9fff]", row["name"]))
+        ordered = "".join(sorted(counts, key=lambda char: (-counts[char], char)))
+        MARKET_TITLE_CHARS.write_text(
+            "".join(ordered[i : i + 64] + "\n" for i in range(0, len(ordered), 64)),
+            encoding="utf-8",
+        )
+    return list(
+        map(ord, "".join(MARKET_TITLE_CHARS.read_text(encoding="utf-8").split()))
+    )
+
+
+def chinese(directory, name, family, stem, ui, weight, titles=()):
     files = package(directory, name)
     template = files["latin-wght-normal.woff2"]
     common = {}
+    title_points = [n for n in titles if n not in ui]
+    required = ui.union(title_points)
     parts = []
     seen = set()
     for key, data in files.items():
@@ -168,7 +196,7 @@ def chinese(directory, name, family, stem, ui, weight):
             continue
         font = load(data)
         cmap = font.getBestCmap()
-        for n in (ui & cmap.keys()) - common.keys():
+        for n in (required & cmap.keys()) - common.keys():
             common[n] = deepcopy(glyph(font, cmap[n]))
         if weight == 600:
             continue
@@ -184,16 +212,31 @@ def chinese(directory, name, family, stem, ui, weight):
             # FontFaceSet.check/load considers every matching range, even when
             # the last face wins during layout. Keep UI characters unambiguous.
             parts.append(face(family, file, "400 600", part.keys() - ui))
-    missing = ui - common.keys()
+    missing = required - common.keys()
     if missing:
         raise ValueError(f"{name} lacks {ranges(missing)}")
+    # Keep rarely-used company names out of the eagerly used interface font.
+    # Group by frequency to share one small face between many chart titles.
+    for start in range(0, len(title_points), 128):
+        group = {n: common.pop(n) for n in title_points[start : start + 128]}
+        file = save(
+            han_font(template, group),
+            family,
+            f"{stem}-names-{start // 128:03}",
+            wght=weight,
+        )
+        parts.append(face(family, file, "600", group.keys()))
     file = save(han_font(template, common), family, f"{stem}-ui", wght=weight)
     parts.append(face(family, file, "600" if weight == 600 else "400 600", ui))
     return parts
 
 
 def interface_chars():
-    sources = [ROOT / "index.html", *(ROOT / "web").glob("*.js")]
+    sources = [
+        ROOT / "index.html",
+        *(ROOT / "web").glob("*.js"),
+        *(ROOT / "web").glob("*.html"),
+    ]
     text = "".join(p.read_text(encoding="utf-8") for p in sources)
     return PUNCTUATION | set(
         map(
@@ -210,14 +253,21 @@ def main():
     parser.add_argument(
         "directory", type=Path, help="directory holding the four npm packs"
     )
-    directory = parser.parse_args().directory
+    parser.add_argument(
+        "--market-data-dir",
+        type=Path,
+        help="Refresh the pinned chart title alphabet from the two basic name CSVs",
+    )
+    args = parser.parse_args()
+    directory = args.directory
+    titles = market_title_chars(args.market_data_dir)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     ui = interface_chars()
     print(f"{len(ui)} interface characters", flush=True)
     rules = latin(directory, "geist", "OIP Sans", "oip-sans", wght=(400, 600))
     rules += latin(directory, "newsreader", "OIP Serif", "oip-serif", wght=450, opsz=72)
     rules += chinese(
-        directory, "noto-serif-sc", "OIP Han Serif", "oip-han-serif", ui, 600
+        directory, "noto-serif-sc", "OIP Han Serif", "oip-han-serif", ui, 600, titles
     )
     rules += chinese(
         directory, "noto-sans-sc", "OIP Han Sans", "oip-han-sans", ui, (400, 600)

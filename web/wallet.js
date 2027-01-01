@@ -33,14 +33,14 @@ function walletArea(w,papers,labels,paperRow){
 function bindWallet(){
   if(!$('walletChart'))return;
   Object.assign(walletView,{items:[],count:0,turn:null});
-  paintWalletChart();walletTab(walletView.tab);
+  paintWalletChart();walletView.ready=walletTab(walletView.tab);
 }
 function walletTab(k){
   walletView.tab=k;
   $('area-papers').querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==k);
   $('area-papers').querySelectorAll('[data-wallet]').forEach(b=>{b.classList.toggle('on',b.dataset.wallet===k);b.setAttribute('aria-pressed',String(b.dataset.wallet===k))});
-  if(k==='profit')loadCalendar();
-  if(k==='log'&&!walletView.items.length)walletLog();
+  if(k==='profit')return loadCalendar();
+  if(k==='log'&&!walletView.items.length)return walletLog();
 }
 const plain=(head,rows)=>`<div class="scroll"><table class="directory walletTable"><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 function heldTable(w,running=[]){

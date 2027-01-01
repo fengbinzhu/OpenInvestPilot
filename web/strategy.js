@@ -72,7 +72,10 @@ const exampleText={
 function instrument(code,names={}){
   if(!code)return '—';
   if(code.startsWith('index/'))return esc(indexLabel(code.slice(6)));
-  return esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
+  const label=esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
+  if(!validMarketCode(code))return label;
+  const symbol=code.toUpperCase();
+  return `<a class="instrumentLink" data-instrument="${symbol}" href="#Markets/${symbol}">${label}</a>`;
 }
 function indexLabel(code){
   return ({CSI300:tr('CSI 300','沪深300'),CSI500:tr('CSI 500','中证500'),CSI1000:tr('CSI 1000','中证1000'),CHINEXT:tr('ChiNext','创业板'),CSI_ALL:tr('CSI All Share','中证全指'),standard:tr('Broad market','全市场'),CSI_AI:tr('AI','人工智能'),CSI_CONS:tr('Consumer','消费'),CSI_IT:tr('Information technology','信息技术'),CSI_MED:tr('Healthcare','医药'),CSI_SEMI:tr('Semiconductors','半导体'),liquid:tr('Liquid ETFs','流动性 ETF'),tradable:tr('Tradable ETFs','可交易 ETF'),equity_sector:tr('Sector ETFs','行业 ETF'),equity_broad:tr('Broad ETFs','宽基 ETF'),equity_style:tr('Style ETFs','风格 ETF')})[code]||code;

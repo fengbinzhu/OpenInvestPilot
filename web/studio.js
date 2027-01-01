@@ -284,14 +284,14 @@ function studioShell(v){
   const names=panels(),icons={code:'work',diff:'diff',test:'chart'};
   const locked=v?.locked;
   if(v&&!v.readable){delete icons.code;delete icons.diff}
-  const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['Forum','users',tr('Forum','论坛')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
+  const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['Markets','candles',tr('Markets','行情')],['Forum','users',tr('Forum','论坛')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
   const views=[['files','file',tr('Strategies and code','策略与代码')],['diff','diff',names.diff],['test','chart',names.test]];
   return `<div id="studio">
   <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home" aria-label="OpenInvestPilot">${find('header .brand svg').outerHTML}</button>
     <div class="s-mode" role="group" aria-label="${tr('Studio mode','工作台模式')}">${sb('mode:agent','Agent','')}${sb('mode:dev',tr('Developer','开发者'),'')}</div><span class="s-gap"></span>
     ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}<button type="button" class="ib bell" data-do="alerts"></button>${v?si('more:'+v.id,'more',tr('More','更多操作'),'aria-haspopup="menu"'):''}</div>
   <div class="s-body">
-    <div class="s-act" role="navigation" aria-label="${tr('Developer tools','开发者工具')}">${views.filter(([k])=>k!=='diff'||v?.readable).map(([k,i,n])=>si('view:'+k,i,n,`data-view="${k}"`)).join('')}<span class="s-gap"></span>${si('site:Explore','compass',tr('Back to site','返回网站'))}${si('account','user',tr('Account','账号'))}</div>
+    <div class="s-act" role="navigation" aria-label="${tr('Developer tools','开发者工具')}">${views.filter(([k])=>k!=='diff'||v?.readable).map(([k,i,n])=>si('view:'+k,i,n,`data-view="${k}"`)).join('')}<span class="s-gap"></span>${si('site:Explore','compass',tr('Back to site','返回网站'))}${si('site:Markets','candles',tr('Markets','行情'))}${si('account','user',tr('Account','账号'))}</div>
     <section class="s-side" aria-label="${tr('Sidebar','侧边栏')}"><div data-for="files"></div><div data-for="diff"></div><div data-for="test"><h2>${names.test}</h2><div id="sideForm"></div><div id="sideResult"></div></div></section>
     <aside class="s-rail" aria-label="${tr('Navigation','导航')}">${sb('new',ic('plus')+'<span>'+tr('New chat','新对话')+'</span>','s-item')}
       <div>${studioLibrary()}</div>
