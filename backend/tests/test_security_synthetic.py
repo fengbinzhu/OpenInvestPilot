@@ -105,7 +105,7 @@ async def test_worker_redaction(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     async with client() as a:
-        await admin(await register(a))
+        await admin(a, await register(a))
         path = "/api/strategies/trend"
         await a.patch(path + "/profile", json={"code_public": True})
         clone = (await a.post(path + "/copy")).json()
