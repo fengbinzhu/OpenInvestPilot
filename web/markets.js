@@ -119,10 +119,14 @@ export function mountMarkets(app,initial,previous){
     mark('[data-venue]','venue',venue);
     list.setAttribute('aria-busy','true');
     const params=new URLSearchParams({market:venue,offset,limit:size});
-    if(input.value.trim())params.set('q',input.value.trim());
+    if(input.value.trim()){params.set('q',input.value.trim());params.set('fallback','true')}
     try{
       const data=await request('?'+params,pending);
-      if(pending.aborted)return;
+      if(removed||pending.aborted)return;
+      if(data.market!==venue){
+        venue=data.market;
+        mark('[data-venue]','venue',venue);
+      }
       list.innerHTML=data.items.map(item=>`<a class="mkSymbol" href="#Markets/${item.symbol}" data-code="${item.symbol}">
         <b>${esc(item.name)}</b><span>${price(item.price,venue)}</span><small>${compactCode(item.symbol)}</small><small class="${sign(item.change)}">${change(item.change)}</small>
       </a>`).join('')||`<p class="muted">${tr('No results','没有匹配结果')}</p>`;

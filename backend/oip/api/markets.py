@@ -59,8 +59,10 @@ async def response(user, **params):
     return conditional(data, user, [data["revision"]])
 
 
-async def instruments(market="AShare", q="", offset=0, limit=40, user=None):
-    return await response(user, search=(market, q, offset, limit))
+async def instruments(
+    market="AShare", q="", offset=0, limit=40, fallback=False, user=None
+):
+    return await response(user, search=(market, q, offset, limit, fallback))
 
 
 async def bars(symbol, interval="1d", limit=480, before=None, user=None):

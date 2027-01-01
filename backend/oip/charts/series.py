@@ -62,7 +62,7 @@ def find_market(data, symbol):
     raise LookupError
 
 
-def quote_page(data, market, q, offset, limit):
+def quote_page(data, market, q, offset, limit, fallback=False):
     venue = data["markets"][market]
     # Labels can change without a price publication. Keep the immutable
     # price catalogue and use current labels for both matches and output.
@@ -79,6 +79,11 @@ def quote_page(data, market, q, offset, limit):
                 securities.label(names, item["symbol"], item["name"])
             )
         ]
+        if fallback and not rows and not offset:
+            other = "AShareETF" if market == "AShare" else "AShare"
+            alternate = quote_page(data, other, q, 0, limit)
+            if alternate["total"]:
+                return alternate
     return {
         "asof": data["asof"],
         "revision": data["revision"],

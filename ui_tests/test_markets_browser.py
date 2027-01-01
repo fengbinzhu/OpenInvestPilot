@@ -235,7 +235,9 @@ def test_mobile_market_search_and_pinch(site, browser_page):
         expect(find("#mkHighest")).to_be_visible()
     find("#mkSearch").tap()
     expect(find("#marketQuery")).to_be_focused()
-    find('[data-venue="AShareETF"]').tap()
+    find("#marketQuery").fill("证券基金")
+    expect(find('[data-venue="AShareETF"]')).to_have_attribute("aria-pressed", "true")
+    expect(find("#marketQuery")).to_have_value("证券基金")
     find('[data-code="SH.510010"]').tap()
     expect(find("#mkFinder")).to_be_hidden()
     expect(find("#mkName")).to_have_text("证券基金")
@@ -301,3 +303,44 @@ def test_market_link_returns_to_selected_detail_row(site, browser_page):
     expect(picker).to_have_value(visited)
     expect(anchor).to_be_focused()
     assert abs(anchor.bounding_box()["y"] - y) < 5
+
+
+def test_market_search_switches_only_for_the_latest_term(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.add_init_script("localStorage.setItem('oip-language','zh-CN')")
+    p.goto(url + "/#Markets/SH.600036")
+    find = p.locator
+    query = find("#marketQuery")
+    venue = find("[data-venue][aria-pressed=true]")
+    expect(find(".mkSymbol")).to_have_count(5)
+    query.fill("基金")
+    expect(venue).to_have_attribute("data-venue", "AShareETF")
+    expect(query).to_have_value("基金")
+    expect(find(".mkSymbol")).to_have_count(2)
+    query.fill("不存在的证券")
+    expect(find("#mkList")).to_have_text("没有匹配结果")
+    expect(venue).to_have_attribute("data-venue", "AShareETF")
+    query.fill("茅台")
+    expect(venue).to_have_attribute("data-venue", "AShare")
+    expect(query).to_have_value("茅台")
+    expect(find(".mkSymbol b")).to_have_text("贵州茅台")
+    p.evaluate("""()=>{
+      const original = window.fetch;
+      window.fetch=async (url,opts)=>{
+        if(new URL(url,location.href).searchParams.get('q')!=='510010')return original(url,opts);
+        const response=await original(url,{...opts,signal:undefined});
+        await new Promise(resolve=>window.resumeSearch=resolve);
+        return response;
+      }
+    }""")
+    query.fill("510010")
+    p.wait_for_function("!!window.resumeSearch")
+    query.fill("600036")
+    expect(find(".mkSymbol b")).to_have_text("招商银行")
+    p.evaluate(
+        "async ()=>{resumeSearch();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}"
+    )
+    expect(venue).to_have_attribute("data-venue", "AShare")
+    expect(find(".mkSymbol b")).to_have_text("招商银行")
+    expect(query).to_have_value("600036")

@@ -491,3 +491,25 @@ async def test_legacy_catalog_uses_current_names_for_search_and_bars(
         assert again.json()["bars"] == first.json()["bars"]
         assert again.json()["revision"] == catalog["revision"]
         assert old["name"] == "XD贵州茅"
+
+
+async def test_market_fallback_only_when_current_search_has_no_matches(files):
+    async with Session.begin() as db:
+        await db.merge(DailyState(id=1, asof=date.fromisoformat(DAY)))
+    async with client() as anon:
+
+        async def search(q, market="AShare", **params):
+            result = await anon.get(
+                "/api/markets", params=dict(q=q, market=market, **params)
+            )
+            assert result.status_code == 200
+            return result.json()
+
+        assert not (await search("基金"))["total"]
+        assert (await search("基金", fallback=True))["market"] == "AShareETF"
+        other = await search("600036", "AShareETF", fallback=True)
+        assert other["market"] == "AShare" and other["items"][0]["symbol"] == SYMBOL
+        assert (await search("0", fallback=True))["market"] == "AShare"
+        miss = await search("无此名称", "AShareETF", fallback=True)
+        assert miss["market"] == "AShareETF" and miss["total"] == 0
+        assert (await search("基金", offset=1, fallback=True))["market"] == "AShare"

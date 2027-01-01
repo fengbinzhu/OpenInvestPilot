@@ -752,6 +752,10 @@ paths:
       security: [{session: []}, {}]
       operationId: oip.api.markets.instruments
       parameters:
+        - in: query
+          name: fallback
+          description: Search the other market only if there is no match on the first page.
+          schema: {type: boolean, default: false}
         - {in: query, name: market, schema: {type: string, enum: [AShare, AShareETF], default: AShare}}
         - {in: query, name: q, schema: {type: string, maxLength: 60}}
         - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
