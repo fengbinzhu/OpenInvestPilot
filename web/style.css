@@ -368,7 +368,7 @@ td small{display:block;font-size:var(--fs-xs)}
 
 #pilotRows .star{flex-shrink:0}
 
-#pilotRows td:nth-child(3){color:var(--muted);font-size:var(--fs-xs)}
+#pilotRows td[data-metric=status]{color:var(--muted);font-size:var(--fs-xs)}
 
 #jobs article,.job{margin:12px 0;padding:16px 0;border-top:1px solid var(--line)}
 
@@ -590,32 +590,32 @@ to{stroke-dashoffset:0}
  #pilotHead th,#pilotRows td{padding-inline:clamp(6px,5vw - 60px,12px)}
  #pilotRows tr:not(.cohort) td:first-child{width:30%}
  #pilotRows .sid{width:auto;min-width:294px}
- #pilotRows td:nth-child(3){width:6.5%;min-width:56px;white-space:normal;text-wrap:balance}
+ #pilotRows td[data-metric=status]{width:6.5%;min-width:56px;white-space:normal;text-wrap:balance}
  .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:first-child){padding-left:4px}
  .directory.expanded :is(#pilotHead,#pilotRows) tr>:not(:last-child){padding-right:4px}
 }
 
-.directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(9),:nth-child(n+12)){display:none}
+.directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is([data-metric=calmar],[data-metric=return_1m],[data-metric=return_3m]){display:none}
 
 @media(max-width:1250px){
- .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(4),:nth-child(6)){display:none}
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is([data-metric=cumulative],[data-metric=excess]){display:none}
 
 }
 
 @media(max-width:1100px){
- .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(3),:nth-child(10)){display:none}
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is([data-metric=status],[data-metric=annual_turnover]){display:none}
 
 }
 
 @media(max-width:950px){
- .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:nth-child(11){display:none}
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>[data-metric=cost_initial]{display:none}
 
  #pilotRows .sid{width:246px}
 
 }
 
 @media(max-width:820px){
- .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is(:nth-child(2),:nth-child(8)){display:none}
+ .directory:not(.expanded) :is(#pilotHead,#pilotRows) tr>:is([data-metric=full_cumulative],[data-metric=sharpe]){display:none}
 
 }
 
@@ -1866,3 +1866,22 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
 .runNotes .ib{width:28px;height:28px;flex:none}
 .runNotes span{font-size:var(--fs-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .runNotes .starred svg,#onlyStars[aria-pressed=true] svg{fill:currentColor}
+
+/* The two descriptive labels share the same wording in cards and tables. */
+.strategyBadges{display:flex;align-items:center;gap:6px;margin:5px 0;font-size:var(--fs-xs)}
+.strategyBadges span{background:var(--ghost);border:1px solid var(--line);border-radius:99px;padding:2px 9px}
+#pilotRows :is(.scopeLabel,.cadenceLabel){font-size:var(--fs-sm);font-weight:var(--regular)}
+#pilotRows .strategyBadges{display:none}
+@media(min-width:601px){
+ #pilotHead th,#pilotRows td{padding-inline:clamp(4px,1vw - 7px,10px)}
+ #pilotHead button{white-space:normal;line-height:1.22;text-align:right;align-items:center}
+ #pilotHead .basis{padding-top:3px}
+ #pilotRows .sid{min-width:220px}
+ #pilotRows tr:not(.cohort) td:first-child{width:24%}
+ #area-library .directory.expanded :is(td,th){padding-inline:4px;font-size:var(--fs-sm)}
+ #area-library .directory.expanded .sid{min-width:204px}
+}
+@media(max-width:600px){
+ #pilotRows .strategyBadges{display:flex;margin-bottom:1px}
+ #pilotRows .strategyBadges span{font-size:var(--fs-xs);padding:1px 7px}
+}

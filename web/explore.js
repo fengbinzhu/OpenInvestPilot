@@ -169,6 +169,20 @@ function metricText(key,value){
   if(value==null)return '—';
   return ['beta','sharpe','calmar','r_squared'].includes(key)?value.toFixed(3):percent(value);
 }
+const scopeNames=()=>({time_series:tr('Time series','时序'),cross_sectional:tr('Cross-sectional','截面')});
+const cadenceNames=()=>({'1d':tr('Daily','每日'),'3d':tr('3-day','3 日'),'5d':tr('5-day','5 日'),'weekly:last':tr('Weekly','每周'),'monthly:last':tr('Monthly','每月')});
+const cadenceKey=v=>v.rebalance_frequency==='daily'?'1d':v.rebalance_frequency;
+function scopeTag(v){
+ const value=scopeNames()[v.signal_type];
+ return value?`<span class="scopeLabel">${value}</span>`:'—';
+}
+function cadenceTag(v){
+ const key=cadenceKey(v),label=cadenceNames()[key]||{'quarterly:last':tr('Quarter-end','季末'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[key]||key;
+ return label?`<span class="cadenceLabel">${esc(label)}</span>`:'—';
+}
+function strategyBadges(v){
+ return `<div class="strategyBadges">${scopeTag(v)}${cadenceTag(v)}</div>`;
+}
 let pilotSort='sharpe',pilotDirection=-1;
 const columns=['cumulative','annualized','excess','max_drawdown','sharpe','calmar','annual_turnover','cost_initial','return_1m','return_3m'];
 const isPublic=v=>v.official||v.community;
@@ -234,7 +248,7 @@ function pilotList(){
     <div class="scroll"><table class="directory"><thead id="pilotHead"></thead><tbody id="pilotRows"></tbody></table></div></section>`;
 }
 function sortPilots(key){
-  pilotDirection=key===pilotSort?-pilotDirection:key==='name'?1:-1;
+  pilotDirection=key===pilotSort?-pilotDirection:['name','signal_type','rebalance_frequency'].includes(key)?1:-1;
   pilotSort=key; filterPilots();
 }
 function filterPilots(){
@@ -242,6 +256,8 @@ function filterPilots(){
   const q=state.q.toLowerCase(),fields=performanceFields();
   fields.cost_initial=tr('Cost / capital','成本占比');fields.annual_turnover=tr('Annual turnover','年化换手率');
   fields.name=tr('Strategy','策略');fields.status=tr('Status','状态');fields.full_cumulative=tr('Full period','全区间');
+  fields.signal_type=tr('Type','类型');fields.rebalance_frequency=tr('Rebalance','调仓');
+  const cadences=Object.keys(cadenceNames());
   const sorted=key=>key===pilotSort?'sorted':'';
   const headingCell=key=>`<th data-metric="${key}" class="${sorted(key)}" aria-sort="${key!==pilotSort?'none':pilotDirection>0?'ascending':'descending'}"><button ${metricHint(key)?`data-tip="${esc(metricHint(key))}"`:''} onclick="sortPilots('${key}')">${fields[key]}${ic(key===pilotSort?pilotDirection>0?'up':'desc':'sort')}</button></th>`;
   const metricCell=key=>['annual_turnover','cost_initial'].includes(key)?headingCell(key).replace('</button>','<small class="basis">'+tr('Full','全区间')+'</small></button>'):headingCell(key);
@@ -253,7 +269,8 @@ function filterPilots(){
     const j=isPublic(v)?v.shared:v.latest,m=j?.metrics,s=j?.snapshot,o=m?.oos;
     // Too few days after the boundary say little, so those strategies show the full period and are not ranked.
     const enough=!!o&&o.observations>=m.min_oos_observations;
-    const item={v,j,m,s,enough,o:{...(enough?o:m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
+    const cycle=cadences.indexOf(cadenceKey(v));
+    const item={v,j,m,s,enough,signal_type:v.signal_type||null,rebalance_frequency:cycle<0?null:cycle,o:{...(enough?o:m?.full),annual_turnover:m?.annual_turnover,cost_initial:m?.cost_initial},name:v.name,status:j?.status||'',full_cumulative:m?.full?.cumulative??null};
     if(!v.hidden&&m?.full&&!m.oos&&s){
       const key=JSON.stringify([s.synthetic,s.start,s.end,m.initial_cash,m.accounting_version]);
       if(!whole.has(key))whole.set(key,[]);
@@ -279,12 +296,14 @@ function filterPilots(){
      <td><div class="sid">${tile(glyph(v))}<div class="identity">
       <button class="planname">${rank?rank+' · ':''}${esc(v.name)}</button>
       <small class="universe">${costTag(m)}${v.placeholder?tip('alert',tr('Made from a built-in template, not edited yet','由内置模板生成，尚未修改'),'warn'):''}${v.hidden?tip('lock',tr('Hidden','已隐藏')):''} ${sourceName(v)} · ${universe(v)}</small>
-      </div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
-     <td class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
-     <td class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
+      ${strategyBadges(v)}</div><span class="rowTools">${isPublic(v)?followStar(v):''}${pickFor(v)}</span></div></td>
+     <td data-metric="signal_type" class="${sorted('signal_type')}">${scopeTag(v)}</td>
+     <td data-metric="rebalance_frequency" class="${sorted('rebalance_frequency')}">${cadenceTag(v)}</td>
+     <td data-metric="full_cumulative" class="miniCell ${sorted('full_cumulative')}">${miniature(v,j)}${m?.full?`<small class="fullReturn ${signed(m.full.cumulative)}" title="${tr('Full-period cumulative return','全区间累计收益')}">${tr('Full','全区间')} ${percent(m.full.cumulative)}</small>`:''}</td>
+     <td data-metric="status" class="${sorted('status')}">${j?.status==='succeeded'&&enough?tip('check',tr('Backtest finished, data through ','回测已完成，数据截至 ')+(j.asof||s.end),'state'):note}${s?.synthetic?'<small>'+tr('Synthetic','合成数据')+'</small>':''}</td>
      ${columns.map(k=>'<td data-metric="'+k+'" class="'+sorted(k)+' '+(['annualized','cumulative','excess'].includes(k)?signed(o?.[k]):'')+'">'+metricText(k,o?.[k])+'</td>').join('')}</tr>`;
   }
-  const heading=label=>`<tr class="cohort"><td colspan="${columns.length+3}">${label}</td></tr>`;
+  const heading=label=>`<tr class="cohort"><td colspan="${columns.length+5}">${label}</td></tr>`;
   let html='';
   for(const rows of groups.values()){
     const {s,m,o}=rows[0];
@@ -305,7 +324,7 @@ function filterPilots(){
     }
     for(const [label,items] of buckets)html+=heading(tr('Not ranked','暂不排名')+' · '+tr('Metrics are full period ','右侧指标为全区间 ')+label)+items.sort(compare).map(v=>row(v,null)).join('');
   }
-  $('pilotHead').innerHTML='<tr>'+headingCell('name')+headingCell('full_cumulative').replace('</button>','<small class="basis">'+tr('NAV · return','净值 · 累计')+'</small></button>')+headingCell('status')+columns.map(groups.size?metricCell:headingCell).join('')+'</tr>';
+  $('pilotHead').innerHTML='<tr>'+headingCell('name')+headingCell('signal_type')+headingCell('rebalance_frequency')+headingCell('full_cumulative').replace('</button>','<small class="basis">'+tr('NAV · return','净值 · 累计')+'</small></button>')+headingCell('status')+columns.map(groups.size?metricCell:headingCell).join('')+'</tr>';
   $('pilotRows').innerHTML=html||heading(tr('No strategies here yet','暂无策略'));
   watchCurves();
 }

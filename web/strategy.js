@@ -91,13 +91,11 @@ function symbolList(names){
 }
 function plainProfile(v){
   const fields={summary:tr('Summary','策略概述'),how_it_works:tr('How it works','运作原理'),highlights:tr('Highlights & risks','亮点与风险')};
-  const frequency={'1d':tr('Daily','每日'),'5d':tr('5-day rotation','5日分批'),'3d':tr('3-day rotation','3日分批'),'weekly:last':tr('Last trading day of the week','每周最后一个交易日'),'monthly:last':tr('Last trading day of the month','每月最后一个交易日'),'quarterly:last':tr('Quarter-end','季末'),daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency;
   const text=k=>tr(v[k],exampleText[v[k]]||v[k])||'',brief=s=>s.length>160?s.slice(0,160)+'…':s;
   const more=(k,icon)=>text(k)?`<button type="button" class="chip sb" aria-expanded="false" data-text="${esc(text(k))}" data-tip="${esc(brief(text(k)))}" onclick="toggleAbout(this)">${ic(icon)}${fields[k]}</button>`:'';
   return `<div class="about"><p class="lead">${esc(text('summary')||tr('No description yet','暂无说明'))}</p>
     <div class="chips">${more('how_it_works','layers')}${more('highlights','shield')}
      ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.join(' · '))):''}
-     ${frequency?tip('loop',tr('Rebalance frequency','调仓频率')+(v.rebalance_threshold==null?'':' · '+tr('threshold ','再平衡阈值 ')+percent(v.rebalance_threshold)),'chip',esc(frequency)):''}
      ${v.oos_start?tip('clock',metricHint('oos'),'chip',esc(v.oos_start)):''}</div>
     <p class="aboutText" hidden></p></div>
   ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
@@ -140,7 +138,7 @@ function windowStart(end,period){
 function liveDetail(v){
   return `<section class="live detail">
     <div class="detailTop">${iconButton('back',tr('Explore strategies','返回策略广场'),'browseMarket()')}<div class="sid">${tile(glyph(v))}
-     <div><h2 class="strategyName">${esc(v.name)}</h2>
+     <div><h2 class="strategyName">${esc(v.name)}</h2>${strategyBadges(v)}
      <small>${sourceName(v)} · v${v.revision} · ${universe(v)} ${v.profile_draft?tip('doc',tr('Draft profile, pending review','草稿资料，待组内确认')):''}</small>${v.placeholder?placeholderTag():''}</div></div>
      <div class="row actions">
        ${v.can_copy?iconButton('copy',tr('Make private copy','复制为私有策略'),`backendAction(()=>copyPilot('${v.id}'))`):''}

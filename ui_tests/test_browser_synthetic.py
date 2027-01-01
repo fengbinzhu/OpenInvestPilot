@@ -263,8 +263,23 @@ def check_directory(page):
         expect(ranked.locator('[data-metric="annual_turnover"]')).to_have_text(
             "3764.584%"
         )
-        expect(find("#pilotHead th")).to_have_count(13)
-        for count in (10, 13):
+        expect(find("#pilotHead th")).to_have_count(15)
+        assert find("#pilotHead th").evaluate_all(
+            "cells=>cells.slice(0,3).map(x=>x.dataset.metric)"
+        ) == ["name", "signal_type", "rebalance_frequency"]
+        assert page.evaluate("Object.values(cadenceNames())") == (
+            ["每日", "3 日", "5 日", "每周", "每月"]
+            if lang == "zh-CN"
+            else ["Daily", "3-day", "5-day", "Weekly", "Monthly"]
+        )
+        for field in ("signal_type", "rebalance_frequency"):
+            cell = find(f'#pilotHead [data-metric="{field}"]')
+            cell.locator("button").click()
+            expect(cell).to_have_attribute("aria-sort", "ascending")
+            cell.locator("button").click()
+            expect(cell).to_have_attribute("aria-sort", "descending")
+        find('#pilotHead [data-metric="sharpe"] button').click()
+        for count in (12, 15):
             expect(find("#pilotHead th:visible")).to_have_count(count)
             expect(find('#pilotHead [data-metric="cost_initial"]')).to_be_visible()
             page.evaluate("document.fonts.ready")
@@ -334,6 +349,7 @@ def test_workflow(site, browser_page):
     trend.click()
     expect(find(".factLine")).to_be_visible()
     check_plot_labels(p)
+    expect(find(".detailTop .strategyBadges")).to_contain_text("Daily")
     expect(find('#runOutput [data-range="3Y"]')).to_have_count(0)
     expect(find("#runOutput .presets button")).to_have_count(1)
     expect(find(".signals")).to_contain_text("2025-03-14")
