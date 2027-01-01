@@ -3,6 +3,7 @@ from datetime import timedelta
 from sqlalchemy import func, select, update
 
 from oip.db import Feedback, Session, User, now
+from oip.people import public_identity
 
 
 async def create(user, body, **kwargs):
@@ -35,7 +36,7 @@ async def items(user):
     async with Session() as db:
         admin = (await db.get(User, user)).is_admin
         query = (
-            select(Feedback, User.username)
+            select(Feedback, User.username, User.nickname, User.email)
             .join(User)
             .order_by(Feedback.created.desc(), Feedback.id)
             .limit(200)
@@ -47,11 +48,11 @@ async def items(user):
             "items": [
                 {
                     "id": f.id,
-                    "author": name,
+                    "author": public_identity(login, name, email)["username"],
                     "kind": f.kind,
                     "text": f.text,
                     "created": f.created.isoformat() + "Z",
                 }
-                for f, name in await db.execute(query)
+                for f, login, name, email in await db.execute(query)
             ],
         }

@@ -295,7 +295,7 @@ function studioShell(v){
     <section class="s-side" aria-label="${tr('Sidebar','侧边栏')}"><div data-for="files"></div><div data-for="diff"></div><div data-for="test"><h2>${names.test}</h2><div id="sideForm"></div><div id="sideResult"></div></div></section>
     <aside class="s-rail" aria-label="${tr('Navigation','导航')}">${sb('new',ic('plus')+'<span>'+tr('New chat','新对话')+'</span>','s-item')}
       <div>${studioLibrary()}</div>
-      <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(account?.guest?tr('Guest','访客'):account?.username||'')+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
+      <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(account?.guest?tr('Guest','访客'):account?.name||account?.username||'')+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
       <div class="s-head">${v?`<h1 class="strategyName" data-strategy="${v.id}">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>

@@ -87,7 +87,7 @@ dc ps -a
 
 ### 邮件和人机验证
 
-未设置 `OIP_MAIL_HOST` 时保留用户名注册。开通前在发信服务商验证发件域名，按服务商提供的记录配置 SPF、DKIM 和 DMARC，检查发件域对齐。先用受控邮箱验证收件、垃圾邮件分类和邮件原文中的认证结果，确认服务商会给[一键退订的两个邮件头](https://www.rfc-editor.org/rfc/rfc8058.html)签 DKIM。参考[邮件发件人指南](https://support.google.com/a/answer/81126?hl=zh-Hans)。
+生产环境未配置邮件时，注册暂未开放，已有用户仍能登录。开发环境未启用邮件时可用用户名注册。开通前在发信服务商验证发件域名，按服务商提供的记录配置 SPF、DKIM 和 DMARC，检查发件域对齐。先用受控邮箱验证收件、垃圾邮件分类和邮件原文中的认证结果，确认服务商会给[一键退订的两个邮件头](https://www.rfc-editor.org/rfc/rfc8058.html)签 DKIM。参考[邮件发件人指南](https://support.google.com/a/answer/81126?hl=zh-Hans)。
 
 ```dotenv
 OIP_PUBLIC_URL=https://openinvestpilot.ai

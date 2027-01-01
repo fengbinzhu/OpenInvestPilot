@@ -105,33 +105,33 @@ def test_account_dialogs(site, browser_page):
     expect(find("#authSubmit")).to_be_in_viewport()
     code = code_for(mail, address)
     password = secrets.token_hex(12)
-    page.fill("#username", "first_user")
+    expect(find("#username")).to_have_count(0)
+    page.fill("#nickname", "小雨")
     page.fill("#pass", password)
     page.fill("#code", "000000" if code != "000000" else "111111")
     page.click("#authSubmit")
     expect(find("#codeError")).to_contain_text("验证码")
     expect(find("#code")).to_be_focused()
-    expect(find("#username")).to_have_value("first_user")
+    expect(find("#nickname")).to_have_value("小雨")
     assert find("#pass").input_value() == password
     page.fill("#code", code)
     page.click("#authSubmit")
     expect(find("#modal")).not_to_be_visible()
+    expect(find("#account")).to_contain_text("小雨")
     expect(page).to_have_url(url + "/#A-Shares/trend")
     page.set_viewport_size({"width": 390, "height": 844})
     page.click("#account")
     expect(find("#mailSwitch")).to_have_attribute("aria-checked", "false")
     page.click("#mailSwitch")
     expect(find("#mailSwitch")).to_have_attribute("aria-checked", "true")
-    page.click("#removeEmail")
-    page.fill("#pass", password)
-    page.click("#authSubmit")
-    expect(find("#mailSwitch")).to_have_attribute("aria-checked", "false")
-    page.click("#mailSwitch")
+    expect(find("#removeEmail")).to_have_count(0)
+    page.click("#bindEmail")
     new = "replacement@example.test"
     page.fill("#email", new)
     page.click("#authSubmit")
     expect(find("#code")).to_be_visible()
     page.fill("#code", code_for(mail, new))
+    page.fill("#pass", password)
     page.click("#authSubmit")
     expect(find(".mailbox")).to_contain_text(new)
     page.click('[onclick="logout()"]')
@@ -162,3 +162,21 @@ def test_widget_can_retry_and_providers_are_ordered(site, browser_page):
     expect(page.locator(".challenge")).to_have_attribute("data-action", "login")
     page.click("#authBack")
     expect(page.locator(".challenge")).to_have_attribute("data-action", "send_code")
+
+
+def test_registration_closed_does_not_close_login(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.route(
+        "**/api/auth/settings",
+        lambda route: route.fulfill(json={"registration": False, "mail": False}),
+    )
+    page.goto(url + "/#Explore")
+    page.select_option("#language", "zh-CN")
+    page.click("#account")
+    expect(page.locator("#loginForm")).to_be_visible()
+    expect(page.locator(".authNav")).to_contain_text("注册暂未开放")
+    expect(page.locator("#authBack")).to_have_count(0)
+    expect(page.locator("#username")).to_be_visible()
+    expect(page.locator("#pass")).to_be_visible()
+    expect(page.locator("#authSubmit")).to_be_enabled()

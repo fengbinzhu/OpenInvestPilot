@@ -86,9 +86,8 @@ async def test_every_provider_signs_in(world):
             world["who"] = str(100 + n)
             assert await visit(c, world, provider) == "new"
             name = (await c.get("/api/me")).json()["username"]
-            assert re.fullmatch(r"[a-z0-9_]{2,32}", name)
-            # Only a GitHub login is public already.
-            assert (name == "some_dev") == (provider == "github")
+            assert re.fullmatch(r"u-[a-f0-9]{24}", name)
+            assert (await c.get("/api/me")).json()["name"].startswith("用户")
             await c.post("/api/auth/logout")
             assert await visit(c, world, provider) == "ok"
             assert (await c.get("/api/me")).json()["username"] == name
@@ -156,7 +155,7 @@ async def test_link_and_unlink(world):
         await other.post("/api/auth/logout")
         assert await visit(other, world, "github") == "new"
         name = (await other.get("/api/me")).json()["username"]
-        assert name.startswith(login["username"] + "_")
+        assert login["username"] not in name and name.startswith("u-")
         assert (await other.post("/api/me/logins/github/unlink")).status_code == 409
         async with Session() as db:
             made = await db.scalar(select(User).where(User.username == name))
@@ -178,3 +177,19 @@ async def test_configuration(world, monkeypatch):
     async with client() as c:
         assert (await c.get("/api/auth/providers")).json()["google"] is False
         assert (await c.post("/api/auth/google/start")).status_code == 503
+
+
+async def test_only_existing_social_accounts_can_login_without_production_mail(
+    world, monkeypatch
+):
+    async with client() as c:
+        world["who"] = "991"
+        assert await visit(c, world, "google") == "new"
+        await c.post("/api/auth/logout")
+        monkeypatch.setenv("OIP_ENV", "production")
+        monkeypatch.setenv("OIP_MAIL_HOST", "")
+        assert await visit(c, world, "google") == "ok"
+        await c.post("/api/auth/logout")
+        world["who"] = "992"
+        assert await visit(c, world, "google") == "closed"
+        assert (await c.get("/api/me")).status_code == 401

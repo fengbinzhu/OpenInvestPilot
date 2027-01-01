@@ -92,9 +92,13 @@ def credentials():
 
 
 async def signup(c, fake, email):
-    auth = credentials()
+    auth = {"email": email, "password": credentials()["password"]}
     data = {**auth, **await get_code(c, fake, email), **proof("register")}
-    assert (await c.post("/api/auth/register", json=data)).status_code == 201
+    result = await c.post("/api/auth/register", json=data)
+    assert result.status_code == 201
+    assert re.fullmatch(r"用户[0-9A-F]{6}", result.json()["name"])
+    assert result.json()["username"].startswith("u-")
+    assert email.partition("@")[0].lower() not in result.text.lower()
     return auth
 
 
@@ -114,6 +118,8 @@ async def test_switches(fake, monkeypatch, enabled, human):
         address = auth["username"] + "@example.test"
         data = auth.copy()
         if enabled:
+            data.pop("username")
+            auth = {"email": address, "password": auth["password"]}
             assert (
                 await c.post("/api/auth/register", json={**data, **proof("register")})
             ).status_code == 400
@@ -147,7 +153,7 @@ async def test_email_sign_in_and_recovery(fake):
             "enabled": False,
             "password": True,
         }
-        login = {**auth, "username": email, **proof("login")}
+        login = {**auth, **proof("login")}
         assert (await b.post("/api/auth/login", json=login)).status_code == 200
         other = await get_code(a, fake, "spare@example.test", "bind")
         await age()
@@ -215,6 +221,12 @@ async def test_daily_limit_does_not_block_email_removal(fake, monkeypatch, caplo
     monkeypatch.setenv("OIP_MAIL_DAILY", "1")
     async with client() as c:
         auth = await signup(c, fake, "last@example.test")
+        assert (
+            await c.post("/api/me/email/remove", json={"password": auth["password"]})
+        ).status_code == 409
+        async with Session.begin() as db:
+            owner = await db.scalar(select(User.id).where(User.email == auth["email"]))
+            db.add(Identity(provider="google", subject=uid(), user_id=owner))
         r = await c.post("/api/me/email/remove", json={"password": auth["password"]})
         assert r.status_code == 200
         assert not (await c.get("/api/me/email")).json()["email"]
@@ -260,7 +272,7 @@ async def test_social_account_can_set_password(fake):
         }
 
 
-async def test_code_is_single_use_and_username_conflict_rolls_back(fake):
+async def test_code_is_single_use_with_automatic_username(fake):
     async with client() as a, client() as b:
         auth = await signup(a, fake, "user1@example.test")
         data = await get_code(b, fake, "user2@example.test")
@@ -268,11 +280,15 @@ async def test_code_is_single_use_and_username_conflict_rolls_back(fake):
         async def finish(c, username):
             r = await c.post(
                 "/api/auth/register",
-                json={**data, **auth, "username": username, **proof("register")},
+                json={
+                    **data,
+                    "password": auth["password"],
+                    "username": username,
+                    **proof("register"),
+                },
             )
             return r.status_code
 
-        assert await finish(b, auth["username"]) == 409
         results = await asyncio.gather(finish(a, "winner1"), finish(b, "winner2"))
         assert sorted(results) == [201, 400]
         assert await finish(b, "winner3") == 400
@@ -289,7 +305,7 @@ async def test_code_is_single_use_and_username_conflict_rolls_back(fake):
             )
 
 
-async def test_concurrent_username(fake):
+async def test_mail_ignores_client_username_even_for_concurrent_registrations(fake):
     async with client() as a, client() as b:
         auth = credentials()
         first = await get_code(a, fake, "one@example.test")
@@ -302,9 +318,10 @@ async def test_concurrent_username(fake):
             return r.status_code
 
         result = await asyncio.gather(finish(a, first), finish(b, second))
-        assert sorted(result) == [201, 409]
-        auth["username"] = uid()
-        assert await finish(b, first if result[0] == 409 else second) == 201
+        assert result == [201, 201]
+        profiles = [(await c.get("/api/me")).json() for c in (a, b)]
+        assert len({p["username"] for p in profiles}) == 2
+        assert all(p["username"] != auth["username"] for p in profiles)
 
 
 async def test_code_limits_and_binding_to_request(fake):
@@ -631,3 +648,68 @@ async def test_bound_code_requires_an_authenticated_rate_limited_request(
         assert (await c.post(path, json={})).status_code == 429
     async with Session.begin() as db:
         await db.execute(delete(AuthAttempt))
+
+
+async def test_mail_registration_hides_identifiers_and_masks_legacy_handles(
+    fake, monkeypatch
+):
+    async with client() as a, client() as b:
+        local = "hidden" + uid()[:10]
+        email = local + "@mail.example.org"
+        data = await get_code(a, fake, email)
+        for nickname in (email, local.upper(), "@" + local, "bad\u202econtrol"):
+            result = await a.post(
+                "/api/auth/register",
+                json={
+                    **data,
+                    "password": credentials()["password"],
+                    "nickname": nickname,
+                    **proof("register"),
+                },
+            )
+            assert result.status_code == 400
+        secret = credentials()["password"]
+        made = await a.post(
+            "/api/auth/register",
+            json={
+                **data,
+                "password": secret,
+                "nickname": "  小 雨  ",
+                **proof("register"),
+            },
+        )
+        assert made.status_code == 201 and made.json()["name"] == "小 雨"
+        assert (await a.post("/api/me/name", json={"name": local})).status_code == 400
+        await signup(b, fake, uid()[:10] + "@example.net")
+        post = await a.post("/api/posts", json={"text": "Hello"})
+        assert post.status_code == 201
+        link = "/api/posts/" + post.json()["id"]
+        assert (
+            await b.post(
+                "/api/posts", json={"text": "Reply", "parent_id": post.json()["id"]}
+            )
+        ).status_code == 201
+        for path in (link, "/api/posts", "/api/posts/own?replies=true"):
+            result = await b.get(path)
+            assert result.status_code == 200
+            assert (
+                local not in result.text and made.json()["username"] not in result.text
+            )
+        async with Session.begin() as db:
+            member = await db.scalar(select(User).where(User.email == email))
+            member.username = member.nickname = local
+        assert local not in (await b.get(link)).text
+        monkeypatch.setenv("OIP_MAIL_HOST", "")
+        monkeypatch.setenv("OIP_ENV", "production")
+        assert not (await b.get("/api/auth/settings")).json()["registration"]
+        assert (
+            await b.post("/api/auth/register", json=credentials())
+        ).status_code == 403
+        for identity in ({"email": email}, {"username": local}):
+            response = await a.post(
+                "/api/auth/login",
+                json={**identity, "password": secret, **proof("login")},
+            )
+            assert response.status_code == 200 and response.json()["name"].startswith(
+                "用户"
+            )

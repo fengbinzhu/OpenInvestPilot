@@ -95,7 +95,7 @@ paths:
               additionalProperties: false
               required: [name]
               properties:
-                name: {type: string, maxLength: 30, description: Empty restores the username}
+                name: {type: string, maxLength: 30, description: Empty restores the default display name}
       responses:
         '200': {description: Username and nickname}
         '400': {description: Unsupported characters}
@@ -607,7 +607,7 @@ paths:
       security: []
       operationId: oip.api.accounts.settings
       responses:
-        '200': {description: Whether mail is available and the public Turnstile widget configuration}
+        '200': {description: "Registration availability, email support and public Turnstile widget configuration"}
   /auth/guest:
     post:
       security: [{session: []}, {}]
@@ -626,7 +626,8 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Account'}
         '400': {description: Invalid or unverified credentials}
-        '409': {description: Username taken}
+        '403': {description: Registration unavailable}
+        '409': {description: Development username taken}
         '503': {description: Verification unavailable}
   /auth/login:
     post:
@@ -1031,9 +1032,10 @@ components:
           schema:
             type: object
             x-sensitive: true
-            required: [username, password]
+            required: [password]
             additionalProperties: false
             properties:
+              nickname: {type: string, maxLength: 30}
               username: {type: string, pattern: '^[a-zA-Z0-9_]{2,32}$'}
               password: {$ref: '#/components/schemas/FormPassword'}
               email: {$ref: '#/components/schemas/FormEmail'}
@@ -1047,9 +1049,13 @@ components:
           schema:
             type: object
             x-sensitive: true
-            required: [username, password]
+            required: [password]
+            oneOf:
+              - required: [email]
+              - required: [username]
             additionalProperties: false
             properties:
+              email: {$ref: '#/components/schemas/FormEmail'}
               username: {type: string, minLength: 1, maxLength: 320}
               password: {$ref: '#/components/schemas/FormPassword'}
               turnstile: {$ref: '#/components/schemas/FormTurnstile'}

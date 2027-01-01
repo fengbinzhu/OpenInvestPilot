@@ -81,7 +81,7 @@ function render(){
   const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
   const menus=[['Home','home'],['Explore','compass'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
   $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
-  const name=account?.guest?tr('Guest','访客'):account?.username||'';
+  const name=account?.guest?tr('Guest','访客'):account?.name||account?.username||'';
   $('account').className=name?'user':'guest';
   $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
   $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');

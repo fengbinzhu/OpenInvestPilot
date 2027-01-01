@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased
 from oip.api import media
 from oip.api.handlers import missing
 from oip.db import Media, Mention, Post, PostLike, Project, Session, User, now
+from oip.people import public_identity
 
 PAGE = 20
 RECENT = 500  # Posts considered for the popular order
@@ -43,6 +44,7 @@ def posts(user):
             Post,
             User.username,
             User.nickname,
+            User.email,
             replies.correlate(Post).scalar_subquery().label("replies"),
             people.correlate(Post).scalar_subquery().label("people"),
             likes.correlate(Post).scalar_subquery().label("likes"),
@@ -85,8 +87,7 @@ async def render(db, user, rows):
             "parent_id": r.Post.parent_id,
             "text": r.Post.text,
             "created": r.Post.created.isoformat() + "Z",
-            "username": r.username,
-            "name": r.nickname,
+            **public_identity(r.username, r.nickname, r.email),
             "replies": r.replies,
             "likes": r.likes,
             "liked": bool(r.liked),
@@ -114,6 +115,7 @@ async def own(user, replies=False, offset=0):
                     parent.text.label("above_text"),
                     author.username.label("above_username"),
                     author.nickname.label("above_name"),
+                    author.email.label("above_email"),
                 )
             )
         else:
@@ -126,8 +128,7 @@ async def own(user, replies=False, offset=0):
                 item["parent"] = {
                     "id": r.above,
                     "text": r.above_text[:120],
-                    "username": r.above_username,
-                    "name": r.above_name,
+                    **public_identity(r.above_username, r.above_name, r.above_email),
                 }
         return {"items": found, "next": offset + PAGE if len(rows) > PAGE else None}
 

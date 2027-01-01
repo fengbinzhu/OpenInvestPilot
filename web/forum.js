@@ -101,7 +101,7 @@ function postCard(p,view='list'){
   const name=p.name||p.username,open=view==='list'||view==='brief',up=p.parent,nested=view==='reply'||up;
   const count=n=>`<span>${n||''}</span>`;
   return `<article class="post ${view}" data-post="${esc(p.id)}" ${open?`data-open="${esc(up?.id||p.id)}"`:''}>${face(p.username,p.name)}<div>
-    <div class="by"><b class="username">${esc(name)}</b><span class="username">@${esc(p.username)}</span><time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
+    <div class="by"><b class="username">${esc(name)}</b>${p.name&&p.name!==p.username?`<span class="username">@${esc(p.username)}</span>`:''}<time datetime="${esc(p.created)}" title="${esc(new Date(p.created).toLocaleString(currentLang))}">· ${ago(p.created)}</time></div>
     ${up?`<small class="above">${ic('reply')}<b class="username">${esc(up.name||'@'+up.username)}</b><span class="strategyName">${esc(up.text)||tr('Media','图片或音视频')}</span></small>`:''}${p.text?`<p class="strategyName">${postText(p)}</p>`:''}${mediaBox(p)}${linkCard(p)}
     ${view==='brief'?'':p.strategies.filter(s=>s.id).slice(0,2).map(s=>strategyQuote(s.id)).join('')}
     <div class="acts">${nested?'':`<button class="sb" data-reply="${esc(p.id)}" title="${tr('Reply','回复')}" aria-label="${tr('Reply','回复')} ${p.replies}">${ic('chat')}${count(p.replies)}</button>`}
@@ -279,7 +279,7 @@ async function sendPost(key){
 function nameDialog(then){
   const d=$('modal');
   d.innerHTML=`<div class="bar"><h2>${tr('Nickname','昵称')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>
-    <form id="nameForm"><p>${tr('Shown in the forum next to @'+esc(account.username)+'. Leave it empty to use your username.','显示在论坛中 @'+esc(account.username)+' 的旁边。留空则使用用户名。')}</p>
+    <form id="nameForm"><p>${tr('Displayed in the forum. Leave blank for the default name.','显示在论坛中，留空使用默认名称。')}</p>
     <label>${tr('Nickname','昵称')}<input id="nickname" autocomplete="nickname" maxlength="30" value="${esc(account.name||'')}"></label>
     <button class="dark">${tr('Save','保存')}</button><p role="alert" id="nameErr"></p></form>`;
   $('nameForm').onsubmit=async e=>{
@@ -287,7 +287,7 @@ function nameDialog(then){
     try{
       account=await api('/me/name',{name:$('nickname').value});
       d.close();then();
-    }catch(err){$('nameErr').textContent=err.status===400?tr('This nickname contains unsupported characters.','昵称含有不支持的字符'):err.message}
+    }catch(err){$('nameErr').textContent=err.status===400?tr('Use a nickname without email details or special control characters.','昵称请勿包含邮箱信息或控制字符。'):err.message}
   };
   if(!d.open)d.showModal();
   $('nickname').focus();
@@ -437,7 +437,7 @@ function postOrder(sort){
 }
 async function forumPage(serial){
   const app=$('app'),id=pilot,[a,b]=hues[hash(account.username)%hues.length];
-  app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><small class="username">@${esc(account.username)}</small><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
+  app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
     <section class="feed" aria-label="${tr('Forum','论坛')}"><div class="feedHead">${id||forum.strategy?iconButton('back',tr('All posts','返回论坛'),"go('Forum')"):''}<h2 id="feedTitle">${id?tr('Post','帖子'):tr('Forum','论坛')}</h2>
      ${id?'':`${postOrder(forum.sort)}${iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink')}`}</div>
      <div id="feedNew"></div><div id="feedTop">${id?'':composer('')}</div><div id="feedList">${'<div class="post ghost"><i></i><div><i></i><i></i><i></i></div></div>'.repeat(3)}</div></section>

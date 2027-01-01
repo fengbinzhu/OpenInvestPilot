@@ -41,8 +41,8 @@ function signInResult(){
   history.replaceState(null,'',location.pathname+(to||(account?'#Explore':'')));
   storage.setItem('oip-session',String(Date.now()));
   return ()=>{
-    const text={linked:tr('Linked','已绑定'),used:tr('Already linked to another account here','该账号已绑定其他用户'),expired:tr('Sign-in expired. Try again.','登录已过期，请重试'),cancelled:tr('Sign-in cancelled','已取消登录'),failed:tr('Sign-in failed. Try again.','登录失败，请重试')}[result];
-    if(result==='new'&&account)return nameDialog(render);
+    const text={closed:tr('Registration is not available yet','注册暂未开放'),linked:tr('Linked','已绑定'),used:tr('Already linked to another account here','该账号已绑定其他用户'),expired:tr('Sign-in expired. Try again.','登录已过期，请重试'),cancelled:tr('Sign-in cancelled','已取消登录'),failed:tr('Sign-in failed. Try again.','登录失败，请重试')}[result];
+    if(result==='new'&&account)return render();
     if(account&&['linked','used'].includes(result))auth();
     else if(!account)return auth(false,text);
     if(text)toast(text);
@@ -71,12 +71,13 @@ const mailTitle=()=>tr('Rebalancing emails','换仓邮件通知');
 const mailLanguage=()=>tr('en','zh');
 function accountSettings(ctx){
   const {settings,ready,mine,box}=ctx,d=$('modal'),has=!!box?.email;
+  const canRemove=!account.automatic||mine.linked.length>0;
   const mailbox=settings.mail?`<div class="setting mailbox">${ic('mail')}<div>${tr('Email','邮箱')}<small class="username">${has?esc(box.email):tr('Not linked','未绑定')}</small></div>
-    <div class="emailActions"><button class="sb" id="bindEmail">${has?tr('Change','更换'):tr('Link email','绑定邮箱')}</button>${has?`<button class="sb" id="removeEmail">${tr('Remove','移除')}</button><button class="sb" id="changePassword">${mine.password?tr('Change password','修改密码'):tr('Set password','设置密码')}</button>`:''}</div></div>`:'';
+    <div class="emailActions"><button class="sb" id="bindEmail">${has?tr('Change','更换'):tr('Link email','绑定邮箱')}</button>${has?`${canRemove?`<button class="sb" id="removeEmail">${tr('Remove','移除')}</button>`:''}<button class="sb" id="changePassword">${mine.password?tr('Change password','修改密码'):tr('Set password','设置密码')}</button>`:''}</div></div>`:'';
   const mailSwitch=settings.mail?`${tip('info',tr('One summary per day for strategies you follow or simulate.','汇总关注和模拟跟踪的策略，每天最多一封。'))}<button type="button" class="sb switch ready" id="mailSwitch" role="switch" aria-checked="${box.enabled}" aria-label="${mailTitle()}"></button>`:
     `<em class="soon">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${mailTitle()}"></span>`;
-  d.innerHTML=`<div class="accountBox">${accountTitle(`<span class="username">${esc(account.username)}</span>`)}
-    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(account.name||tr('Not set, the forum shows your username','未设置，论坛显示用户名'))}</small></div><button class="rename" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Set','设置')}</button></div>
+  d.innerHTML=`<div class="accountBox">${accountTitle(`<span class="username">${esc(account.name||account.username)}</span>`)}
+    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(account.name||tr('Use default name','使用默认名称'))}</small></div><button class="rename" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Set','设置')}</button></div>
     ${mailbox}
     <div class="setting">${ic('bell')}<div>${tr('Rebalance notices','换仓提醒')}<small>${tr('On this site, for strategies you follow or simulate','站内提醒，针对关注或模拟的策略')}</small></div><button type="button" class="sb switch ready" role="switch" aria-checked="${inbox.enabled}" aria-label="${tr('Rebalance notices','换仓提醒')}" onclick="switchAlerts(this)"></button></div>
     <div class="setting">${ic('doc')}<div>${mailTitle()}${settings.mail?'':`<small>${tr('Needs a mail service first','需要先接入发信服务')}</small>`}</div>${mailSwitch}</div>
@@ -86,7 +87,7 @@ function accountSettings(ctx){
   if(!settings.mail)return;
   $('bindEmail').onclick=()=>accountForm(ctx,'bind');
   if(has){
-    $('removeEmail').onclick=()=>accountForm(ctx,'remove');
+    if(canRemove)$('removeEmail').onclick=()=>accountForm(ctx,'remove');
     $('changePassword').onclick=()=>accountForm(ctx,'reset',box.email);
   }
   $('mailSwitch').onclick=async function(){
@@ -216,6 +217,7 @@ function authError(err){
   return ({
     email:tr('Enter a valid email address.','请填写有效的邮箱地址。'),
     code:tr('Invalid or expired code. Try again or request a new one.','验证码有误或已过期，请重试或重新发送。'),
+    nickname:tr('Choose a nickname without an email address or email prefix.','昵称请勿包含邮箱或邮箱前缀。'),
     username:tr('Username taken. Try another.','用户名已被使用，请换一个。'),
     password:tr('Incorrect current password.','当前密码不正确。')
   })[field]||tr('Could not complete the request. Try again later.','未能完成操作，请稍后重试。');
@@ -223,6 +225,8 @@ function authError(err){
 function accountForm(ctx,flow,email='',requestId=null,notice=''){
   closeAccount();
   const {settings,ready,mine,box}=ctx,d=$('modal');
+  const closed=settings.registration===false;
+  if(closed&&flow==='register')flow='login';
   const login=flow==='login',create=flow==='register',reset=flow==='reset',bind=flow==='bind',remove=flow==='remove';
   const first=settings.mail&&!requestId&&!login&&!remove,verify=!!requestId;
   const needsCurrent=(bind||remove)&&box?.email&&mine?.password;
@@ -230,7 +234,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
   const submit=first?tr('Send code','发送验证码'):reset?tr('Set new password','设置新密码'):title;
   const links=login?providers(ready):{},initial=first?'send_code':login||create?flow:'';
   const passLabel=needsCurrent?tr('Current password','当前密码'):reset?tr('New password','新密码'):tr('Password','密码');
-  const userLabel=login&&settings.mail?tr('Email or username','邮箱或用户名'):tr('Username','用户名');
+  const userLabel=login&&(settings.mail||closed)?tr('Email','邮箱'):tr('Username','用户名');
   const error=id=>`<div id="${id}Error" class="authError" aria-live="polite"></div>`;
   const change=`<button class="sb" id="editEmail" type="button">${tr('Change','更换')}</button>`;
   const newPassword=create||reset;
@@ -249,19 +253,21 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
         <div class="codeLine"><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-describedby="codeError codeHint">
         <button id="resend" type="button" class="sb"></button></div>${error('code')}
         <small id="codeHint">${tr('No email? Check your spam folder.','没收到时，先看看垃圾邮件。')}</small></div>`:''}
-      ${!first&&(create||login)?`<div><div class="fieldTitle"><label for="username">${userLabel}</label>${create?tip('info',instructions):''}</div>
+      ${login||(create&&!settings.mail)?`<div><div class="fieldTitle"><label for="username">${userLabel}</label>${create?tip('info',instructions):''}</div>
         <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="${create?32:320}" aria-describedby="usernameError">${error('username')}
-        ${create&&settings.mail?`<small>${tr('Your username will be public. Your email stays private.','用户名会公开，邮箱不会。')}</small>`:''}</div>`:''}
+        </div>`:''}
       ${!first&&(login||newPassword||needsCurrent)?`<div><div class="fieldTitle"><label for="pass">${passLabel}</label>${newPassword?tip('info',passwordHelp):''}
         ${login&&settings.mail?`<button class="sb" type="button" id="forgot">${tr('Forgot password?','忘记密码')}</button>`:''}</div>
         <div class="passwordLine"><input id="pass" type="password" required minlength="8" maxlength="128" autocomplete="${newPassword?'new':'current'}-password" aria-describedby="passError">
         <button class="ib" type="button" id="reveal"></button></div>${error('pass')}</div>`:''}
+      ${create&&verify?`<div><label for="nickname">${tr('Nickname (optional)','昵称（选填）')}</label>
+        <input id="nickname" autocomplete="nickname" maxlength="30" aria-describedby="nicknameError">${error('nickname')}</div>`:''}
       <div class="verification" hidden></div>
       <div class="authError" id="authErr" tabindex="-1" aria-live="polite"></div>
       <button id="authSubmit" type="submit" class="dark">${submit}</button>
     </form>
-    <div class="authNav">${login?tr('No account?','没有账号？'):create?tr('Already registered?','已有账号？'):''}
-      <button class="sb" id="authBack">${login?tr('Register','注册'):account?tr('Back to account','返回账户'):create?tr('Log in','登录'):tr('Back to login','返回登录')}</button></div>
+    <div class="authNav">${login&&closed?tr('Registration is not available yet','注册暂未开放'):`${login?tr('No account?','没有账号？'):create?tr('Already registered?','已有账号？'):''}
+      <button class="sb" id="authBack">${login?tr('Register','注册'):account?tr('Back to account','返回账户'):create?tr('Log in','登录'):tr('Back to login','返回登录')}</button>`}</div>
     ${links.bottom||''}${login||create?legal:''}</div>`;
   const form=$('loginForm'),main=$('authSubmit'),resend=$('resend'),pass=$('pass'),username=$('username'),code=$('code');
   const check=verification(form,settings,initial);
@@ -293,7 +299,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
     }
     if(!sending){
       if(code&&!/^[0-9]{6}$/.test(code.value))return fieldError('code',tr('Enter the six-digit code.','请输入 6 位数字验证码。'));
-      if(create&&!/^[a-zA-Z0-9_]{2,32}$/.test(username.value))return fieldError('username',instructions);
+      if(create&&username&&!/^[a-zA-Z0-9_]{2,32}$/.test(username.value))return fieldError('username',instructions);
       if(login&&!username.value.trim())return fieldError('username',userLabel);
       if(pass&&pass.value.length<8)return fieldError('pass',passwordHelp);
     }
@@ -316,7 +322,8 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
       }
       const data={...proof};
       if(code)Object.assign(data,{email,request_id:requestId,code:code.value});
-      if(username)data.username=username.value.trim();
+      if(username)data[login&&username.value.includes('@')?'email':'username']=username.value.trim();
+      if(create&&verify)data.nickname=$('nickname').value.trim();
       if(pass)data.password=pass.value;
       if(!login&&!create)data.language=language;
       const result=await api(bind?'/me/email':remove?'/me/email/remove':'/auth/'+flow,data);
@@ -331,14 +338,14 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
         if(account){sessionLost();loginAgain();toast(message)}
         else if(form.isConnected&&d.open)accountForm(ctx,'login','',null,message);
       }else if(form.isConnected&&d.open){
-        auth();toast(remove?tr('Email removed','邮箱已移除'):tr('Email linked','邮箱已绑定'));
+        account=await api('/me');render();auth();toast(remove?tr('Email removed','邮箱已移除'):tr('Email linked','邮箱已绑定'));
       }
     }catch(e){
       if(!form.isConnected||!d.open)return;
       if(e.status===401&&!login)return loginAgain();
       let id=e.data?.field;
       if(id==='password')id='pass';
-      if(id==='email'&&!first)id='code';
+      if(id==='email'&&!first)id=login?'username':'code';
       fieldError(id,authError(e));
     }finally{
       if(form.isConnected&&d.open){
@@ -365,7 +372,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
     $('editEmail').onclick=()=>accountForm(ctx,flow,email);
   }
   if($('forgot'))$('forgot').onclick=()=>accountForm(ctx,'reset',username.value.includes('@')?username.value:'');
-  $('authBack').onclick=()=>account?auth():accountForm(ctx,login?'register':'login');
+  if($('authBack'))$('authBack').onclick=()=>account?auth():accountForm(ctx,login?'register':'login');
   // The keyboard can shrink the visual viewport without resizing the page.
   const viewport=window.visualViewport;
   function fit(){

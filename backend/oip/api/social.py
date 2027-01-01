@@ -26,6 +26,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 from oip.api.handlers import grant, missing
 from oip.config import secret
 from oip.db import DeviceSession, Identity, Session, User, now
+from oip.people import automatic, new_username, registration_open
 
 log = logging.getLogger(__name__)
 FLOW = "oip_flow"
@@ -228,7 +229,10 @@ async def unlink(provider, user, **kwargs):
                 Identity.user_id == user, Identity.provider != provider
             )
         )
-        if not account.password_hash and not others:
+        password_login = account.password_hash and (
+            account.email or not automatic(account.username)
+        )
+        if not password_login and not others:
             return {"detail": "This is the only way to sign in"}, 409
         done = await db.execute(
             delete(Identity).where(
@@ -259,7 +263,7 @@ def claims(provider, answer, nonce):
 
 
 async def identify(provider, code, flow):
-    """Trade the code for the stable account number and, on GitHub, the login name."""
+    """Only the provider subject is needed to identify an account."""
     p = PROVIDERS[provider]
     body = {
         "grant_type": "authorization_code",
@@ -279,27 +283,14 @@ async def identify(provider, code, flow):
             # The error code says what is wrong. The rest could contain secrets.
             raise Refused(f"{r.status_code} {str(answer.get('error'))[:60]}")
         if "user" not in p:
-            return claims(provider, answer, flow["nonce"])["sub"], None
+            return claims(provider, answer, flow["nonce"])["sub"]
         token = {"Authorization": "Bearer " + answer["access_token"]}
         r = await http.get(p["user"], headers=token)
         r.raise_for_status()
-        return str(int(r.json()["id"])), r.json()["login"]
+        return str(int(r.json()["id"]))
 
 
-async def newcomer(db, login):
-    """Usernames are public. A GitHub login already is, other names are left out."""
-    login = (login or "").lower().replace("-", "_")
-    name = "".join(c for c in login if c.isascii() and (c.isalnum() or c == "_"))[:24]
-    taken = select(User.id).where(User.username == name)
-    if len(name) < 2 or await db.scalar(taken):
-        name = f"{name or 'user'}_{secrets.token_hex(3)}"
-    account = User(username=name, password_hash="")  # No password, no password login
-    db.add(account)
-    await db.flush()
-    return account
-
-
-async def settle(flow, subject, login):
+async def settle(flow, subject):
     """Find, link or create the account. Returns the response to send."""
     provider = flow["provider"]
     async with Session.begin() as db:
@@ -325,7 +316,11 @@ async def settle(flow, subject, login):
         if known:
             account = await db.get(User, known.user_id)
         else:
-            account = await newcomer(db, login)
+            if not registration_open():
+                return back("closed")
+            account = User(username=new_username(), password_hash="")
+            db.add(account)
+            await db.flush()
             db.add(Identity(provider=provider, subject=subject, user_id=account.id))
         return await grant(db, account, back("ok" if known else "new"))
 
@@ -351,9 +346,7 @@ async def callback(request):
         response = back("cancelled" if denied else "failed")
     else:
         try:
-            response = await settle(
-                flow, *await identify(provider, query["code"], flow)
-            )
+            response = await settle(flow, await identify(provider, query["code"], flow))
         except IntegrityError:  # The same account arrived twice at the same moment
             response = back("used" if flow["session"] else "failed")
         except (Refused, httpx.HTTPError, KeyError, TypeError, ValueError) as e:

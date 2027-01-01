@@ -3,7 +3,6 @@ import hmac
 import json
 import os
 import secrets
-import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -36,6 +35,7 @@ from oip.engine.bundle import LEGACY, options
 from oip.errors import clean
 from oip.market import publication_status
 from oip.metrics import present, range_metrics
+from oip.people import automatic, nickname, public_identity
 from oip.permissions import ai_allowed, guest_scope, protected, readable, released
 from oip.projects import create
 from oip.strategy import check_params
@@ -63,7 +63,10 @@ async def authenticate(apikey, required_scopes=None):
 
 
 def profile(account):
-    fields = {"username": account.username, "name": account.nickname}
+    visible = public_identity(account.username, account.nickname, account.email)
+    fields = {"username": account.username, "name": visible["name"]}
+    if automatic(account.username):
+        fields["automatic"] = True
     if (account.id or "").startswith("guest-"):
         fields["guest"] = True
     return fields
@@ -133,16 +136,12 @@ async def me(user):
 
 
 async def rename(user, body, **kwargs):
-    """Set the nickname shown in the forum. An empty one falls back to the username."""
-    name = " ".join(body["name"].split())
-    # Control and invisible characters could disguise a nickname. Emoji need the joiner.
-    if any(unicodedata.category(c)[0] == "C" and c != "\u200d" for c in name) or (
-        name and not any(unicodedata.category(c)[0] in "LNPS" for c in name)
-    ):
-        return {"detail": "Nickname contains unsupported characters"}, 400
     async with Session.begin() as session:
         account = await session.get(User, user)
-        account.nickname = name or None
+        try:
+            account.nickname = nickname(body["name"], account.email)
+        except ValueError:
+            return {"detail": "Nickname contains unsupported characters"}, 400
         return profile(account)
 
 
