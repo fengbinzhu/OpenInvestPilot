@@ -8,7 +8,7 @@ paths:
       security: []
       operationId: oip.api.system.health
       responses:
-        '200': {description: Database and market readiness including asof and pending}
+        '200': {description: Database and market readiness including asof and pending plus optional chart and backup health}
         '503': {description: Required data or service unavailable}
   /version:
     get:

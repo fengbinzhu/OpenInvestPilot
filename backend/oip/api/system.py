@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 
 from oip.api.handlers import digest
+from oip.backup_status import backup_health
 from oip.db import AuthAttempt, DailyState, Session, now
 from oip.market import publication_status
 
@@ -61,6 +62,8 @@ async def health():
             market.last and (not asof or (asof in market.dates and asof <= market.last))
         )
         charts = {}
+        if os.getenv("OIP_BACKUP_STATUS"):
+            charts["backup"] = await asyncio.to_thread(backup_health)
         if os.getenv("OIP_CHART_DIR"):
             charts["charts"] = await asyncio.to_thread(chart_status, asof)
         return {

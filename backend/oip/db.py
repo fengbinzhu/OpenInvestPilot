@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from time import time_ns
@@ -519,6 +520,14 @@ class DailyLog(Base):
 
 url, options = database_settings()
 engine = create_async_engine(
-    url, pool_pre_ping=True, connect_args=options, hide_parameters=True
+    url,
+    pool_pre_ping=True,
+    connect_args=options,
+    hide_parameters=True,
+    **(
+        {"pool_size": 1, "max_overflow": 0}
+        if os.getenv("OIP_BACKUP_SERVICE") == "1" and str(url).startswith("mysql")
+        else {}
+    ),
 )
 Session = async_sessionmaker(engine, expire_on_commit=False)

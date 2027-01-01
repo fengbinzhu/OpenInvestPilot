@@ -15,7 +15,7 @@
 | `/pan1/{AShare,AShareETF}/strategy/library` | 只有一次性 `migrate` 服务以只读方式取得。其他服务没有原始库挂载 |
 | `/pan1/web/stacks/<项目名>/database` | 自带 MySQL 的专用数据目录 |
 | 同项目下 `strategies` | 版本文件、各版本 `runs` 结果、`media` 上传和自我进化中间文件，须与数据库一起备份 |
-| 同项目下 `backups` | 仅在备份和恢复时按需挂载，密钥分开保存 |
+| 同项目下 `backups` | 定时备份进程写入 `automatic/`，恢复时按需只读挂载，密钥分开保存 |
 | 同项目下 `logs`、`workerlogs`、`cache`、`charts` | 服务日志、计算日志和可再生的缓存。临时目录为各服务私有内存盘 |
 | 同项目下 `inbox`、`outbox` | 独占交接槽，调度端只写入本次版本，交回结果或取消时清除输入，下次计算前清除上一份输出 |
 
@@ -32,9 +32,11 @@
 | migrate（Alembic 升级、官方目录登记） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
 | API、queue、daily、evolve、mail 及逻辑导入导出 | oip | SELECT、INSERT、UPDATE、DELETE |
 
-自带服务只挂在 internal 网络。六个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
+自带服务只挂在 internal 网络。七个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
 
-**独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，六个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
+**独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，七个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
+
+生产叠加文件默认启动 `backup`，使用应用库权限和独立的单连接池。常驻客户端上限为 API 两进程、queue、daily、evolve 和 mail 六个常规池各 15，加备份 1，共 91。与迁移进程重叠时上限 106，未计其他业务与人工工具。首次启动前按[备份与恢复](operations.md#备份与恢复)准备只读密钥 `/pan1/web/keys/backup.key` 和可写备份目录。策略卷只读挂载，密钥只挂给备份进程。开发和隔离验收默认不启动该进程。
 
 默认 `OIP_DB_TLS=verify_identity`，同时验证证书链与主机名。系统信任的证书可留空 `OIP_DB_CA_FILE`，私有 CA 填主机上可读的 PEM 文件绝对路径，容器内只读。生产模式拒绝未验证的外部连接，包括 migrate。仅在隔离开发环境可显式设为 `disabled`。外部 MySQL 也应强制加密并限制客户端来源。
 
@@ -141,10 +143,11 @@ tools/test-mail.sh preview-mail.env
 | queue | 768 |
 | evolve | 640 |
 | mail | 256 |
+| backup | 512 |
 | nginx | 192 |
 | 一次性 migrate | 896 |
 
-常驻合计 12,224 MiB。不要水平扩容同一个交接槽。daily 持续轮询双市场清单，每个交易日上海时间 19:30 起允许发布当天结果，跨午夜、休市日继续补齐漏日，详见[盘后更新](daily.md)。首次初始化手动发布最新可用日。队列、每日发布和进化都经 `OIP_DISPATCH=offline` 交给同一个受限计算服务。
+生产常驻合计 12,736 MiB（含自带数据库）。不要水平扩容同一个交接槽。daily 持续轮询双市场清单，每个交易日上海时间 19:30 起允许发布当天结果，跨午夜、休市日继续补齐漏日，详见[盘后更新](daily.md)。首次初始化手动发布最新可用日。队列、每日发布和进化都经 `OIP_DISPATCH=offline` 交给同一个受限计算服务。
 
 交接期间调度端持有文件锁。超时或取消时移除请求文件，计算服务检查到请求消失就终止子进程。上一进程退出前不可复用输入目录。锁定策略的结果文件不记录参数值。
 

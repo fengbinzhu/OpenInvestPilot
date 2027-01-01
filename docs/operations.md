@@ -73,10 +73,29 @@ API 和进化服务各自在启动时检查一次，此后每 60 秒检查一次
 python scripts/backup_key.py /pan1/web/keys/backup.key
 ```
 
+### 每日自动备份
+
+生产 Compose 的 `backup` 服务按上海时间每天 03:00 运行，不改主机 crontab，也不停止站点。启动前先准备上述密钥和只允许备份进程访问的备份目录，密钥文件须允许容器 UID 10001 读取且不可写。目录在 `/pan1/web/stacks/oip/backups/automatic/`，每天一个 `oip-auto-YYYY-MM-DD.zip.age`。当天 03:00 后重启会补做当天缺少的备份。避开 18:20 至 19:25 的行情任务。开发环境按需使用 Compose 的 `backup` profile，预览默认不运行。
+
+- MySQL 使用 InnoDB 和 [REPEATABLE READ 一致性快照](https://dev.mysql.com/doc/refman/8.0/en/commit.html)，SQLite 用[在线备份接口](https://sqlite.org/backup.html)制作临时副本。快照前后核对文件标识和修改时间，按库内引用选出已保存版本、成交与持仓、进化轮次和上传文件，跳过写入中的文件。校验策略指纹、文件引用和净值，流式复制每个文件时复核是否变化。发现冲突时放弃未完成文件，重新取快照。
+- 估算数据库导出和文件体积，临时盘与目标盘分别预留 512 MiB，位于同一磁盘时合并计算。加密落盘并原子改名后才清理旧包。保留最近 7 个成功的每日备份和过去 4 个有备份的完整自然周各一份，优先选择周一，同一天只存一份。手动备份不参与轮转。
+- `dc logs --tail 50 backup` 可查看成功或错误类别。容器健康检查会报告失败，`/api/health` 中 `backup.status` 包括 `waiting`、`running`、`ready`、`overdue`、`failed`、`stale`、`unavailable`，`last` 表示最近成功的上海日期。故障不阻断网站访问。进程每分钟检查，失败后约两分钟再试。检查密钥权限、磁盘、数据库和正在变化的策略文件。恢复使用同版本空库和下方 `scripts/restore.py`，参数改为 `/backup/automatic/oip-auto-YYYY-MM-DD.zip.age`。
+- RDS 自带备份无法恢复策略和上传。另准备有版本保留的异地目录，用受限 SSH 身份传输已完成的密文。先通过独立渠道核实对端主机指纹，配置 `OIP_OFFSITE` 为该目录的 SSH 目标（主机和绝对路径），手动或由异地系统拉取。示例命令不会同步身份文件和未完成包，也不删除异地副本。
+
+```bash
+rsync -a --checksum -e 'ssh -o StrictHostKeyChecking=yes' \
+  --include='oip-auto-????-??-??.zip.age' --exclude='*' \
+  /pan1/web/stacks/oip/backups/automatic/ "${OIP_OFFSITE:?}"
+```
+
+定期在隔离环境从异地副本恢复并核对清单。备份密钥和模型主密钥另外保管，均不要复制到备份目标。
+
+### 手动离线备份与恢复
+
 先安排维护窗口并停写，保留数据库服务。以下备份命令未挂密钥或文件可写时会失败。`--no-encrypt` 是明确选择明文 ZIP 的例外，仅限隔离测试。生产不得使用。
 
 ```bash
-dc stop nginx api daily evolve queue worker mail
+dc stop nginx api daily evolve queue worker mail backup
 dc run --rm --no-deps -T -v /pan1/web/keys/backup.key:/run/secrets/oip-backup.key:ro -v /pan1/web/stacks/oip/backups:/backup api python scripts/backup.py /backup
 dc up -d --wait
 ```

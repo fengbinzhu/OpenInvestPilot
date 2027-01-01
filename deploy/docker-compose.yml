@@ -275,6 +275,38 @@ services:
     healthcheck:
       <<: *probe
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health',timeout=3)"]
+  backup:
+    # Enabled by default in the production overlay only.
+    profiles: [backup]
+    <<: *app
+    command: ["python","-m","scripts.online_backup"]
+    mem_limit: 512m
+    cpus: 0.5
+    networks: [private]
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *connection
+      OIP_STRATEGY_DIR: /strategies
+      OIP_TRANSFER_DIR: /logs
+      OIP_BACKUP_SERVICE: "1"
+      OIP_BACKUP_STATUS: /logs/backup.json
+    volumes:
+      - *db-ca
+      - strategies:/strategies:ro
+      - backups:/backups
+      - logs:/logs
+      - type: bind
+        source: /pan1/web/keys/backup.key
+        target: /run/secrets/oip-backup.key
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.backup_status"]
+      interval: 30s
+      retries: 3
   mail:
     mem_limit: 256m
     <<: *app

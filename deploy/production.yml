@@ -11,8 +11,12 @@ services:
     environment: {OIP_ENV: production}
   mail:
     environment: {OIP_ENV: production}
+  backup:
+    profiles: !override []
+    environment: {OIP_ENV: production}
   api:
     environment:
+      OIP_BACKUP_STATUS: /logs/backup.json
       OIP_ENV: production
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:?require secure cookies}
   nginx:

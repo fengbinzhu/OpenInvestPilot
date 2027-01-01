@@ -1,4 +1,4 @@
-"""Offline, lossless row transfer. Use only with quiescent, trusted sources."""
+"""Lossless row transfer. Live backups supply an explicit snapshot reader."""
 
 import hashlib
 import json
@@ -220,14 +220,14 @@ def compare(left, right, category):
     issues.check()
 
 
-async def verify_refs(conn, root):
+async def verify_refs(conn, root, *, selected=None):
     """Check DB references too: two copies of a missing file are not a match."""
 
     issues = _Issues()
 
     def required(ref):
         item = root / safe_name(ref)
-        if item.is_file():
+        if (selected is None or ref in selected) and item.is_file():
             return item
         issues.add("Missing referenced file", ref)
         return None
@@ -403,25 +403,35 @@ def identity(key_file, directory):
         raise ValueError("Invalid age identity") from None
 
 
-async def backup(directory, key_file=KEY_FILE, *, no_encrypt=False):
+async def backup(directory, key_file=KEY_FILE, *, no_encrypt=False, snapshot=None):
+    """Use one archive format for quiescent sources and the online reader."""
+    if snapshot and no_encrypt:
+        raise ValueError("Scheduled backups must be encrypted")
     directory = directory.resolve()
     if directory.is_relative_to(ROOT) or directory.is_relative_to(strategy_dir()):
         raise ValueError("Keep backups outside the repository and strategy tree")
     recipient = None if no_encrypt else identity(key_file, directory).to_public()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     when = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    dest = directory / ("oip-" + when + (".zip.age" if recipient else ".zip"))
+    dest = directory / (
+        snapshot.filename
+        if snapshot
+        else "oip-" + when + (".zip.age" if recipient else ".zip")
+    )
     partial = dest.with_suffix(".partial")
     try:
         with scratch(directory) as tmp:
             with ZipFile(tmp, "w", compression=ZIP_DEFLATED) as archive:
-                async with engine.connect() as conn:
-                    await check(conn)
-                    summary = await export(conn, archive)
-                    files = inventory(strategy_dir())
-                    await verify_refs(conn, strategy_dir())
-                for name in files:
-                    archive.write(strategy_dir() / name, "files/" + name)
+                if snapshot:
+                    summary, files = await snapshot.write(archive)
+                else:
+                    async with engine.connect() as conn:
+                        await check(conn)
+                        summary = await export(conn, archive)
+                        files = inventory(strategy_dir())
+                        await verify_refs(conn, strategy_dir())
+                    for name in files:
+                        archive.write(strategy_dir() / name, "files/" + name)
                 archive.writestr(
                     "manifest.json",
                     encode(
@@ -433,14 +443,21 @@ async def backup(directory, key_file=KEY_FILE, *, no_encrypt=False):
                         }
                     ),
                 )
+            if snapshot:
+                snapshot.check_output(tmp.tell())
             tmp.seek(0)
             with partial.open("xb") as output:
                 if recipient:
                     pyrage.encrypt_io(tmp, output, [recipient])
                 else:
                     shutil.copyfileobj(tmp, output, 1024 * 1024)
+                output.flush()
+                os.fsync(output.fileno())
             partial.rename(dest)
-            print(dest)
+            if snapshot:
+                snapshot.sync()
+            else:
+                print(dest)
             return dest
     finally:
         partial.unlink(missing_ok=True)

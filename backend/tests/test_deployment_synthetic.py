@@ -64,11 +64,53 @@ def test_compose_exposure_and_logging():
     assert "mysql: !reset null" in ext
     clients = yaml.safe_load(ext.replace("!reset", ""))["services"]
     assert clients.pop("mysql") is None
-    assert set(clients) == {"api", "mail", "evolve", "daily", "queue", "migrate"}
+    assert set(clients) == {
+        "api",
+        "mail",
+        "evolve",
+        "daily",
+        "queue",
+        "migrate",
+        "backup",
+    }
     for client in clients.values():
         assert client["networks"] == ["db_out"]
         assert client["environment"]["OIP_DB_EXTERNAL"] == "1"
         assert client["volumes"][0].endswith(":/run/oip-ca:ro")
+
+
+def test_automatic_backup_isolated_from_api_and_model_secrets():
+    services = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text())["services"]
+    prod = yaml.safe_load(
+        (DEPLOY / "production.yml").read_text().replace("!override", "")
+    )["services"]
+    job = services["backup"]
+    assert job["profiles"] == ["backup"] and not prod["backup"]["profiles"]
+    assert (
+        job["environment"]["OIP_BACKUP_STATUS"]
+        == prod["api"]["environment"]["OIP_BACKUP_STATUS"]
+    )
+    assert job["command"] == ["python", "-m", "scripts.online_backup"]
+    assert not any(
+        k.startswith(("OIP_MAIL_", "OIP_AI_", "OIP_SECRET")) for k in job["environment"]
+    )
+    assert (
+        "strategies:/strategies:ro" in job["volumes"]
+        and "backups:/backups" in job["volumes"]
+    )
+    assert "chart" not in str(job["volumes"])
+    assert "oip.backup_status" in job["healthcheck"]["test"]
+    key = next(
+        v
+        for v in job["volumes"]
+        if isinstance(v, dict) and v.get("target") == "/run/secrets/oip-backup.key"
+    )
+    assert key["read_only"] and not key["bind"]["create_host_path"]
+    assert all(
+        "backup.key" not in str(s.get("volumes", []))
+        for k, s in services.items()
+        if k != "backup"
+    )
 
 
 def test_real_ip_only_trusts_cloudflare():
@@ -328,13 +370,35 @@ def test_mysql_pool_budget_without_connecting():
         for key, service in services.items()
         if "OIP_DB_HOST" in service.get("environment", {})
     }
-    assert clients == {"api", "mail", "queue", "daily", "evolve", "migrate"}
-    steady = count + len(clients - {"api", "migrate"})
+    assert clients == {"api", "mail", "queue", "daily", "evolve", "migrate", "backup"}
+    assert services["backup"]["environment"]["OIP_BACKUP_SERVICE"] == "1"
+    one = subprocess.run(
+        check.args,
+        env={
+            **os.environ,
+            "OIP_ENV": "production",
+            "OIP_DB_EXTERNAL": "1",
+            "OIP_DB_HOST": "db.example.invalid",
+            "OIP_DB_PORT": "3306",
+            "OIP_DB_NAME": "example",
+            "OIP_DB_USER": "example",
+            "OIP_DB_PASSWORD": secrets.token_hex(16),
+            "OIP_DB_TLS": "verify_identity",
+            "OIP_DB_CA": "",
+            "OIP_BACKUP_SERVICE": "1",
+        },
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert list(map(int, one.stdout.split())) == [1, 0, 0]
+    steady = count + len(clients - {"api", "migrate", "backup"})
     assert steady * size <= 30
     assert steady * (size + overflow) <= 90
     # Migrate runs Alembic and seed sequentially. Even if it overlapped with all
     # serving processes and a backup, at least 80% of the 600 slots stay free.
-    assert (steady + 2) * (size + overflow) <= 120
+    assert steady * (size + overflow) + 1 <= 91
+    assert (steady + 1) * (size + overflow) + 1 <= 120
 
 
 def test_chart_mounts_are_read_only_outside_the_daily_publisher():
