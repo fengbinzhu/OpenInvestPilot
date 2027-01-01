@@ -10,7 +10,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
-from oip.api import accounts, chat, media, social
+from oip.api import accounts, chat, media, model_settings, social
 from oip.config import ROOT
 from oip.permissions import GUEST_ROUTE, guest_scope
 from oip.runtime import setup
@@ -24,6 +24,7 @@ HASHED_FONT = re.compile(r"/web/fonts/[a-z0-9-]+-[0-9a-f]{12}\.woff2")
 AUTH = re.compile(
     r"POST/api/(auth/(guest|register|login|code|reset|\w+/start)|me/email(/code|/remove)?)"
     r"|GET/api/auth/\w+/callback"
+    r"|POST/api/ai/(connections|openrouter/start)"
 )
 UNSUBSCRIBE = "/api/mail/unsubscribe"
 assets = StaticFiles(directory=ROOT / "web")
@@ -53,6 +54,7 @@ api.add_url_rule("/api/chat", "chat", chat.chat, methods=["POST"])
 api.add_url_rule(
     "/api/auth/{provider}/callback", "callback", social.callback, methods=["GET"]
 )
+model_settings.install(api)
 api.add_api("api/openapi.yaml", strict_validation=True)
 compressed = GZipMiddleware(api, minimum_size=1024, compresslevel=5)
 

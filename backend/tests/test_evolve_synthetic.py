@@ -169,6 +169,7 @@ async def test_evolution(monkeypatch, quick):
     model = Writer(monkeypatch)
     model.broken = True
     monkeypatch.setenv("OIP_EVOLVE_EFFORT", "low")
+    monkeypatch.setenv("OIP_AI_MODEL", "o3-mini")
     async with client() as c, client() as other:
         assert (await c.get("/api/evolutions")).status_code == 401
         await register(c)

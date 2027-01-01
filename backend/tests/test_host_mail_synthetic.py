@@ -148,7 +148,7 @@ class FakeSMTP(socketserver.StreamRequestHandler):
             self.wfile.write(reply + b"\r\n")
 
 
-def server_cert(tmp_path):
+def server_cert(tmp_path, dns=None):
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "local")])
     now = datetime.now(UTC)
@@ -161,7 +161,9 @@ def server_cert(tmp_path):
         .not_valid_before(now - timedelta(hours=1))
         .not_valid_after(now + timedelta(hours=1))
         .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]),
+            x509.SubjectAlternativeName(
+                [x509.DNSName(dns) if dns else x509.IPAddress(ip_address("127.0.0.1"))]
+            ),
             critical=False,
         )
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)

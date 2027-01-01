@@ -1,4 +1,4 @@
-"""Strategy chat through an OpenAI-compatible model service.
+"""Strategy chat through the model selected by the account owner.
 
 The model only proposes code. Nothing is saved or run until the user confirms."""
 
@@ -12,10 +12,11 @@ import httpx
 from sqlalchemy import func, select, update
 from starlette.responses import JSONResponse, StreamingResponse
 
+from oip.ai import accounts, credits, settings, streaming, transport
 from oip.api.handlers import describe, versions
 from oip.api.media import account
 from oip.data.feeds import registry
-from oip.db import AICall, Session, User, Version, now
+from oip.db import AICall, Session, Version, now
 from oip.editing import ALLOWED, check_code, fail
 from oip.engine.bundle import MARKETS
 from oip.engine.identity import declarations, identity
@@ -29,14 +30,13 @@ BODY = 900_000
 CODE = 100_000
 MESSAGE = 4000
 HISTORY = 20
-OUTPUT = 400_000
 MINUTE = 6
 QUIET = 15
 TOTAL = 600
 
 
 def configured():
-    return bool(os.getenv("OIP_AI_URL"))
+    return settings.configured()
 
 
 def daily():
@@ -45,7 +45,7 @@ def daily():
 
 def connect():
     # Redirects could carry the key to another host, so they stay off.
-    return httpx.AsyncClient(timeout=httpx.Timeout(180, connect=15))
+    return transport.client()
 
 
 RULES = """You are the OpenInvestPilot assistant for aqtrader daily backtests in AShare and AShareETF.
@@ -233,51 +233,19 @@ class Splitter:
         return out, self.block is None
 
 
-class Upstream(Exception):
-    pass
+Upstream = settings.Denied
 
 
-async def ask(http, messages, usage, effort=None):
-    """Yield text pieces of one model answer."""
+async def ask(http, messages, usage, effort=None, *, owner, choice, purpose="chat"):
+    """Check the same pinned choice and source policy on every attempt."""
     async with Session() as db:
         if await protected(db, *(m["content"] for m in messages)):
             raise Upstream("restricted")
-    url = os.environ["OIP_AI_URL"].rstrip("/")
-    if not url.endswith("/chat/completions"):
-        url += "/chat/completions"
-    headers = {"Authorization": "Bearer " + os.environ["OIP_AI_KEY"]}
-    body = {"model": os.environ["OIP_AI_MODEL"], "messages": messages, "stream": True}
-    if effort:
-        body["reasoning_effort"] = effort
-    size = 0
-    async with http.stream("POST", url, headers=headers, json=body) as reply:
-        if reply.status_code != 200:
-            # The body may repeat the prompt or part of the key, so log the status only.
-            log.warning("AI service answered %s", reply.status_code)
-            raise Upstream("busy" if reply.status_code == 429 else "service")
-        async for line in reply.aiter_lines():
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if data == "[DONE]":
-                return
-            try:
-                event = json.loads(data)
-                if event.get("error"):
-                    raise Upstream("service")
-                counts = event.get("usage") or {}
-                usage["input"] = counts.get("prompt_tokens") or usage.get("input")
-                usage["output"] = counts.get("completion_tokens") or usage.get("output")
-                choice = (event.get("choices") or [{}])[0]
-                text = (choice.get("delta") or {}).get("content") or ""
-            except (ValueError, AttributeError, TypeError, KeyError, IndexError):
-                raise Upstream("service") from None
-            size += len(text)
-            if size > OUTPUT:
-                raise Upstream("length")
-            yield text
-            if choice.get("finish_reason") == "length":
-                raise Upstream("length")
+        access = await accounts.resolve(db, owner, choice)
+    async for text in streaming.answer(
+        http, owner, access, messages, usage, effort, purpose
+    ):
+        yield text
 
 
 def inspect(code, kind, market=None):
@@ -309,13 +277,20 @@ def inspect(code, kind, market=None):
         return {}, str(e)
 
 
-async def answer(http, messages, kind, usage, market=None):
+async def answer(http, messages, kind, usage, market, owner, choice):
     """Yield events for the page. A rejected file goes back to the model once."""
     fault = None
     for attempt in range(2):
         splitter, raw, file = Splitter(), [], None
         complete = False
-        source = ask(http, messages, usage)
+        source = ask(
+            http,
+            messages,
+            usage,
+            owner=owner,
+            choice=choice,
+            purpose="repair" if attempt else "chat",
+        )
         while not complete:
             text = await anext(source, None)
             if text is None:
@@ -355,7 +330,7 @@ async def answer(http, messages, kind, usage, market=None):
         ]
 
 
-async def stream(call, messages, kind, market=None):
+async def stream(call, messages, kind, market, owner, choice):
     """Newline-delimited JSON. Blank lines keep proxies from closing the connection."""
     queue, usage = asyncio.Queue(), {}
     status = "cancelled"
@@ -363,7 +338,9 @@ async def stream(call, messages, kind, market=None):
     async def produce():
         try:
             async with asyncio.timeout(TOTAL), connect() as http:
-                async for event in answer(http, messages, kind, usage, market):
+                async for event in answer(
+                    http, messages, kind, usage, market, owner, choice
+                ):
                     await queue.put(event)
             await queue.put({"type": "done"})
         except (TimeoutError, httpx.TimeoutException):
@@ -373,8 +350,8 @@ async def stream(call, messages, kind, market=None):
         except httpx.HTTPError as e:
             log.warning("AI service unreachable: %s", type(e).__name__)
             await queue.put({"type": "error", "reason": "service"})
-        except Exception:
-            log.exception("Chat failed")
+        except Exception:  # noqa: BLE001 - a provider exception could contain credentials
+            log.warning("Chat failed")
             await queue.put({"type": "error", "reason": "service"})
 
     task = asyncio.create_task(produce())
@@ -392,6 +369,7 @@ async def stream(call, messages, kind, market=None):
                 return
     finally:
         task.cancel()
+        await asyncio.shield(asyncio.gather(task, return_exceptions=True))
         await asyncio.shield(record(call, status, usage))
 
 
@@ -409,10 +387,15 @@ async def record(call, status, usage):
 
 
 def parse(data):
-    """Return version id, code and messages, or raise ValueError."""
+    """Return the draft, messages and optional expected model revision."""
     body = json.loads(data)
-    if not isinstance(body, dict):
-        raise ValueError  # noqa: TRY004
+    if not isinstance(body, dict) or set(body) - {
+        "messages",
+        "version_id",
+        "code",
+        "selection",
+    }:
+        raise ValueError
     version, code = body.get("version_id"), body.get("code")
     talk = body.get("messages")
     if (
@@ -439,7 +422,7 @@ def parse(data):
         messages.append({"role": m["role"], "content": m["text"][:limit]})
     if messages[-1]["role"] != "user":
         raise ValueError
-    return version, code, messages
+    return version, code, messages, body.get("selection")
 
 
 def error(text, status):
@@ -458,15 +441,13 @@ async def chat(request):
         if len(data) > BODY:
             return error("Message too large", 413)
     try:
-        version, code, messages = parse(bytes(data))
+        version, code, messages, revision = parse(bytes(data))
     except (ValueError, RecursionError):
         return error("Invalid message", 400)
     item = None
     async with Session.begin() as db:
         # Serialize per user so parallel requests cannot pass the limits together.
-        await db.execute(
-            update(User).where(User.id == user).values(username=User.username)
-        )
+        await credits.lock(db, user)
         if version:
             row = await db.execute(versions(user).where(Version.id == version))
             pair = row.first()
@@ -475,11 +456,24 @@ async def chat(request):
             item = await describe(db, user, *pair)
         if await protected(db, code, *(m["content"] for m in messages)):
             return error("Restricted content", 403)
+        try:
+            choice = (await accounts.resolve(db, user)).choice
+            choice.expect(user, revision)
+            if (
+                settings.credits_enabled()
+                and choice.provider == settings.PLATFORM
+                and not (await credits.profile(db, user, locked=True)).tokens
+            ):
+                return error("credits", 429)
+        except settings.Denied as exc:
+            return error(exc.reason, exc.status)
         calls = select(func.count()).where(AICall.owner == user)
         for span, most in (
             (timedelta(days=1), daily()),
             (timedelta(minutes=1), MINUTE),
         ):
+            if span.days and settings.credits_enabled():
+                continue
             if await db.scalar(calls.where(AICall.created > now() - span)) >= most:
                 return error("Daily limit" if span.days else "Too many messages", 429)
         call = AICall(owner=user, status="running")
@@ -490,7 +484,9 @@ async def chat(request):
         0, {"role": "system", "content": await asyncio.to_thread(context, item, code)}
     )
     return StreamingResponse(
-        stream(id, messages, item and item["kind"], item and item["market"]),
+        stream(
+            id, messages, item and item["kind"], item and item["market"], user, choice
+        ),
         media_type="application/x-ndjson",
         # nginx reads this header and passes every piece on at once.
         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},

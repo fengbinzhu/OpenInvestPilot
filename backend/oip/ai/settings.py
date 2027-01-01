@@ -62,21 +62,23 @@ def vault_key(env=None):
     value = env.get("OIP_AI_VAULT_KEY") or ""
     if not value:
         return None
-    if re.fullmatch("[0-9a-fA-F]{64}", value):
-        raw = bytes.fromhex(value)
-    elif re.fullmatch("[A-Za-z0-9_-]{43}=?", value):
-        try:
-            raw = base64.urlsafe_b64decode(value.rstrip("=") + "=")
-        except (binascii.Error, ValueError):
-            raw = b""
-    else:
-        raw = b""
+
+    def decode(secret):
+        if re.fullmatch("[0-9a-fA-F]{64}", secret):
+            return bytes.fromhex(secret)
+        if re.fullmatch("[A-Za-z0-9_-]{43}=?", secret):
+            try:
+                return base64.urlsafe_b64decode(secret.rstrip("=") + "=")
+            except (binascii.Error, ValueError):
+                pass
+        return b""
+
+    raw = decode(value)
     if len(raw) != 32:
         raise ValueError("Invalid OIP_AI_VAULT_KEY")
-    aliases = (value, raw.hex(), base64.urlsafe_b64encode(raw).decode().rstrip("="))
     for name in ("OIP_SECRET_KEY", "OIP_AI_KEY"):
         other = env.get(name, "")
-        if other.rstrip("=") in aliases or other.encode() == raw:
+        if raw in {other.encode(), decode(other)}:
             raise ValueError("Use a separate OIP_AI_VAULT_KEY")
     return raw
 

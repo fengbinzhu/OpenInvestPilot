@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from oip.ai import accounts
 from oip.api import chat
 from oip.config import strategy_dir
 from oip.db import Job, Session, Version, now
@@ -39,6 +40,20 @@ DAYS = (120, 60)  # Fewest sessions to train and to test
 
 class Stopped(Exception):
     """The job was cancelled or taken over."""
+
+
+class ModelStopped(Exception):
+    """Pause at the last completed round without silently changing providers."""
+
+
+MODEL_ERRORS = {
+    "credits": "Platform credits exhausted. Switch to your own model.",
+    "site_limit": "Platform daily limit reached.",
+    "restricted": "Source code is restricted",
+    "model_missing": "Selected model unavailable. Select another model.",
+    "model": "Selected model unavailable. Select another model.",
+}
+LOST = "Model connection unavailable. Reconnect or select another model."
 
 
 class Silent(Exception):
@@ -115,6 +130,7 @@ async def claim():
 class Run:
     def __init__(self, job, version):
         self.job, self.version = job, version
+        self.choice = accounts.Choice.load(job.inputs.get("model") or {})
         self.state = json.loads(json.dumps(job.snapshot))
         self.usage = self.state.setdefault("tokens", {"input": 0, "output": 0})
         self.lock = asyncio.Lock()
@@ -154,6 +170,11 @@ class Run:
                     status = await db.scalar(
                         select(Job.status).where(Job.id == self.job.id)
                     )
+                    if status == "running" and self.choice.connection_id:
+                        try:
+                            await accounts.personal(db, self.job.owner, self.choice)
+                        except chat.Upstream:
+                            raise ModelStopped("connection") from None
             except DBAPIError:
                 continue
             if status != "running":
@@ -174,13 +195,23 @@ class Run:
             try:
                 async with asyncio.timeout(ANSWER), chat.connect() as http:
                     effort = os.getenv("OIP_EVOLVE_EFFORT")
-                    async for text in chat.ask(http, messages, usage, effort):
+                    async for text in chat.ask(
+                        http,
+                        messages,
+                        usage,
+                        effort,
+                        owner=self.job.owner,
+                        choice=self.choice,
+                        purpose="evolve",
+                    ):
                         parts.append(text)
                 if answer := "".join(parts).strip():
                     return answer
                 reason = "empty answer"
             except chat.Upstream as e:
-                reason = str(e)
+                reason = e.reason
+                if reason not in {"service", "busy", "length", "interrupted"}:
+                    raise ModelStopped(reason) from None
             except (TimeoutError, httpx.HTTPError) as e:
                 reason = type(e).__name__
             finally:
@@ -336,6 +367,11 @@ class Run:
             or self.version.engine != "aqtrader"
         ):
             raise ValueError("Source code is restricted")
+        try:
+            async with Session() as db:
+                await accounts.resolve(db, self.job.owner, self.choice)
+        except chat.Upstream as exc:
+            raise ModelStopped(exc.reason) from None
         self.state["starts"] = self.state.get("starts", 0) + 1
         if self.state["starts"] > STARTS:
             raise ValueError("Interrupted too often")
@@ -404,6 +440,12 @@ async def once():
         await asyncio.wait({work, alive}, return_when=asyncio.FIRST_COMPLETED)
         await (work if work.done() else alive)
         await finish(run, "succeeded")
+    except ModelStopped as exc:
+        work.cancel()
+        await asyncio.gather(work, return_exceptions=True)
+        reason = str(exc)
+        run.state["stopped"] = reason
+        await finish(run, "failed", MODEL_ERRORS.get(reason, LOST))
     except Stopped:
         log.info("Evolution stopped", extra={"job": run.job.id})
     except DBAPIError:

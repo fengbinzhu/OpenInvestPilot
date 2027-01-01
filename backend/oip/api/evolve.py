@@ -6,12 +6,13 @@ from datetime import timedelta
 from sqlalchemy import func, select, update
 
 from oip import evolve
+from oip.ai import accounts, credits, settings
 from oip.api.chat import configured
 from oip.api.handlers import describe, missing, visible
 from oip.api.studio import lookup
 from oip.api.tasks import ACTIVE, place
 from oip.config import strategy_dir
-from oip.db import Job, Session, User, Version, now
+from oip.db import Job, Session, Version, now
 from oip.market import current_market
 from oip.permissions import ai_allowed, ai_versions, protected
 from oip.projects import create, revision
@@ -26,6 +27,7 @@ async def progress(db, job):
         "position": await place(db, job),
         "error": job.error,
         "goal": job.inputs["goal"],
+        "model": job.inputs.get("model"),
         "created": job.created.isoformat() + "Z",
         **{k: v for k, v in job.snapshot.items() if k not in hidden},
     }
@@ -72,9 +74,7 @@ async def start(id, user, body, **kwargs):
         return {"detail": fault}, 400
     async with Session.begin() as db:
         # Serialize per user so parallel requests cannot pass the limits together.
-        await db.execute(
-            update(User).where(User.id == user).values(username=User.username)
-        )
+        await credits.lock(db, user)
         pair = await lookup(db, user, id)
         if (
             not pair
@@ -91,13 +91,28 @@ async def start(id, user, body, **kwargs):
         recent = mine.where(
             Job.created > now() - timedelta(days=1), Job.status != "failed"
         )
-        if await db.scalar(recent) >= evolve.daily():
+        if not settings.credits_enabled() and await db.scalar(recent) >= evolve.daily():
             return {"detail": "Daily limit"}, 429
+        try:
+            choice = (await accounts.resolve(db, user)).choice
+            choice.expect(user, body.get("selection"))
+            if (
+                settings.credits_enabled()
+                and choice.provider == settings.PLATFORM
+                and not (await credits.profile(db, user, locked=True)).tokens
+            ):
+                return {"detail": "credits"}, 429
+        except settings.Denied as exc:
+            return {"detail": exc.reason}, exc.status
         job = Job(
             owner=user,
             kind="evolve",
             version_id=id,
-            inputs={"goal": body.get("goal", "").strip(), "lang": body.get("lang")},
+            inputs={
+                "goal": body.get("goal", "").strip(),
+                "lang": body.get("lang"),
+                "model": choice.payload(),
+            },
             snapshot={
                 "rounds": evolve.ROUNDS,
                 "train": body["train"],
@@ -147,9 +162,7 @@ async def adopt(id, user, body, **kwargs):
     """
     async with Session.begin() as db:
         # Serialize edits, including on SQLite which ignores FOR UPDATE.
-        await db.execute(
-            update(User).where(User.id == user).values(username=User.username)
-        )
+        await credits.lock(db, user)
         job = await db.scalar(owned(user).where(Job.id == id))
         if not job or job.status != "succeeded" or not job.snapshot.get("best"):
             return missing

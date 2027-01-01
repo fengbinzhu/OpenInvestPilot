@@ -223,8 +223,10 @@ async def settle(ticket, usage, success):
         use = await db.get(PlatformUse, ticket.id)
         if not use or use.owner != ticket.owner or use.status != "running":
             return
-        use.input_tokens = usage.get("input")
-        use.output_tokens = usage.get("output")
+        # Some gateways send placeholder zero counts even after a full
+        # answer. Neither the system prompt nor visible output is free.
+        use.input_tokens = usage.get("input") or None
+        use.output_tokens = usage.get("output") or None
         visible = usage.get("bytes", 0)
         refund = not success and not visible
         use.status = "failed" if refund else "done" if success else "interrupted"
