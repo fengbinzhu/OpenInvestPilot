@@ -60,7 +60,14 @@ html[data-theme=dark] .marketShell{--mk10:#d8a13a;--mk20:#78a6e6;--mk30:#bd8ad1}
   .mkFigures{column-gap:3px}
 }
 
-#mkIntervals{flex-wrap:nowrap}
+#mkIntervals{flex-wrap:nowrap;overflow-x:auto;max-width:100%;min-width:0;scrollbar-width:none;overscroll-behavior-inline:contain}
+#mkIntervals::-webkit-scrollbar{display:none}
+#mkIntervals button[class]{flex:0 0 auto;white-space:nowrap}
+#mkIntervals button:focus-visible{outline-offset:-2px}
+.mkLinePlot,.mkLineCursor{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.timeline #mkCanvas{cursor:crosshair}
+.timeline #mkOsc{display:none}
+.timeline #mkMA{justify-content:flex-start;gap:16px}
 .mkAsOf{font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums;cursor:help}
 .mkRead{flex-wrap:wrap;color:var(--muted);font-size:var(--fs-xs);line-height:18px;min-height:21px;gap:0 14px;pointer-events:none}
 .mkRead span{white-space:nowrap}
@@ -68,7 +75,7 @@ html[data-theme=dark] .marketShell{--mk10:#d8a13a;--mk20:#78a6e6;--mk30:#bd8ad1}
 .mkMa5{color:var(--mk5)}.mkMa10{color:var(--mk10)}.mkMa20{color:var(--mk20)}.mkMa30{color:var(--mk30)}
 #mkMA{margin-bottom:6px}
 #mkFigure{
-  position:relative;isolation:isolate;height:clamp(460px,calc(100svh - 243px),750px);overflow:hidden;
+  position:relative;isolation:isolate;height:clamp(430px,calc(100svh - 356px),735px);overflow:hidden;
   outline-offset:4px;touch-action:pan-y;flex:none
 }
 #mkCanvas{position:absolute;inset:0;contain:layout paint}
@@ -103,7 +110,12 @@ body:has(.mkFull){overflow:hidden}
   .mkBoard{padding:18px 15px 12px}
   .mkFinder{padding:12px}
   .mkTop,.mkQuote,.mkPrice,.mkIdentity{gap:8px}
-  .mkBar{margin-top:18px}
+  .mkBar{margin-top:16px}
+  .mkTop{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+  .mkQuote{row-gap:3px;min-height:58px}
+  .mkIdentity{flex-basis:100%;row-gap:1px}
+  .mkControls{align-self:flex-start}
+  #mkFigure{height:clamp(420px,calc(100svh - 406px),690px)}
 }
 @media(max-width:760px){
   #app.wrap:has(.marketShell){padding-top:12px}
@@ -126,12 +138,12 @@ body:has(.mkFull){overflow:hidden}
   .mkFigures .mkDatum{gap:0}
   .mkDatum b{font-size:14px}
   .mkIdentity{flex-basis:100%;row-gap:1px}
-  #mkIntervals{grid-row:3;margin:16px 0 4px;width:100%;justify-content:space-between;gap:0}
-  #mkIntervals button[class]{font-size:12px;padding:4px clamp(4px,1.4vw,8px)!important;white-space:nowrap;flex:1}
+  #mkIntervals{grid-row:3;margin:16px 0 4px;width:100%;justify-content:flex-start;gap:0}
+  #mkIntervals button[class]{font-size:12px;padding:5px 11px!important;white-space:nowrap;flex:1 0 auto}
   .mkAsOf{grid-row:4;grid-column:1;justify-self:start}
   .mkControls{grid-row:4;grid-column:2;gap:0}
   #mkMA{margin:6px 0;gap:0 10px}
-  #mkFigure{height:clamp(345px,calc(100svh - 320px),550px)}
+  #mkFigure{height:clamp(310px,calc(100svh - 442px),550px)}
   .mkRead{gap:0 8px;font-size:11px}
   .mkInside{font-size:10px;gap:0 7px;line-height:13px}
   .mkInside span{background:var(--paper)}
@@ -145,9 +157,10 @@ body:has(.mkFull){overflow:hidden}
   .mkBottom{font-size:10px}
 }
 @media(max-width:420px){
-  #mkFigure{height:clamp(320px,calc(100svh - 352px),550px)}
+  #mkFigure{height:clamp(300px,calc(100svh - 480px),535px)}
+  #mkName{flex-basis:100%}
+  .mkQuote{min-height:72px}
   #mkMA{font-size:10.5px;justify-content:space-between;gap:2px}
-  #mkIntervals button[class]{font-size:11px;padding-inline:3px!important}
   #mkMACD{font-size:10px;padding:0 5px}
   .mkControls .ib{width:27px}
   .mkAsOf{font-size:10.5px}

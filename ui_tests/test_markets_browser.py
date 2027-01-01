@@ -122,7 +122,7 @@ def test_market_navigation_and_history(site, browser_page):
     expect(find("#mkNotice")).to_be_hidden()
     expect(find("#mkHighest")).to_be_visible()
     expect(find("#mkLowest")).to_be_visible()
-    expect(find("#mkIntervals button")).to_have_count(7)
+    expect(find("#mkIntervals button")).to_have_count(9)
     expect(find(".mkBottom a")).to_have_attribute(
         "href", "https://www.tradingview.com/"
     )
@@ -397,3 +397,49 @@ def test_fixed_market_strip_and_sector(site, browser_page):
     expect(f("[data-field=nav] b")).to_have_text("4.0647")
     expect(f("[data-field=turnover] b")).to_have_text("—")
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+def test_market_intraday_and_five_day_modes(site, browser_page):
+    url, _ = site
+    p = browser_page
+    f = p.locator
+    seen = []
+    p.on("request", lambda r: seen.append(r.url) if "before=" in r.url else None)
+    p.goto(url + "/#Markets/SH.600036")
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
+    for interval in ("intraday", "5d"):
+        f(f'[data-interval="{interval}"]').click()
+        expect(f("#mkFigure")).to_have_attribute("data-frame", interval)
+        expect(f("#mkMACD")).to_be_hidden()
+        expect(f("#mkMA")).not_to_contain_text("MA5")
+        expect(f("#mkMA")).to_contain_text("Avg")
+        expect(f(".mkLinePlot")).to_be_visible()
+        f("#mkFigure").press("Home")
+        expect(f("#mkCross")).to_contain_text(
+            ("2026-01-07" if interval == "intraday" else "2026-01-05") + " 09:31"
+        )
+        f("#mkFigure").press("End")
+        expect(f("#mkCross")).to_contain_text("2026-01-07 15:00")
+        f("#mkFigure").press("ArrowLeft")
+        expect(f("#mkCross")).to_contain_text("14:59")
+        box = f("#mkCanvas").bounding_box()
+        x, y = box["x"] + 110, box["y"] + 120
+        p.mouse.move(x, y)
+        p.mouse.down()
+        p.mouse.move(x + 210, y, steps=5)
+        p.mouse.up()
+        assert not seen
+        p.locator("#themeToggle").click()
+        assert f(".mkLinePlot").evaluate(
+            "canvas=>canvas.width>=canvas.clientWidth&&canvas.height>200"
+        )
+    p.set_viewport_size({"width": 360, "height": 800})
+    for interval in ["1M", "intraday", "1d"]:
+        f(f'[data-interval="{interval}"]').click()
+        expect(f("#mkFigure")).to_have_attribute("data-frame", interval)
+        assert f("#mkIntervals").evaluate("""el=>{
+            const a=el.getBoundingClientRect(),b=el.querySelector('.on').getBoundingClientRect();
+            return b.left>=a.left-1&&b.right<=a.right+1&&a.right<=innerWidth
+        }""")
+    expect(f(".mkLinePlot")).to_have_count(0)
+    expect(f("#mkMACD")).to_be_visible()

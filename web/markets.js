@@ -1,9 +1,10 @@
 // This module and the charting library are imported by the Markets route only.
 import {makePlot,price,change,formatVolume} from './candles.js';
 import {showNumbers} from './market-info.js';
+import {makeLine,lineView} from './market-line.js';
 
 const narrow=matchMedia('(max-width:760px)');
-const labels=()=>({'1m':tr('1m','1分'),'5m':tr('5m','5分'),'15m':tr('15m','15分'),'1h':tr('1h','1小时'),
+const labels=()=>({intraday:tr('Intraday','分时'),'5d':tr('5D','五日'),'1m':tr('1m','1分'),'5m':tr('5m','5分'),'15m':tr('15m','15分'),'1h':tr('1h','1小时'),
   '1d':tr('1D','日K'),'1w':tr('1W','周K'),'1M':tr('1M','月K')});
 const compactCode=code=>code.slice(3);
 const isFund=code=>/^(SH\.5|SZ\.(15|16|18))/.test(code);
@@ -95,6 +96,7 @@ export function mountMarkets(app,initial,previous){
   app.innerHTML=shell();
   const root=$('markets'),board=$('mkBoard'),finder=$('mkFinder'),input=$('marketQuery'),list=$('mkList');
   const status=$('mkNotice'),figure=$('mkFigure'),date=$('mkDate');
+  const candleLabel=figure.getAttribute('aria-label');
   input.value=state.q||'';
   const extra=$('mkExtra'),sector=$('mkSector');
   $('mkMore').setAttribute('aria-controls','mkExtra');
@@ -189,6 +191,7 @@ export function mountMarkets(app,initial,previous){
   }
   function clearPlot(){
     plot?.remove();plot=null;
+    delete figure.dataset.symbol;delete figure.dataset.frame;
     for(const id of ['mkMA','mkVolumes','mkOsc','mkPart'])$(id).textContent='';
     for(const id of ['mkCross','mkHighest','mkLowest','mkPast'])$(id).hidden=true;
   }
@@ -216,25 +219,37 @@ export function mountMarkets(app,initial,previous){
       }
     }finally{if(current===serial)older=false}
   }
+  function selectPeriod(){
+    mark('[data-interval]','interval',interval);
+    const rail=$('mkIntervals'),active=rail.querySelector('.on');
+    const frame=rail.getBoundingClientRect(),r=active.getBoundingClientRect();
+    if(r.left<frame.left||r.right>frame.right)rail.scrollLeft+=r.left-frame.left+(r.width-frame.width)/2;
+    const trend=lineView(interval);
+    $('mkMACD').hidden=$('mkLatest').hidden=trend;
+    figure.setAttribute('aria-label',trend?tr('Price and average. Use arrow keys to inspect minutes.','分时价格与均价。方向键查看每分钟行情。'):candleLabel);
+    root.classList.toggle('timeline',trend);
+  }
   async function refresh(){
     barsRequest?.abort();barsRequest=new AbortController();
     const current=++serial;
     pastFailed=false;older=false;before=null;
     clearPlot();
-    mark('[data-interval]','interval',interval);
+    selectPeriod();
     status.hidden=false;status.textContent=tr('Loading…','加载中…');
     figure.setAttribute('aria-busy','true');
     try{
-      const [L,data]=await Promise.all([library(),request(path(),barsRequest.signal)]);
+      const [L,data]=await Promise.all([lineView(interval)?null:library(),request(path(),barsRequest.signal)]);
       if(removed||serial!==current)return;
       if(data.market!==venue&&!input.value&&!list.childElementCount&&!tickerRequest){venue=data.market;mark('[data-venue]','venue',venue)}
       title(data.quote,data.market);
       group=data.stats?.industry;
       showNumbers(data.quote,data.market,data.stats);
       date.textContent=tr('Forward adjusted · As of ','前复权 · 截至 ')+data.asof;
-      if(!data.bars.length){status.textContent=tr('No quotes for this period','该周期暂无行情');return}
+      const line=lineView(interval);
+      if(line?!data.sessions.some(day=>day.points.some(Boolean)):!data.bars.length){status.textContent=tr('No quotes for this period','该周期暂无行情');return}
       revision=data.revision;before=data.before;
-      plot=makePlot(L,data,macd,b=>setHint(b,data.market),more);
+      plot=line?makeLine(data):makePlot(L,data,macd,b=>setHint(b,data.market),more);
+      figure.dataset.symbol=data.quote.symbol;figure.dataset.frame=data.interval;
       status.hidden=true;
     }catch(error){
       if(removed||serial!==current)return;
@@ -257,7 +272,7 @@ export function mountMarkets(app,initial,previous){
   function macdState(){
     $('mkMACD').setAttribute('aria-pressed',String(macd));
     root.classList.toggle('withMACD',macd);
-    plot?.toggleMacd(macd);
+    plot?.toggleMacd?.(macd);
   }
   function fullState(full){
     board.classList.toggle('mkFull',full);
@@ -275,6 +290,7 @@ export function mountMarkets(app,initial,previous){
   }
   on(document,'fullscreenchange',()=>fullState(document.fullscreenElement===board));
   on(narrow,'change',()=>{
+    selectPeriod();
     if(!macdChanged){macd=!narrow.matches;macdState()}
     if(!narrow.matches){toggleFinder(false);loadList()}
   });
@@ -314,7 +330,7 @@ export function mountMarkets(app,initial,previous){
     if(el.id==='mkSearch')toggleFinder(true);
     if(el.id==='mkCloseFinder')toggleFinder(false);
     if(el.id==='mkMACD'){macdChanged=true;macd=!macd;macdState()}
-    if(el.id==='mkLatest')plot?.latest();
+    if(el.id==='mkLatest')plot?.latest?.();
     if(el.id==='mkFull')fullscreen();
   });
   title({name:compactCode(symbol),symbol},venue);

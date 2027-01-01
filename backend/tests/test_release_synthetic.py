@@ -61,6 +61,7 @@ async def test_page_files():
             "/web/markets.js",
             "/web/candles.js",
             "/web/market-info.js",
+            "/web/market-line.js",
             "/web/markets.css",
             "/web/vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.js",
         ]
