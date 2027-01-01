@@ -21,6 +21,12 @@
     const article=document.getElementById(id);
     root.lang=article.lang;
     document.title=article.querySelector('h1').textContent+' · OpenInvestPilot';
+    const description=document.querySelector('meta[name=description]');
+    if(description){
+      description.content=description.dataset[id];
+      for(const tag of document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"]'))tag.content=document.title;
+      for(const tag of document.querySelectorAll('meta[property="og:description"],meta[name="twitter:description"]'))tag.content=description.content;
+    }
     for(const section of document.querySelectorAll('article.publicDoc'))section.hidden=section!==article;
     for(const link of document.querySelectorAll('.docLanguages a')){
       if(link.hash==='#'+id)link.setAttribute('aria-current','page');

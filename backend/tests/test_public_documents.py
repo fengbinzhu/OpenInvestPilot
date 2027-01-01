@@ -2,6 +2,7 @@
 
 import http.client
 import ssl
+import struct
 
 import pytest
 from oip.config import ROOT
@@ -95,5 +96,66 @@ def test_standalone_nginx_document_routes(tmp_path, tls):
                 else:
                     assert content == (ROOT / "index.html").read_bytes()
                     assert b'href="/privacy"' in content
+            for path in (
+                "/favicon.ico",
+                "/apple-touch-icon.png",
+                "/robots.txt",
+                "/web/share.png",
+                "/broken/path",
+            ):
+                conn.request("GET", path, headers={"Host": "openinvestpilot.ai"})
+                response = conn.getresponse()
+                assert response.headers["X-Frame-Options"] == "DENY"
+                if path == "/broken/path":
+                    assert response.status == 404
+                    assert response.headers["content-type"].startswith("text/html")
+                    assert response.read() == (ROOT / "web/404.html").read_bytes()
+                else:
+                    assert response.status == 200
+                    assert (
+                        response.read()
+                        == (ROOT / "web" / path.split("/")[-1]).read_bytes()
+                    )
         finally:
             conn.close()
+
+
+async def test_search_and_share_metadata_and_not_found():
+    async with client() as c:
+        for path in ("", *PAGES):
+            text = (await c.get("/" + path)).text
+            assert '<meta name="description" content="' in text and 'data-zh="' in text
+            assert (
+                '<meta property="og:url" content="https://openinvestpilot.ai/'
+                + path
+                + '">'
+                in text
+            )
+            assert 'name="twitter:card" content="summary_large_image"' in text
+            assert text.count('content="https://openinvestpilot.ai/web/share.png"') == 2
+            assert 'rel="apple-touch-icon" href="/apple-touch-icon.png"' in text
+            assert 'href="/favicon.ico"' in text
+        assert "Disallow: /api/" in (await c.get("/robots.txt")).text
+        for path, size in (
+            ("/web/share.png", (1200, 630)),
+            ("/apple-touch-icon.png", (180, 180)),
+        ):
+            image = await c.get(path)
+            assert image.headers["content-type"] == "image/png"
+            assert struct.unpack_from(">II", image.content, 16) == size
+        ico = (await c.get("/favicon.ico")).content
+        assert struct.unpack_from("<HHH", ico) == (0, 1, 3)
+        assert [ico[6 + i * 16] for i in range(3)] == [16, 32, 48]
+        for path in ("/not-found/subpath", "/web/404.html"):
+            response = await c.get(path)
+            assert response.status_code == 404
+            assert (
+                'href="/">返回首页' in response.text
+                and 'href="/">Back to home' in response.text
+            )
+            assert (await c.head(path)).status_code == 404
+        response = await c.get("/api/does-not-exist")
+        assert (
+            response.status_code == 404
+            and "html" not in response.headers["content-type"]
+        )

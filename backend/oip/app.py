@@ -7,7 +7,7 @@ from connexion.exceptions import BadRequestProblem
 from connexion.validators import VALIDATOR_MAP, JSONRequestBodyValidator
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
 from oip.api import accounts, chat, media, model_settings, social
@@ -20,6 +20,7 @@ setup("api")
 mimetypes.add_type("text/javascript", ".js")  # The Windows registry may disagree
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("image/x-icon", ".ico")
 HASHED_FONT = re.compile(r"/web/fonts/[a-z0-9-]+-[0-9a-f]{12}\.woff2")
 # Every way in shares the limit on attempts, each path with its own count.
 AUTH = re.compile(
@@ -29,6 +30,18 @@ AUTH = re.compile(
 )
 UNSUBSCRIBE = "/api/mail/unsubscribe"
 assets = StaticFiles(directory=ROOT / "web")
+PUBLIC_FILES = {
+    "/privacy": "/privacy.html",
+    "/terms": "/terms.html",
+    "/favicon.ico": "/favicon.ico",
+    "/apple-touch-icon.png": "/apple-touch-icon.png",
+    "/robots.txt": "/robots.txt",
+}
+NOT_FOUND = HTMLResponse(
+    (ROOT / "web/404.html").read_bytes(),
+    status_code=404,
+    headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+)
 
 
 class AccountValidator(JSONRequestBodyValidator):
@@ -79,18 +92,17 @@ async def app(scope, receive, send):
             return await api(scope, receive, send)
     if scope["type"] == "http":
         headers = dict(scope["headers"])
-        if scope["method"] in {"GET", "HEAD"} and scope["path"] in {
-            "/privacy",
-            "/terms",
-        }:
-            return await FileResponse(
-                ROOT / "web" / (scope["path"][1:] + ".html"),
-                headers={
-                    "Cache-Control": "no-cache",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            )(scope, receive, send)
-        if scope["path"].startswith("/web/"):
+        path = scope["path"]
+        if scope["method"] in {"GET", "HEAD"} and (
+            path == "/web/404.html"
+            or (
+                path not in PUBLIC_FILES
+                and path != "/"
+                and not path.startswith(("/api/", "/web/"))
+            )
+        ):
+            return await NOT_FOUND(scope, receive, send)
+        if path.startswith("/web/") or path in PUBLIC_FILES:
 
             async def fresh(message):
                 if message["type"] == "http.response.start":
@@ -103,7 +115,7 @@ async def app(scope, receive, send):
                     message["headers"].append((b"x-content-type-options", b"nosniff"))
                 await send(message)
 
-            path = scope["path"].removeprefix("/web")
+            path = PUBLIC_FILES.get(path, path.removeprefix("/web"))
             try:
                 return await assets(
                     dict(scope, path=path, root_path=""), receive, fresh

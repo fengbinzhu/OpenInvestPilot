@@ -142,7 +142,22 @@ function paintAccount(){
   cta.innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
   paintBell();
 }
+function pageMetadata(){
+  const labels={
+    'A-Shares':tr('Strategy details','策略详情'),Compare:tr('Compare','对比'),
+    Notifications:tr('Notifications','提醒'),Privacy:tr('Privacy Policy','隐私说明'),
+    Terms:tr('Terms of Use','使用条款'),Feedback:tr('Feedback','反馈'),
+    Missing:tr('Page not found','页面不存在')
+  };
+  const name=labels[page]||tr(page,zh[page]);
+  document.title=name+' · OpenInvestPilot';
+  const description=document.querySelector('meta[name=description]');
+  description.content=currentLang==='en'?description.dataset.en:description.dataset.zh;
+  for(const tag of document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"]'))tag.content=document.title;
+  for(const tag of document.querySelectorAll('meta[property="og:description"],meta[name="twitter:description"]'))tag.content=description.content;
+}
 async function render(){
+  pageMetadata();
   pendingFollows.clear();
   stopLoading($('app'));
   const marketOptions=page==='Markets'?(marketView?.options()||history.state?.marketOptions):null;
@@ -177,6 +192,10 @@ async function render(){
   if(leaving&&!shell)$('app').textContent='';
   if(leaving&&!shell&&flight)requestAnimationFrame(()=>{if(serial===viewSerial)flyNav(flight,false)});
   if(!shell&&serial>1)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
+  if(page==='Missing'){
+    $('app').innerHTML=`<article class="publicDoc missingPage"><strong>404</strong><h1>${tr('Page not found','页面不存在')}</h1><a href="/">${tr('Back to home','返回首页')}</a></article>`;
+    return;
+  }
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
   if(page==='Forum'&&!pilot)return forumPage(serial);
   const privateRoute=membersOnly.includes(page)||(page==='Compare'&&compareKeys.some(key=>key[0]==='b'));
@@ -208,7 +227,7 @@ function readRoute(){
   const [slug,id,about]=location.hash.slice(1).split('/');
   const link=location.hash;
   pilot=null;forum.strategy=null;
-  page=['Explore','Markets','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  page=['Explore','Markets','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):!slug||slug==='Home'?'Home':'Missing';
   if(page==='Compare'){
     compareKeys=validKeys(decodeURIComponent(id||''));compareView.range='All';
     // Own backtests need the account they belong to.

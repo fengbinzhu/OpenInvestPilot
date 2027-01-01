@@ -56,6 +56,15 @@ async def test_page_files():
         documents = ["/web/privacy.html", "/web/terms.html", "/web/document.js"]
         assert set(documents).isdisjoint(files)
         files.extend(documents)
+        files.extend(
+            "/web/" + name
+            for name in (
+                "apple-touch-icon.png",
+                "share.png",
+                "favicon.ico",
+                "robots.txt",
+            )
+        )
         # Market code and its charting library stay off the initial page.
         markets = [
             "/web/markets.js",
@@ -75,7 +84,7 @@ async def test_page_files():
         files.extend(models)
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.split("/")[2] for f in files
-        }
+        } | {"404.html"}
         assert "/web/favicon.svg" in files
         assert "/web/fonts/fonts.css" in files
         preloads = re.findall(r'<link rel="preload" href="([^"]+)"', page.text)
@@ -88,6 +97,9 @@ async def test_page_files():
             "js": "text/javascript",
             "svg": "image/svg+xml",
             "woff2": "font/woff2",
+            "ico": "image/x-icon",
+            "png": "image/png",
+            "txt": "text/plain",
         }
         for file in files:
             reply = await c.get(file)

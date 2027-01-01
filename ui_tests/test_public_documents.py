@@ -37,6 +37,11 @@ def test_policies_and_home_without_javascript(site, browser_page):
         expect(p.locator("article#zh")).to_contain_text(chinese)
         expect(p.locator("article#zh time")).to_be_visible()
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    assert p.goto(url + "/missing/noscript").status == 404
+    for lang, text in (("en", "Back to home"), ("zh", "返回首页")):
+        expect(p.locator(f"article#{lang} a")).to_have_text(text)
+    p.locator("article#zh a").click()
+    expect(p.locator(".basicHome")).to_be_visible()
     assert not any("/api/" in r for r in requests)
     assert not p.context.cookies()
 
@@ -127,3 +132,35 @@ def test_preference_and_first_visible_language(site, browser_page, initial, choi
     expect(p.locator("article:visible")).to_have_attribute("lang", initial)
     p.goto(url + "/")
     painted(initial)
+
+
+def test_titles_and_not_found_follow_language(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.goto(url + "/#Explore")
+    for lang, slug, title, description in [
+        ("en", "Explore", "Explore", "Explore A-share"),
+        ("zh-CN", "Markets/SH.600036", "行情", "历史数据"),
+        ("en", "Markets/SH.600036", "Markets", "Explore A-share"),
+        ("zh-CN", "missing", "页面不存在", "历史数据"),
+    ]:
+        p.goto(url + "/#" + slug)
+        p.select_option("#language", lang)
+        expected = title + " · OpenInvestPilot"
+        expect(p).to_have_title(expected)
+        expect(p.locator('meta[property="og:title"]')).to_have_attribute(
+            "content", expected
+        )
+        assert description in p.locator('meta[name="description"]').get_attribute(
+            "content"
+        )
+    expect(p.locator("#app .missingPage a")).to_be_visible()
+    p.set_viewport_size({"width": 360, "height": 800})
+    assert p.goto(url + "/missing").status == 404
+    expect(p.locator(".missingPage:visible a")).to_have_text("返回首页")
+    p.locator('a[href="#en"]').click()
+    expect(p).to_have_title("Page not found · OpenInvestPilot")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    p.locator(".missingPage:visible a").focus()
+    p.keyboard.press("Enter")
+    expect(p).to_have_title("Home · OpenInvestPilot")

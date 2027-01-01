@@ -2014,3 +2014,8 @@ button.oipWaiting::after{position:absolute;inset:0;margin:auto}
 
 /* Scriptless readers see both translations. With scripts the choice is known before layout. */
 html[data-doc-language="zh"] #en.publicDoc,html[data-doc-language="en"] #zh.publicDoc{display:none}
+
+.missingPage{text-align:center;padding:clamp(48px,14vh,144px) 0}
+.missingPage strong{display:block;font:var(--medium) clamp(72px,10vw,116px)/1 var(--display);color:var(--blue);margin-bottom:20px}
+.missingPage a{display:inline-block;margin-top:8px;background:var(--primary);color:var(--onprimary);padding:12px 22px;border-radius:99px;text-decoration:none}
+.missingPage a:is(:hover,:focus-visible){background:var(--blue);color:var(--paper)}
