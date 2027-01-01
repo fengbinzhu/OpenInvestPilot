@@ -194,3 +194,49 @@ def test_compose_mounts_exact_name_files_read_only():
             assert not any(
                 m["target"].endswith(("/data/raw", "/data/src")) for m in mounts
             )
+
+
+def test_ex_dividend_labels_are_conditional_and_shared(tables):
+    names = {
+        "sh.600132": ("XD重庆啤", "重庆啤酒"),
+        "sh.600519": ("XD贵州茅", "贵州茅台"),
+        "sh.603508": ("XD思维列", "思维列控"),
+        "sh.600001": ("XD贵州茅", "贵州茅"),
+        "sz.000002": ("万 科Ａ", "万科A"),
+        "sz.000006": ("深振业Ａ", "深振业A"),
+        "sh.600012": ("DR正常", "正常"),
+        "sh.600013": ("XR样本", "样本"),
+        "sh.600014": ("DRAM", "DRAM"),
+        "sh.600015": ("甲XD乙", "甲XD乙"),
+    }
+    stock = securities.basic_path("AShare")
+    stored = {symbol: pair[0] for symbol, pair in names.items()}
+    expected = {symbol: pair[1] for symbol, pair in names.items()}
+    stock.write_text("symbol,name\n" + "".join(f"{k},{v}\n" for k, v in stored.items()))
+    items = [
+        {
+            "symbol": k,
+            "name": v,
+            "current_weight": 0,
+            "target_weight": 0.1,
+            "weight_change": 0.1,
+        }
+        for k, v in stored.items()
+    ]
+    book = {"positions": items[:3], "trades": items[3:], "names": stored}
+    assert securities.lookup("AShare") == expected
+    assert wallet.with_names(book, "AShare")["names"] == expected
+    assert [row["name"] for row in present({"items": items})["items"]] == list(
+        expected.values()
+    )
+    assert (
+        mail_labels([changes({"items": items[:3]})])["instruments"]["buy"]
+        == list(expected.values())[:3]
+    )
+    stock.unlink()
+    assert wallet.with_names(book, "AShare")["names"] == expected
+    assert securities.named_items(items[:1])[0]["name"] == "重庆啤酒"
+    stock.write_text("symbol,name\nSH.600132,重庆新名\nSH.600519,XD贵州新\n")
+    after = wallet.with_names(book, "AShare")["names"]
+    assert after["sh.600132"] == "重庆新名" and after["sh.600519"] == "贵州新"
+    assert stored["sh.600519"] == "XD贵州茅"

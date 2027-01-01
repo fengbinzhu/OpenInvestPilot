@@ -454,3 +454,40 @@ async def test_daily_after_commit_retries_without_holding_strategy_lock(
     assert chart_status(LATER) == {"status": "ready", "asof": LATER}
     monkeypatch.setenv("OIP_CHART_DIR", str(directory / "absent"))
     assert chart_status(LATER) == {"status": "unavailable", "asof": None}
+
+
+async def test_legacy_catalog_uses_current_names_for_search_and_bars(
+    files, monkeypatch
+):
+    data, directory = files
+    stock = data / "AShare/data/raw/stock_basic.csv"
+    catalog = store.current(directory, DAY)
+    old = catalog["markets"]["AShare"]["quotes_by_symbol"]["SH.600519"]
+    monkeypatch.setitem(old, "name", "XD贵州茅")
+    stock.unlink()
+    assert quote_page(catalog, "AShare", "茅台", 0, 1)["items"][0]["name"] == "贵州茅台"
+    stock.write_text(
+        "symbol,name\nSH.600519,XD贵州茅\nSH.600036,万 科Ａ\nSZ.000001,深振业Ａ\n"
+    )
+    async with Session.begin() as db:
+        await db.merge(DailyState(id=1, asof=date.fromisoformat(DAY)))
+    async with client() as anon:
+        for key, label in [
+            ("茅台", "贵州茅台"),
+            ("ｓｈ．６００５１９", "贵州茅台"),
+            ("万科", "万科A"),
+            ("万科A", "万科A"),
+            ("万 科　ａ", "万科A"),
+            ("深振业A", "深振业A"),
+        ]:
+            page = (await anon.get("/api/markets", params={"q": key})).json()
+            assert page["total"] == 1 and page["items"][0]["name"] == label
+        url = "/api/markets/SH.600519/bars"
+        first = await anon.get(url)
+        assert first.json()["quote"]["name"] == "贵州茅台"
+        stock.write_text("symbol,name\nSH.600519,茅台新名\n")
+        again = await anon.get(url, headers={"If-None-Match": first.headers["etag"]})
+        assert again.status_code == 200 and again.json()["quote"]["name"] == "茅台新名"
+        assert again.json()["bars"] == first.json()["bars"]
+        assert again.json()["revision"] == catalog["revision"]
+        assert old["name"] == "XD贵州茅"

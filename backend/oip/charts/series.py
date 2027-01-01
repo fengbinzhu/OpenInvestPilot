@@ -6,6 +6,8 @@ from itertools import groupby
 
 import numpy as np
 
+from oip.data import securities
+
 from . import MINUTE_ENDS, MINUTES, START, ChartError, store
 from .feed import period_key
 
@@ -34,12 +36,12 @@ def cursor(value, interval):
     return value
 
 
-def public_quote(asof, q):
+def public_quote(asof, q, names):
     last = q["last"]
     prior = q["prior"]
     return {
         "symbol": q["symbol"],
-        "name": q["name"],
+        "name": securities.label(names, q["symbol"], q["name"]),
         "day": q["day"],
         "status": "delisted"
         if q["delisted"]
@@ -62,13 +64,20 @@ def find_market(data, symbol):
 
 def quote_page(data, market, q, offset, limit):
     venue = data["markets"][market]
-    key = q.strip().casefold()
+    # Labels can change without a price publication. Keep the immutable
+    # price catalogue and use current labels for both matches and output.
+    names = securities.lookup(market)
+    key = securities.search_key(q)
     rows = venue["quotes"]
     if key:
         rows = [
             item
             for item in rows
-            if key in item["symbol"].casefold() or key in item["name"].casefold()
+            if key in item["symbol"].casefold()
+            or key
+            in securities.search_key(
+                securities.label(names, item["symbol"], item["name"])
+            )
         ]
     return {
         "asof": data["asof"],
@@ -76,7 +85,8 @@ def quote_page(data, market, q, offset, limit):
         "market": market,
         "total": len(rows),
         "items": [
-            public_quote(data["asof"], item) for item in rows[offset : offset + limit]
+            public_quote(data["asof"], item, names)
+            for item in rows[offset : offset + limit]
         ],
     }
 
@@ -283,7 +293,7 @@ def history(directory, data, symbol, interval, before, limit):
         "interval": interval,
         "asof": data["asof"],
         "revision": data["revision"],
-        "quote": public_quote(data["asof"], quote),
+        "quote": public_quote(data["asof"], quote, securities.lookup(market)),
         "bars": candles,
         "before": candles[0]["time"] if len(rows) > limit else None,
     }

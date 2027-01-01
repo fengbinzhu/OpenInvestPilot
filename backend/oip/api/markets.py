@@ -5,6 +5,7 @@ from functools import lru_cache
 
 from oip.api.previews import conditional
 from oip.charts import INTERVALS, chart_dir
+from oip.data.securities import names_stamp
 from oip.db import DailyState, Session
 
 
@@ -15,7 +16,7 @@ async def watermark():
 
 
 @lru_cache(maxsize=64)
-def series_page(directory, revision, symbol, interval, before, limit):
+def series_page(directory, revision, symbol, interval, before, limit, labels):
     from oip.charts import series, store
 
     data = store.catalog(directory, revision)
@@ -29,7 +30,7 @@ def load(directory, asof, *, search=None, bars=None):
     if search:
         return series.quote_page(data, *search)
     try:
-        return series_page(directory, data["revision"], *bars)
+        return series_page(directory, data["revision"], *bars, names_stamp())
     except (OSError, ValueError):
         # A file could have become unreadable since the catalog was loaded.
         references = store.pointer(directory)
@@ -39,7 +40,7 @@ def load(directory, asof, *, search=None, bars=None):
         fallback = store.catalog(directory, previous)
         if fallback["asof"] > asof:
             raise
-        return series_page(directory, previous, *bars)
+        return series_page(directory, previous, *bars, names_stamp())
 
 
 async def response(user, **params):

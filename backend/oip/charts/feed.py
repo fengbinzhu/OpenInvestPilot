@@ -32,7 +32,7 @@ def metadata(market):
         ) as stream:
             for row in csv.DictReader(stream):
                 result[row["symbol"].strip().upper()] = (
-                    (row.get("name") or "").strip(),
+                    securities.display_name(row["symbol"].strip(), row.get("name")),
                     (row.get("list_date") or "").strip(),
                     (row.get("delist_date") or "").strip(),
                 )
