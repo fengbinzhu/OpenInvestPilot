@@ -54,8 +54,9 @@ async function loadRuns(q){
   if(!fresh&&v.turn)return;
   v.turn=turn;
   if(fresh)v.q=q;
+  const finish=fresh?loadingState($('runRows')):null;
   try{
-    const got=await api('/backtests?q='+encodeURIComponent(v.q)+(v.favorite?'&favorite=true':'')+(fresh?'':'&before='+v.items.at(-1).id));
+    const got=await api('/backtests?q='+encodeURIComponent(v.q)+(v.favorite?'&favorite=true':'')+(fresh?'':'&before='+v.items.at(-1).id)).finally(finish);
     if(turn!==v.turn||!$('runRows'))return;
     v.items=fresh?got.items:[...v.items,...got.items];v.more=got.more;
     paintRuns();
@@ -145,7 +146,8 @@ async function loadStrategyRuns(more){
   const box=$('runsFold')?.querySelector('.runList'),serial=viewSerial,v=strategyRuns;
   if(!box)return;
   try{
-    const got=await api('/backtests?strategy='+ws.v.id+(more?'&before='+v.items.at(-1).id:''));
+    const finish=more?null:loadingState(box,'compact');
+    const got=await api('/backtests?strategy='+ws.v.id+(more?'&before='+v.items.at(-1).id:'')).finally(finish);
     if(serial!==viewSerial)return;
     v.items=more?[...v.items,...got.items]:got.items;v.more=got.more;
     paintStrategyRuns();
@@ -171,9 +173,10 @@ function compareSlots(keys){
 const slotMark=key=>{const n=compareView.slots.get(key);return `<i class="slot" style="background:var(--c${n+1})">${n+1}</i>`};
 async function comparePage(serial){
   const app=$('app'),v=compareView,keys=compareKeys;
-  app.textContent=tr('Loading…','加载中…');
+  const finish=loadingState(app,'detail');
   try{
     if(!feed.asof)feed=await api('/daily');
+    await finish();
     if(serial!==viewSerial)return;
     v.data=null;compareSlots(keys);
     app.innerHTML=`<section class="live detail comparePage"><div class="detailTop">${iconButton('back',tr('Back','返回'),'compareBack()')}<div><h2>${tr('Compare results','对比')}</h2></div>
@@ -183,14 +186,15 @@ async function comparePage(serial){
       return;
     }
     await loadCompare(serial);
-  }catch(e){showError(e,serial)}
+  }catch(e){await finish();showError(e,serial)}
 }
 function compareBack(){if(history.length>1)history.back();else go('Explore')}
 async function loadCompare(serial=viewSerial,range=compareView.range){
   const v=compareView,turn=v.turn={},bounds=v.data?.bounds;
   const start=range==='All'||!bounds?'':range==='OOS'?v.data.oos_start:windowStart(bounds.end,range);
   try{
-    const got=await api('/comparison?items='+compareKeys.join(',')+(start?'&start='+start:''));
+    const finish=v.data?null:loadingState($('compareBody'),'detail');
+    const got=await api('/comparison?items='+compareKeys.join(',')+(start?'&start='+start:'')).finally(finish);
     if(serial!==viewSerial||turn!==v.turn)return;
     v.data=got;v.range=start?range:'All';
     paintCompare();
@@ -234,7 +238,7 @@ function paintCompare(){
     <div class="panel walletChart compareChart" id="compareChart"></div>
     <div class="panel compareTable"><div class="bar"><b>${tr('Aligned metrics','对齐指标')}</b>${downloadButton('compare')}</div><div class="scroll"><table><thead><tr><th>${tr('Metric','指标')} ${tip('info',tr(`Calculated for ${d.start} — ${d.end}, ${d.dates.length-1} trading days. The best figure in a row is highlighted.`,`按 ${d.start} — ${d.end} 共 ${d.dates.length-1} 个交易日计算，每行较好的数值会突出显示。`))}</th>${items.map(i=>`<th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>`).join('')}</tr></thead>
       <tbody>${rows.map(k=>{const top=best(k);return `<tr><td>${metricLabel(k,labels[k],items.map(item=>item.metrics[k]))}</td>${items.map(i=>`<td class="${top!=null&&i.metrics.trades&&i.metrics[k]===top?'best':''}">${show(k,i.metrics[k])}</td>`).join('')}</tr>`}).join('')}</tbody></table></div></div>
-    <div id="overlap" class="panel compareTable" aria-live="polite">${tr('Loading holdings…','正在加载持仓…')}</div>
+    <div id="overlap" class="panel compareTable" aria-live="polite"></div>
     <details class="fold"><summary>${ic('link')}<b>${tr('Correlation of daily returns','日收益相关性')}</b>${ic('down')}</summary><div class="scroll"><table class="correlation"><thead><tr><th></th>${items.map(i=>`<th>${slotMark(i.key)}</th>`).join('')}</tr></thead><tbody>${items.map((i,a)=>`<tr><th>${slotMark(i.key)}<span class="strategyName">${esc(i.name)}</span></th>${d.correlation[a].map((n,b)=>`<td ${n==null||a===b?'':`style="--a:${(Math.abs(n)*45).toFixed(0)}%"`}>${a===b?'':n==null?'—':n.toFixed(2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <p class="muted">${tr('Close to 1: they rise and fall together. Close to 0: little connection, so holding both spreads risk more.','接近 1 表示同涨同跌，接近 0 表示关联较小，组合持有更能分散风险。')}</p></details>`;
   if(v.repeat?.signal===tracking.signal&&$('evenRun')){
@@ -345,11 +349,11 @@ async function comparePicker(){
 async function paintOverlap(day){
   const box=$('overlap'),d=compareView.data;
   if(!box||!d)return;
-  const turn=compareView.overlap={};
+  const turn=compareView.overlap={},finish=day?null:loadingState(box,'compact');
   box.setAttribute('aria-busy','true');
   const params=new URLSearchParams({items:d.items.map(i=>i.key).join(','),start:d.start,day:day||d.end});
   try{
-    const got=await api('/comparison/overlap?'+params);
+    const got=await api('/comparison/overlap?'+params).finally(finish);
     if(!box.isConnected||turn!==compareView.overlap)return;
     const mark=n=>slotMark(d.items[n].key),na=tr('No positions','无持仓');
     const unavailable=tr('Position data unavailable','持仓数据不可用');

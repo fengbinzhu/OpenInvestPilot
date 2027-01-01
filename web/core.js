@@ -134,6 +134,11 @@ function marketLabel(market){
 }
 function tagLabel(tag){return tag==='ETF'?marketLabel('AShareETF'):tag}
 async function api(path,body,method='POST'){
+  const stop=busyButton(actionButton);
+  try{return await sendRequest(path,body,method)}
+  finally{stop()}
+}
+async function sendRequest(path,body,method){
   const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')||path==='/daily'||path.split('?')[0]==='/strategies'?'no-cache':'no-store'}:{
     method,headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
     body:body===null?undefined:JSON.stringify(body)
@@ -155,4 +160,86 @@ async function api(path,body,method='POST'){
     }
   }
   return data;
+}
+
+// Share one delayed placeholder per destination. Superseded views can
+// cancel immediately. A visible placeholder stays for one stable paint.
+const loadingHosts=new WeakMap();
+function stopLoading(host){
+  loadingHosts.get(host)?.cancel();
+}
+function placeholder(kind){
+  if(kind==='posts')return '<div class="loadPost"><i></i><b></b><b></b></div>'.repeat(3);
+  if(kind==='detail')return '<div class="loadTitle"></div><div class="loadMetrics">'+
+    '<i></i>'.repeat(4)+'</div><div class="loadGraph"></div>';
+  if(kind==='editor')return '<div class="loadEditor">'+'<b></b>'.repeat(8)+'</div>';
+  return '<div class="loadRow"><i></i><b></b><b></b><b></b><b></b></div>'.repeat(kind==='compact'?3:6);
+}
+function loadingState(host,kind='rows',markup=''){
+  stopLoading(host);
+  const pane=document.createElement('div');
+  pane.className='oipLoad load-'+kind;
+  pane.innerHTML=`<span class="oipReader" role="status">${tr('Loading','加载中')}</span><div aria-hidden="true">${markup||placeholder(kind)}</div>`;
+  host.replaceChildren(pane);host.setAttribute('aria-busy','true');
+  let shown=null,linger,promise,resolve;
+  const timer=setTimeout(()=>{
+    if(pane.isConnected){shown=performance.now();pane.classList.add('visible')}
+  },150);
+  function cancel(){
+    clearTimeout(timer);clearTimeout(linger);
+    if(loadingHosts.get(host)?.cancel===cancel){
+      host.removeAttribute('aria-busy');loadingHosts.delete(host);
+    }
+    pane.remove();resolve?.();
+  }
+  function finish(){
+    if(promise)return promise;
+    clearTimeout(timer);
+    const delay=shown===null||!pane.isConnected?0:Math.max(0,300-(performance.now()-shown));
+    if(!delay){cancel();return Promise.resolve()}
+    promise=new Promise(done=>{resolve=done;linger=setTimeout(cancel,delay)});
+    return promise;
+  }
+  loadingHosts.set(host,{cancel,finish});
+  return finish;
+}
+
+// Capture the initiating control for the current UI event only. Polling
+// and background requests never select a button via document.activeElement.
+let actionButton=null;
+const pendingButtons=new WeakMap();
+function noteButton(event){
+  const target=event.submitter||event.target.closest?.('button');
+  actionButton=target?.matches('button')?target:null;
+  setTimeout(()=>{if(actionButton===target)actionButton=null},0);
+}
+document.addEventListener('click',noteButton,true);
+document.addEventListener('submit',noteButton,true);
+function busyButton(el){
+  if(!el?.isConnected)return ()=>{};
+  let state=pendingButtons.get(el);
+  if(!state){
+    const width=el.offsetWidth,color=getComputedStyle(el).color;
+    state={uses:0,was:el.getAttribute('aria-busy'),shown:null};
+    state.timer=setTimeout(()=>{
+      if(!el.isConnected)return;
+      state.shown=performance.now();
+      el.style.setProperty('--button-width',width+'px');
+      el.style.setProperty('--button-color',color);
+      el.classList.add('oipWaiting');
+    },150);
+    pendingButtons.set(el,state);el.setAttribute('aria-busy','true');
+  }
+  clearTimeout(state.linger);state.uses++;
+  return ()=>{
+    if(--state.uses)return;
+    clearTimeout(state.timer);
+    function reset(){
+      el.classList.remove('oipWaiting');el.style.removeProperty('--button-width');el.style.removeProperty('--button-color');
+      if(state.was===null)el.removeAttribute('aria-busy');else el.setAttribute('aria-busy',state.was);
+      pendingButtons.delete(el);
+    }
+    if(state.shown===null)reset();
+    else state.linger=setTimeout(reset,Math.max(0,300-(performance.now()-state.shown)));
+  };
 }

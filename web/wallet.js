@@ -76,11 +76,12 @@ async function walletLog(kind=walletView.kind){
   if(v.turn?.kind===kind)return;
   v.turn=turn;
   if(kind!==v.kind)Object.assign(v,{kind,items:[],count:0});
-  const more=$('walletLog').querySelector('.more');
+  const box=$('walletLog'),more=box.querySelector('.more');
+  const finish=box.childElementCount?null:loadingState(box);
   if(more)more.disabled=true;
   try{
-    const got=await api(`/portfolio/history?offset=${v.items.length}${kind?'&kind='+kind:''}`);
-    if(turn!==v.turn||!$('walletLog'))return;
+    const got=await api(`/portfolio/history?offset=${v.items.length}${kind?'&kind='+kind:''}`).finally(finish);
+    if(turn!==v.turn||!box.isConnected)return;
     v.items.push(...got.items);v.count=got.total;
   }catch(e){if(turn===v.turn){toast(e.message);if(more)more.disabled=false}return}
   finally{if(turn===v.turn)v.turn=null}
@@ -176,7 +177,7 @@ async function loadCalendar(){
   if(!box||box.dataset.loaded)return;
   box.dataset.loaded='1';
   try{
-    const {items,sessions}=await api('/portfolio/history?kind=pnl');
+    const {items,sessions}=await api('/portfolio/history?kind=pnl').finally(loadingState(box,'compact'));
     if(!box.isConnected||!items.length)return;
     const dayMap=new Map(items.map(i=>[i.date,i])),market=new Set(sessions);
     const months=new Map();
@@ -222,9 +223,9 @@ async function loadCalendar(){
           chosen=key;
           box.querySelectorAll('[data-period]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
           const out=$('pnlSplit');
-          out.textContent=tr('Loading…','加载中…');
+          const finish=loadingState(out,'compact');
           try{
-            const d=await api('/portfolio/history?kind=pnl&day='+key);
+            const d=await api('/portfolio/history?kind=pnl&day='+key).finally(finish);
             if(!out.isConnected||key!==chosen)return;
             out.innerHTML=`<div class="bar"><b>${key}</b><b>${gain(d.pnl)}</b></div>`+d.items.map(p=>`<div class="bar"><span class="strategyName">${esc(p.strategy)} <small>· ${esc(p.paper.slice(-6))}</small></span><b class="${signed(p.pnl)}">${gain(p.pnl)}</b></div>`).join('');
           }catch(err){if(chosen===key)out.textContent=err.message}

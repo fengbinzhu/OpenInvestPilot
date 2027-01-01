@@ -1,6 +1,7 @@
 // The time axis contains exactly 240 exchange slots per day. A break in either
 // series lifts the pen. Valid zero-volume quotes still have a price.
-import {price,change,formatVolume} from './candles.js';
+import {price,change,formatVolume} from './market-info.js';
+import {inspector} from './market-inspect.js';
 
 export const lineView=interval=>interval==='intraday'||interval==='5d';
 const pad=n=>String(n).padStart(2,'0');
@@ -66,12 +67,29 @@ export function makeLine(data){
     }
     ctx.stroke();
   }
+  // Paint scale text on the cursor layer so a date or price tag can
+  // displace an entire tick instead of leaving half of its text visible.
+  const pricesOnAxis=[],datesOnAxis=[];
+  function dateTick(ctx,text,position,align='center'){
+    const width=ctx.measureText(text).width;
+    const left=position-(align==='center'?width/2:align==='right'?width:0);
+    datesOnAxis.push({text,left,right:left+width});
+  }
+  function drawTicks(ctx,priceY,from,to){
+    for(const {text,top} of pricesOnAxis){
+      if(priceY==null||Math.abs(priceY-top)>18)label(ctx,text,w-2,top,c.muted,'right');
+    }
+    for(const {text,left,right} of datesOnAxis){
+      if(from==null||right<from-3||left>to+3)label(ctx,text,left,h-8,c.muted);
+    }
+  }
   function draw(){
     if(stopped||!target.clientWidth||!target.clientHeight)return;
     w=target.clientWidth;h=target.clientHeight;
     const css=getComputedStyle(box),read=k=>css.getPropertyValue('--'+k).trim();
     c=Object.fromEntries(['paper','fg','muted','ink','grid','faint','blue','red','green','mk10','sans'].map(k=>[k,read(k)]));
     const ctx=context(timeLine);
+    pricesOnAxis.length=datesOnAxis.length=0;
     const percent=v=>reference?change((v/reference-1)*100):'';
     x0=reference?Math.ceil(ctx.measureText(percent(center+span)).width+10):3;
     x1=w-Math.max(46,Math.ceil(ctx.measureText(fmt(center+span)).width+12),Math.ceil(ctx.measureText(formatVolume(peak,true)).width+8));
@@ -84,7 +102,7 @@ export function makeLine(data){
       const v=center+i*span/divisions,t=y(v);
       line(ctx,x0,t,x1,t,c.grid);
       if(reference)label(ctx,percent(v),x0-9,t,tone(i),'right');
-      label(ctx,fmt(v),w-2,t,c.muted,'right');
+      pricesOnAxis.push({text:fmt(v),top:t});
     }
     line(ctx,x0,volTop,x1,volTop,c.grid);
     line(ctx,x0,volBottom,x1,volBottom,c.grid);
@@ -93,7 +111,7 @@ export function makeLine(data){
       const left=x0+i*240*step,right=left+240*step;
       if(i)line(ctx,left,y0,left,volBottom,c.grid);
       if(day.previous!=null)line(ctx,left,y(day.previous),right,y(day.previous),c.faint,[4,4]);
-      if(!daily)label(ctx,day.date.slice(5),left+120*step,h-8,c.muted,'center');
+      if(!daily)dateTick(ctx,day.date.slice(5),left+120*step);
       let prev=day.previous;
       for(let j=i*240;j<(i+1)*240;j++){
         const p=samples[j];
@@ -109,42 +127,47 @@ export function makeLine(data){
     if(daily){
       for(const i of w>450?[0,59,119,179,239]:[0,119,239]){
         const caption=i===119?'11:30/13:00':i===0?'09:30':clock(i);
-        label(ctx,caption,x(i),h-8,c.muted,i===0?'left':i===239?'right':'center');
+        dateTick(ctx,caption,x(i),i===0?'left':i===239?'right':'center');
       }
     }
     series(ctx,'average',c.mk10);series(ctx,'close',c.ink);
     inspect(selected);
   }
-  function inspect(i){
+  const reader=inspector(box,market,true,(x,y)=>inspectAt(x,y),()=>inspect(-1));
+  function inspect(i,priceY){
     if(!c)return;
     selected=samples[i]?i:-1;
     const p=samples[selected]||samples[end],ctx=context(overlay);
-    const cross=$('mkCross');
-    cross.hidden=selected===-1;
+    if(selected===-1)reader.hide();
     legend.innerHTML=`<span><b class="mkMa5">${tr('Price','价格')}</b> ${fmt(p.close)}</span>
       <span><b class="mkMa10">${tr('Avg','均价')}</b> ${fmt(p.average)}</span>`;
     volumes.textContent=tr('Vol ','成交量 ')+formatVolume(p.volume);
-    if(selected===-1)return;
-    const a=x(selected),b=y(p.close);
+    if(selected===-1)return drawTicks(ctx);
+    const a=x(selected),b=y(p.close),axis=clamp(priceY??b,y0,y1);
     line(ctx,a,y0,a,volBottom,c.faint,[3,3]);
-    line(ctx,x0,b,x1,b,c.faint,[3,3]);
+    line(ctx,x0,axis,x1,axis,c.faint,[3,3]);
     ctx.fillStyle=c.ink;ctx.beginPath();ctx.arc(a,b,3,0,2*Math.PI);ctx.fill();
     const date=at(p).slice(daily?11:5),cw=ctx.measureText(date).width+12;
     const left=clamp(a-cw/2,0,w-cw);
-    ctx.fillStyle=c.blue;ctx.fillRect(left,h-20,cw,20);
+    drawTicks(ctx,axis,left,left+cw);
+    ctx.fillStyle=c.ink;ctx.fillRect(left,h-20,cw,20);
     label(ctx,date,left+cw/2,h-10,c.paper,'center');
-    cross.dataset.time=p.time;
-    cross.textContent=at(p)+'  '+fmt(p.close)+'  '+change(p.change);
-    cross.classList.toggle('onRight',a<w/2);
+    ctx.fillStyle=c.ink;ctx.fillRect(x1,axis-10,w-x1,20);
+    label(ctx,fmt(center+span-2*span*(axis-y0)/(y1-y0)),(x1+w)/2,axis,c.paper,'center');
+    reader.show(p,{x:a,y:axis,left:x0,width:x1,height:y1});
+  }
+  function inspectAt(a,b){
+    if(!step||box.inert)return;
+    inspect(a>=x0&&a<=x1?clamp(Math.floor((a-x0)/step),0,samples.length-1):-1,b);
   }
   function pointer(event){
-    if(!step)return;
+    if(reader.mobile)return;
     const t=target.getBoundingClientRect();
-    const a=event.clientX-t.left;
-    inspect(a>=x0&&a<=x1?clamp(Math.floor((a-x0)/step),0,samples.length-1):-1);
+    inspectAt(event.clientX-t.left,event.clientY-t.top);
   }
   function key(event){
-    if(event.ctrlKey||event.metaKey||event.altKey)return;
+    if(event.ctrlKey||event.metaKey||event.altKey||box.inert)return;
+    if(['Home','End','ArrowLeft','ArrowRight'].includes(event.key))reader.keyboard();
     if(event.key==='Escape')inspect(-1);
     else if(event.key==='Home')inspect(start);
     else if(event.key==='End')inspect(end);
@@ -158,13 +181,13 @@ export function makeLine(data){
   }
   const life=new AbortController(),options={signal:life.signal};
   target.addEventListener('pointermove',pointer,options);
-  target.addEventListener('pointerleave',()=>inspect(-1),options);
+  target.addEventListener('pointerleave',()=>{if(!reader.mobile)inspect(-1)},options);
   box.addEventListener('keydown',key,options);
   const size=new ResizeObserver(draw);size.observe(target);
   const theme=new MutationObserver(draw);
   theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   draw();
-  return {remove(){
-    stopped=true;life.abort();size.disconnect();theme.disconnect();timeLine.remove();overlay.remove();
+  return {pause(){reader.cancel();inspect(-1)},remove(){
+    stopped=true;life.abort();reader.dispose();size.disconnect();theme.disconnect();timeLine.remove();overlay.remove();
   }};
 }

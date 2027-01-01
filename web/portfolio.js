@@ -153,15 +153,17 @@ function myAccounts(w,papers,list){
     <section class="live" id="area-follows" hidden>${followed.length?`<div class="rows">${rowHead(tr('Strategy','策略'),tr('NAV','走势'),labels[0],labels[1],tr('Sharpe','夏普比率'),labels[3],'')}${followed.map(followRow).join('')}</div>`:emptyPortfolio(tr('Follow a strategy to see its rebalance signals.','关注策略后，可在这里查看调仓信号。'))}</section>${runsArea()}${mineArea()}`;
 }
 async function livePage(serial,quiet){
-  if(!quiet&&!$('studio')&&!entering)$('app').textContent=tr('Loading…','加载中…');
+  const kind=page==='Studio'?'editor':pilot?'detail':'rows';
+  const finish=quiet||$('studio')?null:loadingState($('app'),kind);
   try{
     const [status,directory]=await Promise.all([api('/daily'),page==='Explore'?api('/strategies'):null]);
     if(serial!==viewSerial)return;
     if(feed?.admin&&!status.admin)dropPrivateCode();
     feed=status;
-    if(page==='Studio')return await studioLive(serial);
+    if(page==='Studio')return await studioLive(serial,finish);
     if(page==='My Pilot'&&/^run-[a-f0-9]{32}$/.test(pilot||'')){
       const id=pilot.slice(4),result=await api('/backtests/'+id+'/result');
+      await finish?.();
       if(serial!==viewSerial)return;
       $('app').innerHTML=asOf()+`<section class="live detail"><div class="detailTop">${iconButton('back',tr('Backtest history','回测历史'),"openTab='runs';go('My Pilot')")}<h2>${tr('Saved backtest','已保存的回测')}</h2></div><div id="runOutput"></div></section>`;
       paintResult(id,result);
@@ -170,6 +172,7 @@ async function livePage(serial,quiet){
     if(pilot&&page==='My Pilot'){
       const path='/papers/'+pilot;
       const [result,accounts]=await Promise.all([api(path),api('/papers')]);
+      await finish?.();
       if(serial!==viewSerial)return;
       const p=accounts.find(a=>a.id===pilot);
       const m=result.metrics;
@@ -181,6 +184,7 @@ async function livePage(serial,quiet){
       paintResult(path,result);
     }else if(pilot&&page==='A-Shares'){
       const v=await api('/strategies/'+pilot);
+      await finish?.();
       if(serial!==viewSerial)return;
       $('app').innerHTML=asOf()+liveDetail(v);
       bindTools(v);bindPublication(v);
@@ -193,6 +197,7 @@ async function livePage(serial,quiet){
     }else{
       const own=page==='My Pilot';
       const [list,papers,w]=await Promise.all([directory||api(own?'/strategies?signals=true':'/strategies'),own?api('/papers'):[],own?api('/portfolio').catch(e=>{if(e.status===503)return null;throw e}):null]);
+      await finish?.();
       if(serial!==viewSerial)return;
       pilotCatalog=list;
       const section=own&&openTab||find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4);
@@ -204,5 +209,5 @@ async function livePage(serial,quiet){
       const pending=papers.filter(computing).map(p=>p.id);
       if(pending.length)pollPapers(serial,pending);
     }
-  }catch(e){showError(e,serial)}
+  }catch(e){await finish?.();showError(e,serial)}
 }

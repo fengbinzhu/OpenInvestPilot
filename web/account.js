@@ -134,7 +134,7 @@ function verification(form,settings,initial){
     panel.hidden=!settings.site||!next;
     if(panel.hidden)return;
     const turn=serial,live=()=>serial===turn&&form.isConnected;
-    panel.innerHTML=`<div class="challenge"></div><span class="verifyNote" role="status">${tr('Loading verification…','正在加载人机验证…')}</span>`;
+    panel.innerHTML=`<div class="challenge"></div><div class="verifyNote"></div>`;
     const box=panel.firstElementChild,status=panel.lastElementChild;
     function failed(){
       if(!live())return;
@@ -143,7 +143,7 @@ function verification(form,settings,initial){
       panel.querySelector('button').onclick=()=>show(next);
     }
     try{
-      await loadWidget(settings.script);
+      await loadWidget(settings.script).finally(loadingState(status,'compact','<div class="loadRow"><i></i><b></b></div>'));
       if(!live())return;
       status.remove();
       widget=window.turnstile.render(box,{
@@ -191,19 +191,21 @@ async function auth(create=false,notice=''){
     return;
   }
   const title=user?tr('Account','账户'):create?tr('Register','注册'):tr('Log in','登录');
-  d.innerHTML=`<div class="authBox">${accountTitle(title)}<div role="status">${tr('Loading…','正在加载…')}</div></div>`;
-  const pending=d.firstElementChild;
+  d.innerHTML=`<div class="authBox">${accountTitle(title)}<div></div></div>`;
+  const pending=d.firstElementChild,finish=loadingState(pending.lastElementChild,'compact');
   if(!d.open)d.showModal();
   try{
     const [settings,ready,mine]=await Promise.all([
       api('/auth/settings'),api('/auth/providers').catch(()=>({})),user&&api('/me/logins')
     ]);
     const box=user&&settings.mail&&await api('/me/email');
+    await finish();
     if(!pending.isConnected||!d.open)return;
     const ctx={settings,ready,mine,box};
     if(user)accountSettings(ctx);
     else accountForm(ctx,create?'register':'login','',null,notice);
   }catch(e){
+    await finish();
     if(!pending.isConnected||!d.open)return;
     if(e.status===401&&user)return loginAgain();
     pending.lastElementChild.innerHTML=`${tr('Could not load.','加载失败。')} <button class="sb">${tr('Retry','重试')}</button>`;

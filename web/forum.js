@@ -402,10 +402,10 @@ function mineArea(){
 async function loadMine(more){
   const v=minePosts,serial=viewSerial,kind=v.kind,box=$('mineList');
   document.querySelectorAll('[data-mine]').forEach(b=>{const on=b.dataset.mine===kind;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
-  if(!more)box.innerHTML=`<p class="feedNote">${tr('Loading…','加载中…')}</p>`;
+  const finish=more?null:loadingState(box,'posts');
   const stale=()=>serial!==viewSerial||kind!==v.kind;
   try{
-    const [got,sums]=await Promise.all([api('/posts/own?replies='+(kind==='replies')+'&offset='+(more?v.next:0)),api('/posts/mine')]);
+    const [got,sums]=await Promise.all([api('/posts/own?replies='+(kind==='replies')+'&offset='+(more?v.next:0)),api('/posts/mine')]).finally(finish);
     if(stale())return;
     v.next=got.next;
     forum.catalog=pilotCatalog.filter(s=>isPublic(s)&&!s.hidden);
@@ -440,15 +440,16 @@ async function forumPage(serial){
   app.innerHTML=`<div class="forum"><aside class="feedMe"><div class="banner" style="--a:${a};--b:${b}"></div>${face(account.username,account.name,'big')}<b class="username">${esc(account.name||account.username)}</b><div class="sums" id="mySums"></div><button class="sb" onclick="openMine('posts')">${ic('chat')}${tr('My posts','我的帖子')}</button><button class="sb" id="myName">${ic('sliders')}${account.name?tr('Change nickname','修改昵称'):tr('Set a nickname','设置昵称')}</button></aside>
     <section class="feed" aria-label="${tr('Forum','论坛')}"><div class="feedHead">${id||forum.strategy?iconButton('back',tr('All posts','返回论坛'),"go('Forum')"):''}<h2 id="feedTitle">${id?tr('Post','帖子'):tr('Forum','论坛')}</h2>
      ${id?'':`${postOrder(forum.sort)}${iconButton('user',tr('My posts','我的帖子'),"openMine('posts')",'mineLink')}`}</div>
-     <div id="feedNew"></div><div id="feedTop">${id?'':composer('')}</div><div id="feedList">${'<div class="post ghost"><i></i><div><i></i><i></i><i></i></div></div>'.repeat(3)}</div></section>
+     <div id="feedNew"></div><div id="feedTop">${id?'':composer('')}</div><div id="feedList"></div></section>
     <aside class="feedSide" id="feedSide"></aside></div>`;
   app.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{forum.sort=b.dataset.sort;render()});
   $('myName').onclick=()=>nameDialog(render);
   const root=composerOf('');
   if(root)bindComposer(root);
+  const finish=loadingState($('feedList'),'posts');
   const query=offset=>'/posts?sort='+forum.sort+'&offset='+offset+(forum.strategy?'&strategy='+encodeURIComponent(forum.strategy):'');
   try{
-    const [data,top,list,mine]=await Promise.all([api(id?'/posts/'+id:query(0)),api('/posts/trending'),api('/strategies'),api('/posts/mine')]);
+    const [data,top,list,mine]=await Promise.all([api(id?'/posts/'+id:query(0)),api('/posts/trending'),api('/strategies'),api('/posts/mine')]).finally(finish);
     if(serial!==viewSerial)return;
     pilotCatalog=list;
     forum.catalog=list.filter(v=>isPublic(v)&&!v.hidden);
@@ -513,9 +514,9 @@ function strategyPosts(v,serial){
     const turn=++request;
     // Keep just enough height for the current scroll position near the page bottom.
     list.style.minHeight=Math.max(0,list.offsetHeight+scrollY+innerHeight-document.documentElement.scrollHeight)+'px';
-    list.innerHTML=`<p class="feedNote">${tr('Loading…','加载中…')}</p>`;
+    const finish=loadingState(list,'posts');
     try{
-      const {items}=await api('/posts?sort='+sort+'&limit=3&strategy='+encodeURIComponent(v.id));
+      const {items}=await api('/posts?sort='+sort+'&limit=3&strategy='+encodeURIComponent(v.id)).finally(finish);
       if(serial!==viewSerial||turn!==request)return;
       list.innerHTML=items.map(p=>postCard(p,'brief')).join('')||`<p class="feedNote">${tr('Nobody has posted about this strategy yet','还没有人讨论这个策略')}</p>`;
     }catch(e){

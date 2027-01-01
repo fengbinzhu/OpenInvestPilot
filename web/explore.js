@@ -60,14 +60,14 @@ function homeSelection(visible){
  return visible.filter(v=>v.synthetic).sort((a,b)=>Number(!!b.shared)-Number(!!a.shared)||a.id.localeCompare(b.id)).slice(0,6);
 }
 async function featured(serial){
- const box=$('homeStrategies');
+ const box=$('homeStrategies'),finish=loadingState(box);
  homeItems=[];
  const ready=()=>{
   scene?.show(0);
   paintDemo([...homeItems].sort((a,b)=>(b.m.sharpe??-9)-(a.m.sharpe??-9))[0]);
  };
  try{
-  const visible=(await api('/strategies')).filter(v=>isPublic(v)&&!v.hidden);
+  const visible=(await api('/strategies').finally(finish)).filter(v=>isPublic(v)&&!v.hidden);
   if(serial!==viewSerial)return;
   const items=homeSelection(visible);
   box.innerHTML=items.map((v,i)=>featureCard({v,m:v.shared?.metrics?.full},'<span id="mini'+i+'"></span>')).join('')||'<p>'+tr('No public strategies yet.','暂无公开策略。')+'</p>';

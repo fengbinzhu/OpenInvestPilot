@@ -28,7 +28,12 @@ def test_lightweight_charts_package():
         bytes.fromhex(hashes["lightweight-charts.standalone.production.js"])
     ).decode()
     page = (directory.parents[1] / "markets.js").read_text()
-    assert f"sha256-{sri}" in page
+    # The navigation can warm this exact bundle before the Markets module mounts.
+    loader = (directory.parents[1] / "router.js").read_text()
+    path = f"/web/vendor/{directory.name}/lightweight-charts.standalone.production.js"
+    assert path in loader and f"sha256-{sri}" in loader
+    assert "chartLibrary()" in page
+    assert path not in (directory.parents[2] / "index.html").read_text()
     assert 'href="https://www.tradingview.com/"' in page
     for name, digest in hashes.items():
         assert hashlib.sha256((directory / name).read_bytes()).hexdigest() == digest

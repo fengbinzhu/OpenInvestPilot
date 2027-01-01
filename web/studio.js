@@ -193,7 +193,8 @@ async function openSource(){
   const current=()=>ws===state&&ws.v===v&&serial===viewSerial&&$('studio');
   state.loading=(async()=>{
     try{
-      const src=await api('/versions/'+v.version_id+'/code');
+      const finish=loadingState($('paneCode'),'editor');
+      const src=await api('/versions/'+v.version_id+'/code').finally(finish);
       if(!current())return;
       state.src=src;state.saved=src.code.replace(/\r\n/g,'\n');
       state.draft=state.drafts.get(v.version_id)??state.saved;
@@ -211,7 +212,7 @@ async function openSource(){
   })();
   return state.loading;
 }
-async function studioLive(serial){
+async function studioLive(serial,finish){
   const [list,gone,opened]=await Promise.all([api('/strategies'),account?.guest?[]:api('/strategies/deleted'),pilot?api('/strategies/'+pilot):null]);
   if(serial!==viewSerial)return;
   let v=opened;
@@ -223,6 +224,7 @@ async function studioLive(serial){
       v=await api('/strategies/'+pilot);
     }
   }
+  await finish?.();
   if(serial!==viewSerial)return;
   if(ws.v?.id!==v?.id){ws.before=null;if(ws.panel==='info')ws.panel=''}
   if(ws.v?.version_id!==v?.version_id){ws.fault=null;ws.note=''}
@@ -483,7 +485,7 @@ const percentShort=n=>n==null?'—':(n>0?'+':'')+(n*100).toFixed(2)+'%';
 
 function mountCode(){
   const pane=$('paneCode'),{src}=ws;
-  if(!src&&ws.v.readable){pane.textContent=tr('Loading…','加载中…');return}
+  if(!src&&ws.v.readable)return;
   if(!src){pane.innerHTML=`<div class="s-empty">${ic('lock')} ${tr('Source code is private. Backtests remain available.','源码未公开，仍可运行回测。')}</div>`;return}
   pane.innerHTML=`<div class="s-ed"><pre class="s-gut" aria-hidden="true"></pre><div class="s-lay"><pre aria-hidden="true"></pre><textarea class="s-code" spellcheck="false" wrap="off" autocapitalize="off" aria-label="${tr('Strategy code','策略代码')}"></textarea></div></div>`;
   const area=pane.querySelector('textarea');

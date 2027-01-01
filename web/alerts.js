@@ -60,20 +60,21 @@ function inboxPage(serial){
   $('app').innerHTML=`<section class="inbox"><div class="inboxSide" role="navigation" aria-label="${tr('Notifications and tasks','通知与任务')}">
       <h3>${tr('Notifications','通知')}</h3>${['all','unread','rebalance','evolve'].map(item).join('')}
       <h3>${tr('Tasks','任务')}</h3>${['active','finished'].map(item).join('')}</div>
-    <div class="inboxMain"><h2>${isTaskView(v.name)?tr('Tasks','任务'):tr('Notifications','通知')} · ${views[v.name][1]}</h2><div class="inboxList" id="inboxList" aria-busy="true"><p class="none">${tr('Loading…','加载中…')}</p></div></div></section>`;
+    <div class="inboxMain"><h2>${isTaskView(v.name)?tr('Tasks','任务'):tr('Notifications','通知')} · ${views[v.name][1]}</h2><div class="inboxList" id="inboxList"></div></div></section>`;
   paintBell();
   const side=find('.inboxSide'),on=side.querySelector('.on');
   side.scrollLeft=on.offsetLeft-(side.clientWidth-on.offsetWidth)/2;  // On a phone the views are one scrolling row
-  if(isTaskView(v.name))loadTasks(serial);else loadNotices(serial);
+  const finish=loadingState($('inboxList'));
+  if(isTaskView(v.name))loadTasks(serial,false,finish);else loadNotices(serial,false,finish);
 }
 const inboxError=(e,serial)=>{if(serial!==viewSerial)return;if(e.status===401)return showError(e,serial);$('inboxList').innerHTML=`<p class="none">${esc(e.message)}</p>`};
 
 // Notices
-async function loadNotices(serial,older=false){
+async function loadNotices(serial,older=false,finish=null){
   const v=inboxView,turn=v.turn,filter={unread:'unread=true',rebalance:'kind=rebalance',evolve:'kind=evolve'}[v.name];
   const query=[filter,older&&'before='+v.items.at(-1).id].filter(Boolean).join('&');
   try{
-    const got=await api('/alerts'+(query?'?'+query:''));
+    const got=await api('/alerts'+(query?'?'+query:'')).finally(finish);
     if(serial!==viewSerial||turn!==v.turn)return;
     v.items=older?[...v.items,...got.items]:got.items;v.more=got.more;
     inbox.unread=got.unread;inbox.active=got.active;
@@ -138,10 +139,10 @@ async function switchAlerts(b){
 }
 
 // Tasks
-async function loadTasks(serial,older=false){
+async function loadTasks(serial,older=false,finish=null){
   const v=inboxView,turn=v.turn;
   try{
-    const got=await api('/tasks?state='+v.name+(older?'&before='+v.tasks.at(-1).id:''));
+    const got=await api('/tasks?state='+v.name+(older?'&before='+v.tasks.at(-1).id:'')).finally(finish);
     if(serial!==viewSerial||turn!==v.turn)return;
     v.tasks=older?[...v.tasks,...got.items]:got.items;v.moreTasks=got.more;
     const ended=inbox.active>got.active;
@@ -149,7 +150,7 @@ async function loadTasks(serial,older=false){
     if(ended)loadAlerts();
   }catch(e){
     if(older)toast(e.message);
-    else if(!v.tasks.length||e.status)return inboxError(e,serial);
+    else if(finish||!v.tasks.length||e.status)return inboxError(e,serial);
   }
   if(v.name==='active'&&!older)setTimeout(()=>{if(serial===viewSerial&&turn===v.turn)loadTasks(serial)},v.tasks.length?2500:8000);
 }

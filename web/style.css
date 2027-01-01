@@ -767,7 +767,7 @@ div:has(>#navPlot){container-type:inline-size}
 .navTip:before{content:"";position:absolute;left:-4px;top:14px;width:10px;height:10px;background:inherit;transform:rotate(45deg)}
 .navTip.below:before{left:12px;top:-4px}
 #app{transition:opacity .2s}
-#app[inert]{opacity:.35}
+#app[inert]:not(:has(>.oipLoad)){opacity:.35}
 /* Home */
 .home{background:var(--bg)}
 .hero{height:auto;min-height:max(620px,calc(100dvh - var(--h)));background:none;display:flex;flex-direction:column;overflow:hidden;position:relative;isolation:isolate}
@@ -1278,12 +1278,6 @@ a.at:hover{text-decoration:underline}
 #feedNew .avatar{width:28px;height:28px;font-size:var(--fs-xs)}
 #feedNew .icon{width:16px;height:16px}
 @keyframes rise{from{opacity:0;translate:0 -16px}}
-.ghost>i,.ghost div i{display:block;border-radius:99px;background:linear-gradient(100deg,var(--ghost) 40%,var(--line) 50%,var(--ghost) 60%) 0/300% 100%;animation:shine 1.4s linear infinite}
-.ghost>i{width:44px;height:44px}
-.ghost div i{height:13px;margin:8px 0;width:38%}
-.ghost div i+i{width:92%}
-.ghost div i+i+i{width:64%;margin-bottom:22px}
-@keyframes shine{from{background-position:100% 0}to{background-position:0 0}}
 .feedMe,.feedSide{position:sticky;top:calc(var(--h) + 8px);margin:0}
 .feedMe{display:grid;justify-items:center;text-align:center;overflow:hidden;padding:0 14px 14px;border:1px solid var(--line);border-radius:22px;background:var(--paper)}
 .feedMe .banner{justify-self:stretch;height:74px;margin:0 -14px;background:radial-gradient(70% 120% at 85% 0,#ffffff59,transparent),linear-gradient(120deg,var(--a),var(--b))}
@@ -1333,7 +1327,7 @@ a.at:hover{text-decoration:underline}
 @media(max-width:1240px){.forum{grid-template-columns:minmax(0,1fr) 290px}.feedMe{display:none}}
 @media(max-width:1000px){.forum{grid-template-columns:minmax(0,720px);justify-content:center}.feedSide{display:none}}
 @media(max-width:760px){.post,.compose{grid-template-columns:38px minmax(0,1fr);gap:11px;padding:14px 14px 6px;border-radius:18px}.post>.avatar,.compose>.avatar{width:38px;height:38px}.post.reply{margin-left:10px}.shots:not(.n1){grid-auto-rows:120px}.shots.n2{grid-auto-rows:180px}.compose .acts{margin-left:-49px}.compose .dark{padding:0 16px}}
-@media(prefers-reduced-motion:reduce){.forum:before,.compose:focus-within,.curve svg,.like.burst .icon,.like.burst:after,#feedNew button,#lightbox img,.ghost i{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.forum:before,.compose:focus-within,.curve svg,.like.burst .icon,.like.burst:after,#feedNew button,#lightbox img{animation:none!important}}
 
 /* Studio: one shell, two modes. Agent is chat first, developer is code first. */
 body.studioOn{overflow:hidden;padding:0;height:100dvh}
@@ -1970,3 +1964,36 @@ body:has(.basicHome) header .brand{pointer-events:none}
  .docLanguages a{font-size:var(--fs-xs);padding-inline:9px}
  .basicHome h1{font-size:26px}
 }
+/* Delay visual feedback for fast operations while keeping a spoken status. */
+.oipReader{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}
+.oipLoad{position:relative;overflow:hidden;width:100%;text-align:left;pointer-events:none}
+.oipLoad>div{visibility:hidden}
+.oipLoad.visible>div{visibility:visible}
+.oipLoad.visible:after{content:"";position:absolute;inset:-10% auto -10% -25%;width:20%;background:var(--paper);filter:blur(24px);opacity:.42;animation:oipLight 1.4s linear infinite}
+@keyframes oipLight{to{transform:translateX(680%)}}
+.oipLoad :is(.loadTitle,.loadGraph,b,i){background:color-mix(in srgb,var(--faint) 14%,var(--paper));display:block;border-radius:6px}
+#homeStrategies>.oipLoad{grid-column:1/-1}
+.loadRow{display:grid;grid-template-columns:32px 3fr 1fr 1fr 1fr;align-items:center;gap:4%;padding:15px 4px;border-bottom:1px solid var(--line)}
+.loadRow i,.loadPost i{width:32px;height:32px;border-radius:10px}
+.loadRow b,.loadPost b,.loadEditor b{height:12px}
+.loadRow:nth-child(odd)>b:nth-child(2){width:72%}
+.load-compact .loadRow{gap:6%;grid-template-columns:22px 3fr 1fr}
+.load-compact .loadRow i{width:22px;height:22px}
+.load-compact .loadRow>:nth-child(n+4){display:none}
+.loadTitle{width:min(75%,340px);height:33px;margin:13px 0 30px}
+.loadMetrics{display:flex;gap:6%;padding-block:16px}
+.loadMetrics i{width:20%;max-width:170px;height:43px}
+.loadGraph{margin-top:25px;height:clamp(160px,32vh,380px);opacity:.54}
+.loadPost{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;gap:16px;max-width:850px;margin-inline:auto;padding:26px 5px;border-bottom:1px solid var(--line)}
+.loadPost b:first-of-type{width:26%}
+.loadPost b:last-of-type{grid-column:2;height:48px;opacity:.65}
+.loadEditor{display:grid;gap:15px;padding:24px}
+.loadEditor b{width:78%}
+.loadEditor b:nth-child(odd){width:54%}
+.loadEditor b:nth-child(3n){width:65%;margin-left:6%}
+button.oipWaiting{position:relative!important;color:transparent!important;min-width:var(--button-width)!important;max-width:var(--button-width)!important;pointer-events:none}
+button.oipWaiting>*{visibility:hidden}
+button.oipWaiting::after,.oipSpinner{content:"";display:inline-block;width:14px;height:14px;border:1.7px solid var(--button-color,var(--muted));border-inline-end-color:transparent;border-radius:50%;animation:oipSpin .75s linear infinite}
+button.oipWaiting::after{position:absolute;inset:0;margin:auto}
+@keyframes oipSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.oipLoad.visible:after{display:none}.oipSpinner,button.oipWaiting::after{animation:none}}

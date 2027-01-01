@@ -1,7 +1,8 @@
-// This module and the charting library are imported by the Markets route only.
-import {makePlot,price,change,formatVolume} from './candles.js';
-import {showNumbers,relatedList} from './market-info.js';
+// Loaded only for the Markets route or when a visitor points to its navigation item.
+import {makePlot} from './candles.js';
+import {price,change,formatVolume,showNumbers,relatedList} from './market-info.js';
 import {makeLine,lineView} from './market-line.js';
+import {quotes,prefetch,barsPath} from './market-data.js';
 
 const narrow=matchMedia('(max-width:760px)');
 const labels=()=>({intraday:tr('Intraday','分时'),'5d':tr('5D','五日'),'1m':tr('1m','1分'),'5m':tr('5m','5分'),'15m':tr('15m','15分'),'1h':tr('1h','1小时'),
@@ -18,17 +19,14 @@ const columns=()=>`<div class="mkFinderHead">
   <div id="mkList" aria-live="polite"></div>
   <div class="mkPages">${control('mkPrev','back',tr('Previous page','上一页'))}<span id="mkPage"></span>${control('mkNext','arrow',tr('Next page','下一页'))}</div>`;
 
-let scripts;
-function library(){
-  if(!scripts)scripts=new Promise((resolve,reject)=>{
-    const script=document.createElement('script');
-    script.src='/web/vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.js';
-    script.integrity='sha256-xGyM8Ozm27LIJyIKw8T1MLg5dms/h+xgTG5KRYf0jL0=';
-    script.onload=()=>window.LightweightCharts?.version()==='5.4.0'?resolve(window.LightweightCharts):script.onerror();
-    script.onerror=()=>{scripts=null;script.remove();reject()};
-    document.head.append(script);
-  });
-  return scripts;
+// Fixed, neutral outlines hint at the two plots without imitating prices.
+function chartPlaceholder(){
+  const steps=[78,69,71,55,68,56,43,40,52,66,60,49,41,46,31,26,18,33,28,41,46,53,56,43];
+  return `<svg viewBox="0 0 480 148" preserveAspectRatio="none" aria-hidden="true">${steps.map((v,i)=>{
+    const x=10+i*20,h=5+i%4*2,volume=6+(i*7)%29;
+    return `<path d="M${x} ${v-6}v6m0 ${h}v6"/><rect x="${x-4}" y="${v}" width="8" height="${h}"/>
+      <rect x="${x-4}" y="${145-volume}" width="8" height="${volume}"/>`;
+  }).join('')}</svg>`;
 }
 
 function shell(){
@@ -38,7 +36,7 @@ function shell(){
     <aside id="mkFinder" class="panel mkFinder" aria-label="${tr('Instruments','标的列表')}">${columns()}</aside>
     <section id="mkBoard" class="panel mkBoard" aria-label="${tr('Market chart','行情图表')}">
       <div class="mkTop">
-        <div class="mkQuote">
+        <div class="mkQuote mkUntitled">
           <h1 id="mkName"></h1>
           <div class="mkPrice"><strong id="mkPrice"></strong><span id="mkChange"></span><small hidden id="mkStatus"></small></div>
           <div class="mkIdentity"><small id="mkCode"></small><span id="mkContext" hidden></span></div>
@@ -57,16 +55,18 @@ function shell(){
       </div>
       <div class="mkBar">
         <div id="mkIntervals" class="presets row" role="group" aria-label="${tr('Interval','周期')}">${Object.entries(labels()).map(([key,title])=>`<button class="sb" data-interval="${key}">${title}</button>`).join('')}</div>
-        <span class="mkAsOf tip" tabindex="0" role="note" aria-description="${esc(detail)}" data-tip="${esc(detail)}"><span id="mkDate"></span></span>
+        <span class="mkAsOf tip" tabindex="0" role="note" aria-description="${esc(detail)}" data-tip="${esc(detail)}"><span id="mkDate" data-width="${tr('Forward adjusted · As of ','前复权 · 截至 ')}0000-00-00"></span></span>
       </div>
-      <div class="mkRead" id="mkMA"></div>
+      <div class="mkLegend"><div class="mkRead" id="mkMA"></div>
+        <div id="mkMobile" aria-live="polite" hidden></div>
+      </div>
       <div id="mkFigure" tabindex="0" role="group" aria-label="${tr('Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.','蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。')}">
         <div id="mkCanvas"></div>
         <div id="mkVolumes" class="mkRead mkInside"></div>
         <div id="mkOsc" class="mkRead mkInside"></div>
         <div class="mkEdge" id="mkHighest" hidden></div><div class="mkEdge" id="mkLowest" hidden></div>
         <div class="mkCross" id="mkCross" hidden aria-live="polite"></div>
-        <div id="mkNotice" role="status"></div>
+        <div id="mkNotice" role="status" hidden></div>
         <span id="mkPast" class="mkPast" role="status" hidden></span>
       </div>
       <div class="mkBottom"><span id="mkPart"></span>
@@ -98,8 +98,9 @@ export function mountMarkets(app,initial,previous){
   const root=$('markets'),board=$('mkBoard'),finder=$('mkFinder'),input=$('marketQuery'),list=$('mkList');
   const status=$('mkNotice'),figure=$('mkFigure'),date=$('mkDate');
   const candleLabel=figure.getAttribute('aria-label');
-  let chartDay;
+  let chartDay,listRevision,rows=new Map(),painting=false;
   const options=()=>({symbol,interval,venue,offset,industry,macd,macdChanged,q:input.value});
+  const afterPaint=prefetch(root,options,signal);
   const related=relatedList($('mkRelated'),request,()=>{
     if(interval!=='1d'){interval='1d';refresh()}
     else plot?.setTrades?.(related.markers(chartDay));
@@ -146,11 +147,12 @@ export function mountMarkets(app,initial,previous){
       button.setAttribute('aria-pressed',String(selected));
     }
   }
-  async function loadList(){
+  async function loadList(retry=true){
     clearTimeout(debounce);
     tickerRequest?.abort();
     tickerRequest=new AbortController();
-    const pending=tickerRequest.signal;
+    const pending=tickerRequest.signal,ticket=quotes.ticket();
+    const finish=rows.size?null:loadingState(list,'compact');
     mark('[data-venue]','venue',venue);
     list.setAttribute('aria-busy','true');
     const params=new URLSearchParams({market:venue,offset,limit:size});
@@ -158,7 +160,15 @@ export function mountMarkets(app,initial,previous){
     if(input.value.trim()){params.set('q',input.value.trim());if(!industry)params.set('fallback','true')}
     try{
       const data=await request('?'+params,pending);
+      await finish?.();
       if(removed||pending.aborted)return;
+      if(!quotes.observe(data,ticket)){
+        if(retry)return loadList(false);
+        throw new Error('Stale directory');
+      }
+      rows=new Map(data.items.map(row=>[row.symbol,row]));
+      if(!plot&&rows.has(symbol))title(rows.get(symbol),data.market);
+      listRevision=data.revision;
       if(data.market!==venue){
         venue=data.market;
         mark('[data-venue]','venue',venue);
@@ -168,14 +178,22 @@ export function mountMarkets(app,initial,previous){
       </a>`).join('')||`<p class="muted">${tr('No results','没有匹配结果')}</p>`;
       updateCurrent();
       list.scrollTop=0;
+      if(plot)afterPaint();
       $('mkPage').textContent=data.total?`${1+Math.floor(offset/size)} / ${Math.ceil(data.total/size)}`:'';
       $('mkPrev').disabled=offset===0;
       $('mkNext').disabled=offset+size>=data.total;
     }catch{
+      await finish?.();
       if(!pending.aborted)list.innerHTML=`<button class="sb" data-reload>${tr('Retry','重试')}</button>`;
     }finally{if(!pending.aborted)list.removeAttribute('aria-busy')}
   }
   function title(q,market){
+    root.querySelector('.mkQuote').classList.toggle('mkUntitled',!q);
+    if(!q){
+      for(const id of ['mkName','mkCode','mkPrice','mkChange','mkStatus'])$(id).textContent='';
+      $('mkStatus').hidden=true;
+      return;
+    }
     $('mkName').textContent=q.name;
     $('mkCode').textContent=compactCode(q.symbol)+' · '+marketLabel(market);
     $('mkPrice').textContent=price(q.price,market);
@@ -200,23 +218,23 @@ export function mountMarkets(app,initial,previous){
   function clearPlot(){
     plot?.remove();plot=null;
     delete figure.dataset.symbol;delete figure.dataset.frame;
+    $('mkCanvas').replaceChildren();
     for(const id of ['mkMA','mkVolumes','mkOsc','mkPart'])$(id).textContent='';
-    for(const id of ['mkCross','mkHighest','mkLowest','mkPast'])$(id).hidden=true;
+    for(const id of ['mkCross','mkHighest','mkLowest','mkPast','mkMobile'])$(id).hidden=true;
   }
   function path(cursor){
-    const query=new URLSearchParams({interval,limit:'480'});
-    if(cursor)query.set('before',cursor);
-    return '/'+symbol+'/bars?'+query;
+    return barsPath(symbol,interval)+(cursor?'&before='+encodeURIComponent(cursor):'');
   }
   async function more(retry=false){
     if(!before||older||!plot||removed||(pastFailed&&!retry))return;
     pastFailed=false;older=true;
     const current=serial,notice=$('mkPast');
-    notice.hidden=false;notice.textContent=tr('Loading…','加载中…');
+    notice.hidden=false;notice.innerHTML=`<span class="oipSpinner"></span><span class="oipReader">${tr('Loading','加载中')}</span>`;
+    notice.setAttribute('aria-busy','true');
     try{
       const data=await request(path(before),barsRequest.signal);
       if(removed||current!==serial)return;
-      if(revision!==data.revision){refresh();return}
+      if(revision!==data.revision){quotes.observe(data,quotes.ticket());refresh(true);return}
       before=data.before;
       plot.prepend(data.bars,!!before);
       notice.hidden=true;
@@ -225,7 +243,7 @@ export function mountMarkets(app,initial,previous){
         pastFailed=true;
         notice.innerHTML=`<button class="sb" data-retry-past>${tr('Retry','重试')}</button>`;
       }
-    }finally{if(current===serial)older=false}
+    }finally{if(current===serial){older=false;notice.removeAttribute('aria-busy')}}
   }
   function selectPeriod(){
     mark('[data-interval]','interval',interval);
@@ -237,46 +255,107 @@ export function mountMarkets(app,initial,previous){
     figure.setAttribute('aria-label',trend?tr('Price and average. Use arrow keys to inspect minutes.','分时价格与均价。方向键查看每分钟行情。'):candleLabel);
     root.classList.toggle('timeline',trend);
   }
-  async function refresh(){
-    barsRequest?.abort();barsRequest=new AbortController();
-    const current=++serial;
-    pastFailed=false;older=false;before=null;
+  function display(L,data){
+    if(data.quote.symbol!==symbol||data.interval!==interval)throw new Error('Mismatched quote');
     clearPlot();
-    selectPeriod();
-    status.hidden=false;status.textContent=tr('Loading…','加载中…');
-    figure.setAttribute('aria-busy','true');
+    if(data.market!==venue&&!input.value&&!list.childElementCount&&!tickerRequest){
+      venue=data.market;mark('[data-venue]','venue',venue);
+    }
+    title(data.quote,data.market);group=data.stats?.industry;
+    showNumbers(data.quote,data.market,data.stats);
+    board.classList.remove('missingStats');
+    date.textContent=tr('Forward adjusted · As of ','前复权 · 截至 ')+data.asof;
+    revision=data.revision;before=data.before;chartDay=data.asof;related.sync(data.asof);
+    const line=lineView(interval);
+    if(line?!data.sessions.some(day=>day.points.some(Boolean)):!data.bars.length){
+      status.hidden=false;status.textContent=tr('No quotes for this period','该周期暂无行情');return;
+    }
+    plot=line?makeLine(data):makePlot(L,data,macd,b=>setHint(b,data.market),more);
+    if(interval==='1d')plot.setTrades(related.markers(data.asof));
+    figure.dataset.symbol=data.quote.symbol;figure.dataset.frame=data.interval;
+    status.hidden=true;
+    if(!reducedMotion.matches)$('mkCanvas').animate?.([{opacity:.22},{opacity:1}],{duration:200,easing:'ease-out'});
+    afterPaint();
+  }
+  function release(){
+    painting=false;
+    board.classList.remove('swapping');
+    figure.inert=false;
+    figure.removeAttribute('aria-busy');
+    stopLoading(status);status.hidden=true;
+  }
+  async function refresh(background=false){
+    barsRequest?.abort();barsRequest=new AbortController();
+    const current=++serial,key=path();
+    const valid=()=>!removed&&serial===current;
+    quotes.cancel(key);
+    const hit=quotes.peek(key);
+    const preserve=!!plot&&figure.dataset.symbol===symbol;
+    pastFailed=false;older=false;before=null;
+    release();selectPeriod();painting=true;
+    let finish;
+    if(!preserve)clearPlot();
+    if(!hit&&!(background&&preserve)){
+      figure.setAttribute('aria-busy','true');
+      if(preserve){
+        plot.pause?.();figure.inert=true;board.classList.add('swapping');status.hidden=false;
+        status.innerHTML=`<span class="oipReader">${tr('Loading','加载中')}</span>`;
+      }else{
+        status.hidden=false;
+        finish=loadingState(status,'candles',chartPlaceholder());
+      }
+    }
     try{
-      const [L,data]=await Promise.all([lineView(interval)?null:library(),request(path(),barsRequest.signal)]);
-      if(removed||serial!==current)return;
-      if(data.market!==venue&&!input.value&&!list.childElementCount&&!tickerRequest){venue=data.market;mark('[data-venue]','venue',venue)}
-      title(data.quote,data.market);
-      group=data.stats?.industry;
-      showNumbers(data.quote,data.market,data.stats);
-      date.textContent=tr('Forward adjusted · As of ','前复权 · 截至 ')+data.asof;
-      const line=lineView(interval);
-      if(line?!data.sessions.some(day=>day.points.some(Boolean)):!data.bars.length){status.textContent=tr('No quotes for this period','该周期暂无行情');return}
-      revision=data.revision;before=data.before;chartDay=data.asof;related.sync(data.asof);
-      plot=line?makeLine(data):makePlot(L,data,macd,b=>setHint(b,data.market),more);
-      if(interval==='1d')plot.setTrades(related.markers(data.asof));
-      figure.dataset.symbol=data.quote.symbol;figure.dataset.frame=data.interval;
-      status.hidden=true;
+      const lib=lineView(interval)?null:chartLibrary();
+      if(hit){
+        const L=await lib;
+        if(!valid())return;
+        release();display(L,hit.data);
+        if(!hit.stale)return;
+        // Revalidation is independent of rendering. An offline device keeps
+        // the already-visible chart instead of losing it to a network error.
+        const fresh=await quotes.load(key);
+        if(!valid()||fresh===hit.data)return;
+        display(L,fresh);
+      }else{
+        const [L,data]=await Promise.all([lib,quotes.load(key)]);
+        await finish?.();
+        if(!valid())return;
+        if(data.revision!==quotes.rev){
+          if(!background)return refresh(true);
+          throw new Error('Stale quote');
+        }
+        release();display(L,data);
+      }
     }catch(error){
-      if(removed||serial!==current)return;
-      clearPlot();
+      await finish?.();
+      if(!valid())return;
+      if(error?.obsolete&&!background){refresh(true);return}
+      release();
+      if((hit||background)&&plot)return;
+      clearPlot();status.hidden=false;
       const message=error?.status===404?tr('Instrument unavailable','标的暂无行情'):tr('Chart unavailable','行情暂不可用');
       status.innerHTML=`<span>${message}</span><button class="sb" data-retry>${tr('Retry','重试')}</button>`;
-    }finally{if(!removed&&serial===current)figure.removeAttribute('aria-busy')}
+    }
+  }
+  quotes.onChange=next=>{
+    if(removed||next!==quotes.rev)return;
+    if(!painting&&revision&&revision!==next)refresh(true);
+    if(listRevision&&listRevision!==next)loadList();
+  };
+  function startSymbol(row){
+    clearPlot();title(row,venue);
+    group=null;showNumbers({},venue);showExtra(false);
+    board.classList.add('missingStats');date.textContent='';
+    updateCurrent();
+    refresh();related.load(symbol);
   }
   function select(code){
     if(!validMarketCode(code))return;
     symbol=marketSymbol=code;
     history.replaceState(history.state,'','#Markets/'+symbol);
     if(narrow.matches)toggleFinder(false);
-    title({name:compactCode(symbol),symbol},venue);
-    group=null;showNumbers({},venue);showExtra(false);
-    date.textContent='';
-    updateCurrent();
-    refresh();related.load(symbol);
+    startSymbol(rows.get(code));
   }
   function macdState(){
     $('mkMACD').setAttribute('aria-pressed',String(macd));
@@ -328,8 +407,9 @@ export function mountMarkets(app,initial,previous){
     if(el.id==='mkMore'){hideTip();showExtra(extra.hidden)}
     if('sector' in d&&group){
       hideTip();industry=group;sectorChip();venue='AShare';offset=0;input.value='';
+      const needsList=!narrow.matches||list.childElementCount;
       if(narrow.matches)toggleFinder(true);else input.focus();
-      if(!narrow.matches||list.childElementCount)loadList();
+      if(needsList)loadList();
     }
     if(el===sector){industry=null;offset=0;sectorChip();loadList();input.focus()}
     if('reload' in d)loadList();
@@ -342,14 +422,12 @@ export function mountMarkets(app,initial,previous){
     if(el.id==='mkLatest')plot?.latest?.();
     if(el.id==='mkFull')fullscreen();
   });
-  title({name:compactCode(symbol),symbol},venue);
-  showNumbers({},venue);
   mark('[data-venue]','venue',venue);
   macdState();
+  startSymbol();
   if(!narrow.matches)loadList();
-  refresh();related.load(symbol);
   return {options,dispose(){
-    related.remove();
+    related.remove();quotes.onChange=null;quotes.cancel();stopLoading(list);stopLoading(status);
     removed=true;++serial;clearTimeout(debounce);
     lifetime.abort();tickerRequest?.abort();barsRequest?.abort();
     if(document.fullscreenElement===board)document.exitFullscreen().catch(()=>{});

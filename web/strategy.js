@@ -250,7 +250,9 @@ function resultUnavailable(box,reload){
 async function loadShared(id,serial,signal=tracking.signal){
   const path='/strategies/'+id+'/shared';
   let result;
-  try{result=await api(path)}
+  const output=$('runOutput');
+  const finish=output&&!output.childElementCount?loadingState(output,'detail'):null;
+  try{result=await api(path).finally(finish)}
   catch(error){
     if(signal.aborted)return;
     if(interrupted(error))resultUnavailable($('jobState'),()=>loadShared(id,serial,signal));

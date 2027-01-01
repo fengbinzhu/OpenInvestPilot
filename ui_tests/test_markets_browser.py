@@ -27,6 +27,16 @@ def track_plot(page):
             const chart=official.createChart(...args);
             const remove=chart.remove.bind(chart);
             window.stats.chart=chart;
+            const add=chart.addSeries.bind(chart),inspect=chart.setCrosshairPosition.bind(chart);
+            chart.addSeries=(...params)=>{
+              const s=add(...params);
+              if(params[0]===official.CandlestickSeries&&!params[2])stats.price=s;
+              return s;
+            };
+            chart.setCrosshairPosition=(value,...args)=>{
+              stats.crosshairPrice=value;
+              return inspect(value,...args);
+            };
             chart.remove=()=>{window.stats.removed++;remove()};
             return chart;
           }};
@@ -86,11 +96,14 @@ def drag_history(p, touch=False):
     p.wait_for_function("!!window.releaseHistory")
     # The width can change by a few pixels as the price axis resizes.
     p.wait_for_function("range().from<5")
+    expect(p.locator("#mkPast .oipSpinner")).to_be_visible()
+    expect(p.locator("#mkNotice")).to_be_hidden()
     held = p.evaluate("visible()")
     anchor = p.evaluate("timeAtCenter()")
     assert anchor < earlier
     p.evaluate("releaseHistory()")
     p.wait_for_function("range().from>150")
+    expect(p.locator("#mkPast")).to_be_hidden()
     assert p.evaluate("timeAtCenter()") == anchor
     assert p.evaluate("visible()") == held
     prefix = p.evaluate("range().from")
@@ -148,7 +161,7 @@ def test_market_navigation_and_history(site, browser_page):
     p.keyboard.press("Escape")
     find("#mkFigure").press("ArrowLeft")
     expect(find("#mkCross")).to_contain_text("2026-01-06")
-    assert not p.evaluate("stats.chart.options().crosshair.horzLine.labelVisible")
+    assert p.evaluate("stats.chart.options().crosshair.horzLine.labelVisible")
     assert p.evaluate("stats.chart.options().crosshair.vertLine.labelVisible")
     find("#mkFigure").press("End")
     expect(find("#mkCross")).to_be_hidden()

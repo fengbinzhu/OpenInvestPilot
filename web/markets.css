@@ -68,6 +68,7 @@ html[data-theme=dark] .marketShell{--mk10:#d8a13a;--mk20:#78a6e6;--mk30:#bd8ad1}
 .timeline #mkCanvas{cursor:crosshair}
 .timeline #mkOsc{display:none}
 .timeline #mkMA{justify-content:flex-start;gap:16px}
+#mkDate:empty::before{content:attr(data-width);visibility:hidden}
 .mkAsOf{font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums;cursor:help}
 .mkRead{flex-wrap:wrap;color:var(--muted);font-size:var(--fs-xs);line-height:18px;min-height:21px;gap:0 14px;pointer-events:none}
 .mkRead span{white-space:nowrap}
@@ -90,11 +91,21 @@ html[data-theme=dark] .marketShell{--mk10:#d8a13a;--mk20:#78a6e6;--mk30:#bd8ad1}
 .mkEdge{pointer-events:none;font-size:11px;height:16px;display:flex;align-items:center;gap:4px;line-height:1;color:var(--ink);background:var(--paper)}
 .mkEdge::before{content:"";width:16px;height:1px;background:var(--muted)}
 .mkEdge.toLeft{flex-direction:row-reverse}
-.mkCross{top:7px;left:7px;pointer-events:none;display:grid;grid-template-columns:auto auto;gap:3px 9px;background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:var(--fs-xs);line-height:1.4}
-.mkCross strong{text-align:right;font-weight:var(--medium)}
-.mkCross b{color:var(--ink);font-weight:var(--medium)}
-.mkCross .wide{grid-column:1/-1}
-.mkCross.onRight{left:auto;right:55px}
+.mkCross{pointer-events:none;z-index:5;width:200px;padding:10px 12px;color:var(--fg);background:var(--paper);border:1px solid var(--edge);border-radius:12px;box-shadow:0 4px 14px #1616120e;font-size:14px;font-variant-numeric:tabular-nums;line-height:1.5;opacity:0;transition:opacity .12s}
+.mkCross.visible{opacity:1;transition:opacity .12s,top 38ms linear}
+.mkCross>div{display:flex;justify-content:space-between;gap:4px;align-items:baseline;white-space:nowrap}
+.mkCross .mkWhen{font-size:13px;font-weight:var(--medium);color:var(--ink);letter-spacing:-.02em;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.mkCross>div+div{margin-top:1px}
+.mkCross span{color:var(--muted)}
+.mkCross strong{font-weight:var(--medium);text-align:right}
+.mkCross.compact{padding:7px 8px;line-height:1.32;font-size:13px}
+.mkCross.compact .mkWhen{font-size:11px}
+.mkCross.narrow{padding-inline:6px;font-size:12px;letter-spacing:-.01em}
+.mkCross.narrow .mkWhen{font-size:10.5px}
+html[data-theme=dark] .mkCross{background:color-mix(in srgb,var(--fg) 5%,var(--paper));box-shadow:0 6px 20px #0002}
+.mkLegend{position:relative;min-width:0}
+#mkMobile{display:none}
+@media(prefers-reduced-motion:reduce){.mkCross,.mkCross.visible{transition:none}}
 #mkNotice{inset:0;display:flex;align-items:center;justify-content:center;gap:12px;font-size:var(--fs-sm);color:var(--muted)}
 .mkPast{top:0;left:0;border-radius:8px;background:var(--paper);padding:3px 6px;color:var(--muted);font-size:var(--fs-xs)}
 #mkNotice button,#mkPast button,#mkList button{color:var(--blue);font-weight:var(--medium)}
@@ -121,7 +132,7 @@ body:has(.mkFull){overflow:hidden}
   #app.wrap:has(.marketShell){padding-top:12px}
   .marketShell{display:block}
   .mkBoard{padding:16px 14px 10px}
-  .mkQuote{position:relative;padding-right:30px;gap:3px 12px;min-height:35px;grid-column:1/-1}
+  .mkQuote{position:relative;padding-right:30px;gap:3px 12px;min-height:58px;grid-column:1/-1}
   .mkIdentity,.mkPrice{gap:8px}
   #mkCode,#mkStatus,#mkChange{font-size:var(--fs-xs)}
   #mkName{font-size:clamp(19px,5vw,25px)}
@@ -131,7 +142,7 @@ body:has(.mkFull){overflow:hidden}
   #mkBoard.mkFull #mkSearch{display:none}
   .mkTop,.mkBar{display:contents}
   .mkBoard{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
-  #mkIntervals,#mkMA,#mkFigure,.mkBottom{grid-column:1/-1}
+  #mkIntervals,.mkLegend,#mkFigure,.mkBottom{grid-column:1/-1}
   .mkOverview{grid-column:1/-1;grid-row:2;grid-template-columns:minmax(0,1fr) 26px;margin-top:12px}
   .mkFigures{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:8px}
   #mkContext,.mkFigures .mkDatum{font-size:11px}
@@ -142,7 +153,13 @@ body:has(.mkFull){overflow:hidden}
   #mkIntervals button[class]{font-size:12px;padding:5px 11px!important;white-space:nowrap;flex:1 0 auto}
   .mkAsOf{grid-row:4;grid-column:1;justify-self:start}
   .mkControls{grid-row:4;grid-column:2;gap:0}
-  #mkMA{margin:6px 0;gap:0 10px}
+  .mkLegend{position:relative;min-height:39px;margin:2px 0}
+  #mkMA{margin:0;gap:0 10px;min-height:39px;align-content:center}
+  .reading #mkMA{visibility:hidden}
+  .mkCross{display:none}
+  #mkMobile{position:absolute;inset:0;display:grid;align-content:center;color:var(--fg);font-size:clamp(10px,2.85vw,12px);line-height:18px;pointer-events:none}
+  #mkMobile>div{display:flex;align-items:center;justify-content:space-between;gap:3px;white-space:nowrap}
+  #mkMobile b{font-weight:var(--medium)}
   #mkFigure{height:clamp(310px,calc(100svh - 442px),550px)}
   .mkRead{gap:0 8px;font-size:11px}
   .mkInside{font-size:10px;gap:0 7px;line-height:13px}
@@ -159,12 +176,11 @@ body:has(.mkFull){overflow:hidden}
 @media(max-width:420px){
   #mkFigure{height:clamp(300px,calc(100svh - 480px),535px)}
   #mkName{flex-basis:100%}
-  .mkQuote{min-height:72px}
+  .mkQuote{min-height:80px}
   #mkMA{font-size:10.5px;justify-content:space-between;gap:2px}
   #mkMACD{font-size:10px;padding:0 5px}
   .mkControls .ib{width:27px}
   .mkAsOf{font-size:10.5px}
-  .mkCross{font-size:11px;padding:6px}
   .mkBottom a{line-height:1.35;text-align:right}
 }
 
@@ -200,4 +216,27 @@ body:has(.mkFull){overflow:hidden}
   .mkRelated h2{font-size:13px}
   .mkRelationHead{font-size:10px}
   .mkRelation b{font-size:11.5px}
+}
+
+/* Same geometry for a direct link, a cold switch and a populated plot. */
+.mkUntitled :is(#mkName,#mkPrice,#mkCode),.missingStats .mkDatum b{
+  display:inline-block;color:transparent!important;background:color-mix(in srgb,var(--faint) 13%,var(--paper));border-radius:6px
+}
+.mkUntitled #mkName{width:4em;height:1.1em;max-width:145px}
+.mkUntitled #mkPrice{width:4em;height:1em}
+.mkUntitled #mkCode{width:11em;height:1em}
+.missingStats .mkDatum b{width:3.3em;max-width:100%}
+.missingStats #mkMore{visibility:hidden}
+#mkFigure .load-candles{height:100%;overflow:hidden}
+.load-candles>div,.load-candles svg{width:100%;height:100%}
+.load-candles svg{fill:none;stroke:color-mix(in srgb,var(--faint) 32%,var(--paper));stroke-linecap:round}
+.load-candles :is(rect,path){vector-effect:non-scaling-stroke;stroke-width:1.4px}
+#mkFigure .load-candles:after{opacity:.72;filter:blur(14px)}
+.mkBoard.swapping :is(#mkCanvas,.mkInside,.mkEdge,#mkMA){opacity:.4;pointer-events:none}
+.mkBoard.swapping #mkFigure::after{content:"";position:absolute;z-index:3;top:0;left:0;width:34%;height:2px;background:var(--faint);opacity:.58;animation:mkProgress 1.1s ease-in-out infinite}
+@keyframes mkProgress{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+#mkPast[aria-busy=true]{top:40%;padding:1px 3px 1px 0;background:transparent;pointer-events:none}
+#mkPast .oipSpinner{width:11px;height:11px;border-width:1.5px;box-shadow:0 0 0 2px var(--paper);background:var(--paper)}
+@media(prefers-reduced-motion:reduce){
+  .mkBoard.swapping #mkFigure::after{animation:none;width:100%;opacity:.3}
 }

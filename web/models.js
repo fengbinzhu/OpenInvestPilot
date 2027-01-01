@@ -249,7 +249,7 @@ export async function manage(options={}){
   const dialog=$('modal');
   closeAccount();hideTip();
   dialog.innerHTML=`<div class="accountBox modelPanel" id="modelPanel">${accountTitle(title())}
-    <div class="modelContent"><div role="status">${tr('Loading…','正在加载…')}</div></div></div>`;
+    <div class="modelContent"></div></div>`;
   const panel=$('modelPanel');
   if(options.back){
     const back=document.createElement('button');
@@ -330,7 +330,8 @@ export async function manage(options={}){
     },form);
   });
   try{
-    if(await refresh()&&live()){
+    const finish=loadingState(panel.querySelector('.modelContent'),'compact');
+    if(await refresh().finally(finish)&&live()){
       renderPanel(panel,options.result&&book.personal?'openrouter':'',notice(options));
       dialog.scrollTop=0;
     }

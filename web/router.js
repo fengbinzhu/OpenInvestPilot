@@ -70,23 +70,58 @@ function navTip(spots){
 }
 let marketView=null,marketSymbol='SH.600036',marketStyles;
 const validMarketCode=code=>/^(?:SH|SZ)\.[0-9]{6}$/i.test(code)&&!/^(?:sh\.000|sz\.399)/i.test(code);
+let scripts;
+function chartLibrary(){
+  if(!scripts)scripts=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='/web/vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.js';
+    script.integrity='sha256-xGyM8Ozm27LIJyIKw8T1MLg5dms/h+xgTG5KRYf0jL0=';
+    script.onload=()=>window.LightweightCharts?.version()==='5.4.0'?resolve(window.LightweightCharts):script.onerror();
+    script.onerror=()=>{scripts=null;script.remove();reject()};
+    document.head.append(script);
+  });
+  return scripts;
+}
+
+let marketModules;
+function prepareMarkets(){
+  if(!marketStyles)marketStyles=new Promise((resolve,reject)=>{
+    const styles=document.createElement('link');
+    styles.rel='stylesheet';styles.href='/web/markets.css';
+    styles.onload=resolve;
+    styles.onerror=()=>{marketStyles=null;styles.remove();reject()};
+    document.head.append(styles);
+  });
+  if(!marketModules){
+    // Let dependent modules and the verified local bundle share a network trip.
+    for(const file of ['candles','market-data','market-info','market-line','market-inspect']){
+      const link=document.createElement('link');
+      link.rel='modulepreload';link.href='/web/'+file+'.js';document.head.append(link);
+    }
+    marketModules=import('/web/markets.js').catch(error=>{marketModules=null;throw error});
+  }
+  chartLibrary().catch(()=>{});
+  return Promise.all([marketModules,marketStyles]);
+}
+function warmMarkets(e){
+  if(e.pointerType==='touch'||navigator.connection?.saveData||matchMedia('(prefers-reduced-data: reduce)').matches)return;
+  if(e.target.closest?.('[data-market-nav],[data-do="site:Markets"]'))prepareMarkets().catch(()=>{});
+}
+document.addEventListener('pointerover',warmMarkets);
+document.addEventListener('focusin',warmMarkets);
 async function openMarkets(serial,options){
-  $('app').innerHTML=`<p class="muted">${tr('Loading…','加载中…')}</p>`;
+  const finish=loadingState($('app'),'detail');
   try{
-    if(!marketStyles)marketStyles=new Promise((resolve,reject)=>{
-      const styles=document.createElement('link');
-      styles.rel='stylesheet';styles.href='/web/markets.css';
-      styles.onload=resolve;
-      styles.onerror=()=>{marketStyles=null;styles.remove();reject()};
-      document.head.append(styles);
-    });
-    const [{mountMarkets}]=await Promise.all([import('/web/markets.js'),marketStyles]);
+    const [{mountMarkets}]=await prepareMarkets();
+    await finish();
     if(serial===viewSerial)marketView=mountMarkets($('app'),marketSymbol,options);
   }catch{
-    if(serial===viewSerial)$('app').innerHTML=`<p>${tr('Chart unavailable.','行情暂不可用。')}</p>`;
+    await finish();
+    if(serial===viewSerial)$('app').innerHTML=`<p>${tr('Chart unavailable.','行情暂不可用。')} <button class="sb" onclick="location.reload()">${tr('Retry','重试')}</button></p>`;
   }
 }
 function render(){
+  stopLoading($('app'));
   const marketOptions=page==='Markets'?(marketView?.options()||history.state?.marketOptions):null;
   marketView?.dispose();marketView=null;
   const leaving=document.body.classList.contains('studioOn'),flight=navSpots();
@@ -100,7 +135,7 @@ function render(){
   if(page==='My Pilot'&&!pilot)openTab??=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||null;
   const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
   const menus=[['Home','home'],['Explore','compass'],['Markets','candles'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
-  $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
+  $('nav').innerHTML=menus.map(([n,icon])=>`<button ${n==='Markets'?'data-market-nav':''} class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
   const name=account?.guest?tr('Guest','访客'):account?.name||account?.username||'';
   $('account').className=name?'user':'guest';
   $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
@@ -114,7 +149,7 @@ function render(){
   const remote=page!=='Home';
   const target=remote?'#'+page.replace(' ','-')+(page==='Markets'?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
   const shell=remote&&page==='Studio';
-  // Entering Studio keeps the old page, dimmed, until the shell can be drawn, so the menu has a place to fly to.
+  // Keep the header until the new Studio shell can receive its navigation.
   if(shell&&!leaving&&flight)entering=flight;
   document.body.classList.toggle('studioOn',shell&&!entering);
   $('app').inert=!!entering;

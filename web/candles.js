@@ -1,24 +1,6 @@
 // Exchange-local labels use a UTC time axis so the viewer's own time zone never shifts a session.
-const formatters=new Map();
-function fixed(value,digits){
-  if(value==null||!Number.isFinite(value))return '—';
-  if(!formatters.has(digits))formatters.set(digits,new Intl.NumberFormat('en-US',{
-    minimumFractionDigits:digits,maximumFractionDigits:digits,useGrouping:false,
-  }));
-  return formatters.get(digits).format(value);
-}
-export const price=(value,market)=>fixed(value,market==='AShareETF'?3:2);
-export const change=value=>value==null?'—':(value>0?'+':'')+fixed(value,2)+'%';
-export function formatVolume(shares,short=false){
-  if(shares==null)return '—';
-  if(currentLang==='zh-CN'){
-    const lots=shares/100;
-    const txt=lots>=1e8?fixed(lots/1e8,2)+'亿':lots>=1e4?fixed(lots/1e4,2)+'万':fixed(lots,lots%1?2:0);
-    return txt+(short?'':'手');
-  }
-  const text=shares>=1e9?fixed(shares/1e9,2)+'B':shares>=1e6?fixed(shares/1e6,2)+'M':shares>=1e3?fixed(shares/1e3,2)+'K':fixed(shares,0);
-  return text+(short?'':' shares');
-}
+import {price,formatVolume} from './market-info.js';
+import {inspector} from './market-inspect.js';
 
 const minuteFrame=frame=>['1m','5m','15m','1h'].includes(frame);
 const toTime=label=>Date.parse((label.length===10?label+'T00:00':label)+':00Z')/1000;
@@ -29,7 +11,7 @@ const boundary=(value,min,max)=>Math.max(min,Math.min(max,value));
 
 export function makePlot(L,data,showMacd,indicate,requestPast){
   const target=$('mkCanvas'),box=$('mkFigure'),volumes=$('mkVolumes'),osc=$('mkOsc');
-  const hi=$('mkHighest'),lo=$('mkLowest'),cross=$('mkCross');
+  const hi=$('mkHighest'),lo=$('mkLowest');
   const market=data.market,digits=market==='AShareETF'?3:2,intraday=minuteFrame(data.interval);
   const number=x=>price(x,market);
   const tick=(time,type)=>{
@@ -52,10 +34,8 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
         attributionLogo:false,panes:{separatorColor:colors.paper,separatorHoverColor:colors.paper,enableResize:false}},
       grid:{vertLines:{visible:false},horzLines:{color:colors.grid,style:L.LineStyle.Solid}},
       crosshair:{mode:L.CrosshairMode.Normal,
-        vertLine:{color:colors.axis,width:1,style:L.LineStyle.Dashed,labelBackgroundColor:colors.accent},
-        // The OHLC panel shows the inspected price. A second tag on the right
-        // axis can obscure the latest quote when the crosshair is near it.
-        horzLine:{color:colors.axis,width:1,style:L.LineStyle.Dashed,labelVisible:false}},
+        vertLine:{color:colors.axis,width:1,style:L.LineStyle.Dashed,labelBackgroundColor:colors.ink},
+        horzLine:{color:colors.axis,width:1,style:L.LineStyle.Dashed,labelVisible:true,labelBackgroundColor:colors.ink}},
     };
   }
   colors=palette();
@@ -136,28 +116,48 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     histogram.setData(oscillator);diff.setData(field('diff'));dea.setData(field('dea'));
   }
 
-  function read(index,point){
+  let showingLast=true;
+  const reader=inspector(box,market,false,(x,y)=>{
+    finishPan();
+    const logical=scale.coordinateToLogical(x);
+    if(logical==null)return;
+    const idx=boundary(Math.round(logical),0,bars.length-1);
+    const point=candlesticks.coordinateToPrice(y);
+    const value=y>=0&&y<chart.paneSize(0).height&&point!=null?point:bars[idx].close;
+    chart.setCrosshairPosition(value,times[idx],candlesticks);
+    read(idx,{x:scale.timeToCoordinate(times[idx]),y:candlesticks.priceToCoordinate(value)});
+  },resetRead);
+  function resetRead(){
+    if(disposed)return;
+    chart.clearCrosshairPosition();read(-1);
+  }
+  function read(index,point,paneIndex=0){
     const b=bars[index]||bars.at(-1);
     if(!b)return;
     const inspecting=index>=0&&index<bars.length&&!!point;
     selected=inspecting?index:-1;
-    cross.hidden=!inspecting;
-    const changed=shown!==b;
-    if(changed){indicate(b);shown=b}
-    if(inspecting&&(changed||cross.dataset.time!==b.time)){
-      cross.dataset.time=b.time;
-      const legend=[['O','开',b.open],['H','高',b.high],['L','低',b.low],['C','收',b.close]];
-      cross.innerHTML=`<b>${b.time.replace('T',' ')}</b><strong class="${b.change>=0?'up':'down'}">${change(b.change)}</strong>
-        ${legend.map(([en,cn,v])=>`<span>${tr(en,cn)} ${number(v)}</span>`).join('')}
-        <span class="wide">${tr('Vol','成交量')} ${formatVolume(b.volume)}</span>`;
+    if(shown!==b){indicate(b);shown=b}
+    let showLast=true;
+    if(inspecting){
+      const {width,height}=chart.paneSize(0);
+      const x=scale.timeToCoordinate(times[index])??point.x;
+      const y=paneIndex?height:(point.y??candlesticks.priceToCoordinate(b.close));
+      const gap=Math.max(16,Math.ceil(scale.options().barSpacing*.45)+3);
+      reader.show(b,{width,height,x,y,gap});
+      const last=candlesticks.priceToCoordinate(latestPrice);
+      // The horizontal price tag always wins when both labels would overlap.
+      showLast=!!paneIndex||last==null||Math.abs(y-last)>21;
+    }else reader.hide();
+    if(showingLast!==showLast){
+      showingLast=showLast;
+      candlesticks.applyOptions({lastValueVisible:showLast});
     }
-    if(inspecting)cross.classList.toggle('onRight',point.x<chart.paneSize(0).width/2);
     drawSoon();
   }
   function crosshair(e){
-    if(disposed||setting)return;
+    if(disposed||setting||box.inert||reader.mobile)return;
     const i=e.logical==null?-1:Math.round(e.logical);
-    read(i,e.point);
+    read(i,e.point,e.paneIndex);
   }
   function mark(el,index,field,side,w,h){
     const b=bars[index],x=scale.timeToCoordinate(times[index]),y=candlesticks.priceToCoordinate(b[field]);
@@ -181,7 +181,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     volumes.style.right=osc.style.right=Math.max(0,box.clientWidth-w)+'px';
     volumes.style.top=h+3+'px';
     osc.style.top=h+chart.paneSize(1).height+4+'px';
-    if(hasMore&&range.from<18&&!setting)requestPast();
+    if(hasMore&&range.from<18&&!setting&&!box.inert)requestPast();
     const a=Math.max(0,Math.ceil(range.from)),z=Math.min(bars.length-1,Math.floor(range.to));
     if(selected!==-1||a>z){hi.hidden=lo.hidden=true;return}
     let high=a,low=a;
@@ -199,7 +199,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     return {from:Math.max(-.5,bars.length-desired-.5),to:bars.length+.9};
   }
   function latest(){
-    chart.clearCrosshairPosition();read(-1);
+    reader.cancel();resetRead();
     scale.setVisibleLogicalRange(lastRange());
     drawSoon();
   }
@@ -252,12 +252,13 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       const shift=i<=range.from+1?i-range.from-2:i-range.to+2;
       adjust({from:range.from+shift,to:range.to+shift});
     }
+    reader.keyboard();
     chart.setCrosshairPosition(bars[i].close,times[i],candlesticks);
-    read(i,{x:scale.timeToCoordinate(times[i])??0});
+    read(i,{x:scale.timeToCoordinate(times[i])??0,y:candlesticks.priceToCoordinate(bars[i].close)});
   }
   function keyEvent(e){
     const r=scale.getVisibleLogicalRange();
-    if(!r||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(!r||box.inert||e.altKey||e.ctrlKey||e.metaKey)return;
     const key=e.key,span=r.to-r.from;
     if(key==='End')latest();
     else if(key==='Home')inspect(0);
@@ -298,6 +299,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
   setting=false;latest();
   return {
     latest,
+    pause(){finishPan();resetRead();reader.cancel()},
     setTrades(events){trades=events;paintTrades();drawSoon()},
     prepend(previous,more){
       if(disposed)return;
@@ -329,7 +331,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     remove(){
       disposed=true;
       if(frame)cancelAnimationFrame(frame);
-      gestures.abort();finishPan();
+      gestures.abort();finishPan();reader.dispose();
       theme.disconnect();size.disconnect();box.removeEventListener('keydown',keyEvent);
       chart.unsubscribeCrosshairMove(crosshair);
       scale.unsubscribeVisibleLogicalRangeChange(drawSoon);

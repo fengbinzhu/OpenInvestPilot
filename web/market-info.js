@@ -1,5 +1,24 @@
 // This strip always describes the published daily quote, never the cursor.
-import {price,change} from './candles.js';
+const formatters=new Map();
+function fixed(value,digits){
+  if(value==null||!Number.isFinite(value))return '—';
+  if(!formatters.has(digits))formatters.set(digits,new Intl.NumberFormat('en-US',{
+    minimumFractionDigits:digits,maximumFractionDigits:digits,useGrouping:false,
+  }));
+  return formatters.get(digits).format(value);
+}
+export const price=(value,market)=>fixed(value,market==='AShareETF'?3:2);
+export const change=value=>value==null?'—':(value>0?'+':'')+fixed(value,2)+'%';
+export function formatVolume(shares,short=false){
+  if(shares==null)return '—';
+  if(currentLang==='zh-CN'){
+    const lots=shares/100;
+    const txt=lots>=1e8?fixed(lots/1e8,2)+'亿':lots>=1e4?fixed(lots/1e4,2)+'万':fixed(lots,lots%1?2:0);
+    return txt+(short?'':'手');
+  }
+  const text=shares>=1e9?fixed(shares/1e9,2)+'B':shares>=1e6?fixed(shares/1e6,2)+'M':shares>=1e3?fixed(shares/1e3,2)+'K':fixed(shares,0);
+  return text+(short?'':' shares');
+}
 
 const tone=value=>value>0?'up':value<0?'down':'';
 const quoteMoney=n=>{
