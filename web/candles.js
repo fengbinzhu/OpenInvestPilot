@@ -66,7 +66,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     localization:{locale:currentLang==='en'?'en-US':'zh-CN',timeFormatter:t=>axisString(t).slice(0,intraday?16:10)},
     timeScale:{borderVisible:false,fixRightEdge:false,fixLeftEdge:!hasMore,timeVisible:intraday,secondsVisible:false,
       rightOffset:2,minBarSpacing:2,tickMarkFormatter:tick,shiftVisibleRangeOnNewBar:false,allowShiftVisibleRangeOnWhitespaceReplacement:false},
-    // Drag the *time window* left for older bars. Leave wheel and pinch
+    // Candles follow the pointer. Leave wheel and pinch
     // scaling, including the gesture anchor, to Lightweight Charts.
     handleScroll:false,
     handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:false,axisDoubleClickReset:true},
@@ -194,7 +194,9 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
   function adjust(range){
     const span=Math.min(bars.length+1.4,Math.max(4,range.to-range.from));
     const end=boundary(range.to,span-.5,bars.length+.9);
-    scale.setVisibleLogicalRange({from:end-span,to:end});
+    const next={from:end-span,to:end};
+    scale.setVisibleLogicalRange(next);
+    return next;
   }
   const gestures=new AbortController();
   let pan=null;
@@ -207,7 +209,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     if(!e.isPrimary){finishPan();return}
     const r=scale.getVisibleLogicalRange(),w=scale.width();
     if(e.button||!r||!w||!target.contains(e.target)||e.clientX-box.getBoundingClientRect().left>w)return;
-    pan={id:e.pointerId,x:e.clientX,y:e.clientY,r,unit:(r.to-r.from)/w,length:bars.length};
+    pan={id:e.pointerId,x:e.clientX,y:e.clientY,r,unit:(r.to-r.from)/w};
   }
   function slide(e){
     if(!pan||pan.id!==e.pointerId)return;
@@ -218,9 +220,14 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       pan.dragging=true;box.setPointerCapture(pan.id);box.classList.add('panning');
       chart.clearCrosshairPosition();read(-1);
     }
-    // An older page may have arrived while the pointer remained down.
-    const shift=dx*pan.unit+bars.length-pan.length;
-    adjust({from:pan.r.from+shift,to:pan.r.to+shift});
+    // Move the visible time window opposite the pointer. Advance the
+    // anchor even when clamped at an edge, discarding any overscroll.
+    const shift=-dx*pan.unit;
+    // Keep the first bar fully visible at a page boundary. A negative
+    // fractional index would turn into an extra candle on prepend.
+    const delta=hasMore?Math.max(-pan.r.from,shift):shift;
+    pan.r=adjust({from:pan.r.from+delta,to:pan.r.to+delta});
+    pan.x=e.clientX;
   }
   for(const [name,handler] of Object.entries({pointerdown:startPan,pointermove:slide,
     pointerup:finishPan,pointercancel:finishPan,lostpointercapture:e=>{if(e.target===box)finishPan()}})){
@@ -290,7 +297,17 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       if(selected>=0)selected+=prefix.length;
       applySeries();
       scale.applyOptions({fixLeftEdge:!hasMore});
-      if(visible)scale.setVisibleLogicalRange({from:visible.from+prefix.length,to:visible.to+prefix.length});
+      if(visible){
+        // Data was inserted before every displayed timestamp. Rebase both
+        // the viewport and the live gesture before its next pointer move.
+        const next={from:visible.from+prefix.length,to:visible.to+prefix.length};
+        if(pan){
+          pan.r=next;
+          // The price labels may have changed the available plot width.
+          if(scale.width())pan.unit=(next.to-next.from)/scale.width();
+        }
+        scale.setVisibleLogicalRange(next);
+      }
       setting=false;drawSoon();
     },
     toggleMacd(value){

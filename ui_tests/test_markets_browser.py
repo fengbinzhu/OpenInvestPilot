@@ -33,6 +33,82 @@ def track_plot(page):
     """)
 
 
+def drag_history(p, touch=False):
+    """Drag through the oldest loaded bar. Hold the response while the pointer stays down."""
+    figure = p.locator("#mkFigure")
+    p.evaluate("""()=>{
+      const get=window.fetch,scale=stats.chart.timeScale();
+      window.visible=()=>scale.getVisibleRange();
+      window.timeAtCenter=()=>scale.coordinateToTime(scale.width()/2);
+      window.fetch=(url,options)=>{
+        const result=get(url,options);
+        if(!String(url).includes('before='))return result;
+        return new Promise(resolve=>{window.releaseHistory=()=>resolve(result)});
+      };
+      scale.setVisibleLogicalRange({from:30,to:110});
+    }""")
+    p.wait_for_function("Math.abs(range().from-30)<1")
+    earlier = p.evaluate("timeAtCenter()")
+    box = figure.bounding_box()
+    width = p.evaluate("stats.chart.timeScale().width()")
+    y = box["y"] + 85
+    cdp = p.context.new_cdp_session(p) if touch else None
+
+    def pointer(action, frac):
+        x = box["x"] + width * frac
+        if cdp:
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": action,
+                    "touchPoints": []
+                    if action == "touchEnd"
+                    else [{"id": 1, "x": x, "y": y}],
+                },
+            )
+        else:
+            if action == "touchEnd":
+                p.mouse.up()
+                return
+            p.mouse.move(x, y)
+            if action == "touchStart":
+                p.mouse.down()
+
+    pointer("touchStart", 0.07)
+    pointer("touchMove", 0.2)
+    p.wait_for_function("t=>timeAtCenter()<t", arg=earlier)
+    with p.expect_response(lambda r: "/bars?" in r.url and "before=" in r.url and r.ok):
+        pointer("touchMove", 0.7)
+    p.wait_for_function("!!window.releaseHistory")
+    # The width can change by a few pixels as the price axis resizes.
+    p.wait_for_function("range().from<5")
+    held = p.evaluate("visible()")
+    anchor = p.evaluate("timeAtCenter()")
+    assert anchor < earlier
+    p.evaluate("releaseHistory()")
+    p.wait_for_function("range().from>150")
+    assert p.evaluate("timeAtCenter()") == anchor
+    assert p.evaluate("visible()") == held
+    prefix = p.evaluate("range().from")
+    pointer("touchMove", 0.75)
+    p.wait_for_function("x=>range().from<x-1", arg=prefix)
+    assert 2.5 < prefix - p.evaluate("range().from") < 5.5
+    assert p.evaluate("timeAtCenter()") < anchor
+    pointer("touchMove", 0.5)
+    p.wait_for_function("t=>timeAtCenter()>t", arg=anchor)
+    pointer("touchEnd", 0.5)
+    figure.press("Home")
+    p.wait_for_function("range().from<1")
+    figure.press("PageDown")
+    p.wait_for_function("range().from>10")
+    figure.press("PageUp")
+    p.wait_for_function("range().from<1")
+    figure.press("End")
+    p.wait_for_function("range().to>719")
+    if cdp:
+        cdp.detach()
+
+
 def test_market_navigation_and_history(site, browser_page):
     url, _ = site
     p = browser_page
@@ -110,14 +186,9 @@ def test_market_navigation_and_history(site, browser_page):
     before = p.evaluate("span()")
     p.mouse.wheel(0, -400)
     p.wait_for_function("before=>span()<before", arg=before)
-    p.mouse.down()
-    p.mouse.move(box["x"] + 40, box["y"] + 100, steps=12)
-    p.mouse.up()
-    p.wait_for_function("range().to<475")
+    expect(find("#mkFigure")).to_have_attribute("aria-label", re.compile("Drag right"))
+    drag_history(p)
     p.mouse.move(1, 1)
-    with p.expect_response(lambda r: "before=" in r.url and r.ok):
-        find("#mkFigure").press("Home")
-    p.wait_for_function("range().from>150")
     find("#mkLatest").click()
     p.wait_for_function("range().to>719")
     find("#mkFull").click()
@@ -175,6 +246,8 @@ def test_mobile_market_search_and_pinch(site, browser_page):
     find('[data-interval="1m"]').tap()
     expect(find("#mkNotice")).to_be_hidden()
     box = find("#mkFigure").bounding_box()
+    expect(find("#mkFigure")).to_have_attribute("aria-label", re.compile("向右拖动"))
+    drag_history(p, True)
     initial = p.evaluate("span()")
     cdp = p.context.new_cdp_session(p)
     y = box["y"] + 80

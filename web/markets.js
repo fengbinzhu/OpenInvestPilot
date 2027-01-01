@@ -51,7 +51,7 @@ function shell(){
         <span class="mkAsOf tip" tabindex="0" role="note" aria-description="${esc(detail)}" data-tip="${esc(detail)}"><span id="mkDate"></span></span>
       </div>
       <div class="mkRead" id="mkMA"></div>
-      <div id="mkFigure" tabindex="0" role="group" aria-label="${tr('Candlesticks. Drag left for earlier bars. Arrow keys to inspect, plus or minus to zoom, End for latest.','蜡烛图。向左拖动查看更早行情。方向键查看，加减键缩放，End 回到最新。')}">
+      <div id="mkFigure" tabindex="0" role="group" aria-label="${tr('Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.','蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。')}">
         <div id="mkCanvas"></div>
         <div id="mkVolumes" class="mkRead mkInside"></div>
         <div id="mkOsc" class="mkRead mkInside"></div>
