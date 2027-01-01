@@ -55,7 +55,7 @@ def register(client):
     api(client, "auth/register", body, 201)
     api(client, "auth/logout", {}, 204)
     api(client, "auth/login", body)
-    return body["username"]
+    return body
 
 
 def completed(client, path, seconds=150):
@@ -126,9 +126,11 @@ def exercise(base, admin, advance, test_ai=False, *, require_all_rounds=False):
         assert api(guest, "daily")["ai"] == test_ai
         assert api(guest, "version")["version"] == "1.0.0-rc1"
         wait(lambda: api(guest, "daily")["asof"] == FIRST)
-        name = register(a)
+        credentials = register(a)
         register(b)
-        admin(name)
+        admin(credentials["username"])
+        assert a.get("/api/me").status_code == 401
+        api(a, "auth/login", credentials)
         path = "strategies/trend"
         api(
             a, path + "/profile", {"hidden": False, "code_public": True}, method="PATCH"

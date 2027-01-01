@@ -3,9 +3,9 @@
 import argparse
 import asyncio
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
-from oip.db import Session, User, engine
+from oip.db import DeviceSession, Session, User, engine
 
 
 async def main():
@@ -16,9 +16,9 @@ async def main():
     args = parser.parse_args()
     try:
         async with Session.begin() as db:
-            user = await db.scalar(
-                select(User).where(User.username == args.username.lower())
-            )
+            target = User.username == args.username.lower()
+            await db.execute(update(User).where(target).values(username=User.username))
+            user = await db.scalar(select(User).where(target).with_for_update())
             if not user and args.create and not args.revoke:
                 import re
                 from getpass import getpass
@@ -38,6 +38,10 @@ async def main():
                 db.add(user)
             if not user:
                 parser.error("Account not found. Use --create for a new administrator")
+            if user.id and user.is_admin != (not args.revoke):
+                await db.execute(
+                    delete(DeviceSession).where(DeviceSession.user_id == user.id)
+                )
             user.is_admin = not args.revoke
     finally:
         await engine.dispose()

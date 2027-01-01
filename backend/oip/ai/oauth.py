@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from sqlalchemy import delete, select
 from starlette.responses import JSONResponse, RedirectResponse
 
-from oip.db import DeviceSession, ModelAuthorization, Session, now
+from oip.db import DeviceSession, ModelAuthorization, Session, User, now
 
 from . import accounts, credits, transport
 from .settings import Denied, vault_key
@@ -131,7 +131,9 @@ async def take(request):
                 (DeviceSession.token_hash == ModelAuthorization.session_hash)
                 & (DeviceSession.user_id == ModelAuthorization.owner),
             )
+            .join(User, User.id == DeviceSession.user_id)
             .where(
+                DeviceSession.admin_at_login == User.is_admin,
                 ModelAuthorization.state_hash == digest(state),
                 ModelAuthorization.browser_hash == digest(browser),
                 ModelAuthorization.expires > now(),

@@ -24,14 +24,26 @@ def lock(workspace):
 
 
 def register(page, url):
-    name = "u" + secrets.token_hex(6)
+    creds = {
+        "username": "u" + secrets.token_hex(6),
+        "password": secrets.token_urlsafe(18),
+    }
     response = page.request.post(
         url + "/api/auth/register",
         headers={"X-OIP": "browser"},
-        data={"username": name, "password": secrets.token_urlsafe(18)},
+        data=creds,
     )
     assert response.status == 201
-    return name
+    return creds
+
+
+def change_role(page, url, workspace, creds, enabled):
+    role(workspace, creds["username"], enabled)
+    assert page.request.get(url + "/api/me").status == 401
+    reply = page.request.post(
+        url + "/api/auth/login", headers={"X-OIP": "browser"}, data=creds
+    )
+    assert reply.status == 200
 
 
 def role(workspace, name, value):
@@ -172,12 +184,12 @@ def test_admin_readonly_copy_and_revocation(site, browser_page, workspace):
     page = browser_page
     find = page.locator
     key = lock(workspace)
-    name = register(page, url)
+    credentials = register(page, url)
     page.goto(url + "/#Studio/trend")
     expect(find("#paramsForm")).to_be_visible()
     expect(find(".s-code")).to_have_count(0)
     assert page.request.get(url + "/api/versions/" + key + "/code").status == 404
-    role(workspace, name, True)
+    change_role(page, url, workspace, credentials, True)
     page.reload()
     find('[data-do="mode:dev"]').click()
     editor = find("textarea.s-code")
@@ -193,7 +205,7 @@ def test_admin_readonly_copy_and_revocation(site, browser_page, workspace):
     copied = page.evaluate("ws.v.version_id")
     editor.fill(editor.input_value() + "\n# private browser edit\n")
     expect(find(".s-memo")).to_be_visible()
-    role(workspace, name, False)
+    change_role(page, url, workspace, credentials, False)
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     page.wait_for_function("!feed.admin && !ws.src && !ws.v?.readable")
     expect(find(".s-code")).to_have_count(0)
@@ -216,14 +228,14 @@ def test_official_release_confirmation(site, browser_page, workspace):
             "UPDATE strategy_versions SET library_path=? WHERE strategy_id='trend'",
             (folder,),
         )
-    name = register(page, url)
+    credentials = register(page, url)
     page.goto(url + "/#A-Shares/trend")
     expect(page.locator("#navPlot")).to_be_visible()
     toggle = page.locator("#releaseSource")
     expect(toggle).to_have_count(0)
     path = page.locator(".libraryPath code")
     expect(path).to_have_count(0)
-    role(workspace, name, True)
+    change_role(page, url, workspace, credentials, True)
     page.reload()
     page.locator("details.editor summary").click()
     expect(toggle).not_to_be_checked()
@@ -244,7 +256,7 @@ def test_official_release_confirmation(site, browser_page, workspace):
     toggle.click()
     expect(toggle).to_be_checked()
     expect(toggle).to_be_disabled()
-    role(workspace, name, False)
+    change_role(page, url, workspace, credentials, False)
     page.evaluate("refreshRole()")
     expect(path).to_have_count(0)
     page.reload()

@@ -206,7 +206,7 @@ def test_scope_uses_definition_only():
 async def test_library_folder_requires_current_admin_role(tmp_path, monkeypatch):
     from oip.db import User
     from sqlalchemy import update
-    from test_api import client, register
+    from test_api import client, register, relogin
 
     root = tmp_path / "fixture-server"
     monkeypatch.setenv("OIP_GUEST_ENABLED", "1")
@@ -246,6 +246,7 @@ async def test_library_folder_requires_current_admin_role(tmp_path, monkeypatch)
                     .where(User.username == who["username"])
                     .values(is_admin=enabled)
                 )
+            await relogin(admin, who)
 
         await role(True)
         listing = await admin.get(url)

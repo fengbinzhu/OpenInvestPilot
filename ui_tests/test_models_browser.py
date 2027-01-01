@@ -9,7 +9,7 @@ import pytest
 import test_browser_synthetic as ui
 from test_boot_browser import HOLD_SESSION
 from test_browser_synthetic import expect
-from test_permissions_browser import register, role
+from test_permissions_browser import change_role, register
 
 site = ui.site
 browser_page = ui.browser_page
@@ -188,8 +188,7 @@ def test_model_account_entry_admin_and_oauth_result(site, browser_page, workspac
     url, _ = site
     p = browser_page
     find = p.locator
-    name = register(p, url)
-    role(workspace, name, True)
+    change_role(p, url, workspace, register(p, url), True)
     p.add_init_script("localStorage.setItem('oip-language','zh-CN')")
     p.goto(url + "/?model_connect=cancelled")
     expect(find(".modelFeedback")).to_contain_text("取消")
@@ -295,8 +294,7 @@ def test_low_credits_offer_model_settings_without_switching(
 ):
     url, _ = site
     p = browser_page
-    name = register(p, url)
-    role(workspace, name, True)
+    change_role(p, url, workspace, register(p, url), True)
     f = p.locator
     account = url + "/api/ai/models"
     ref = p.request.get(account).json()["credits"]["reference"]

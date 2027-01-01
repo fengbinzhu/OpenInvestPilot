@@ -334,7 +334,10 @@ async def existing_google(db, owner):
 
 async def explicit_link(db, flow, identity, known):
     owner = await db.scalar(
-        select(DeviceSession.user_id).where(
+        select(DeviceSession.user_id)
+        .join(User, User.id == DeviceSession.user_id)
+        .where(
+            DeviceSession.admin_at_login == User.is_admin,
             DeviceSession.token_hash == flow["session"],
             DeviceSession.expires > now(),
         )

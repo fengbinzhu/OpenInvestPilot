@@ -16,7 +16,7 @@ from oip.editing import check_code
 from oip.metrics import classify, summarize
 from oip.worker import once
 from sqlalchemy import update
-from test_api import client, inputs, register
+from test_api import client, inputs, register, relogin
 
 BASE = "from aqtrader import Strategy\r\nclass A(Strategy):\r\n    def on_bar(self, bar):\r\n        pass\r\n"
 
@@ -104,11 +104,12 @@ def test_costs_and_adjustments(monkeypatch):
     assert level(0.1, -0.01) == "minor"
 
 
-async def admin(creds):
+async def admin(browser, creds):
     async with Session.begin() as db:
         await db.execute(
             update(User).where(User.username == creds["username"]).values(is_admin=True)
         )
+    await relogin(browser, creds)
 
 
 def dates(monkeypatch):
@@ -120,7 +121,7 @@ def dates(monkeypatch):
 async def test_paths_and_dates(monkeypatch):
     dates(monkeypatch)
     async with client() as a:
-        await admin(await register(a))
+        await admin(a, await register(a))
         path = "/api/strategies/rotation"
         assert (
             await a.patch(
@@ -236,7 +237,7 @@ async def test_studio_and_community(monkeypatch):
     async with client() as a, client() as b, client() as guest, client() as moderator:
         await register(a)
         await register(b)
-        await admin(await register(moderator))
+        await admin(moderator, await register(moderator))
         url = "/api/strategies/trend"
 
         def version(v):

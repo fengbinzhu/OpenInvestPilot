@@ -11,6 +11,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
 from oip.api import accounts, chat, media, model_settings, social
+from oip.api.handlers import renewal
 from oip.config import ROOT
 from oip.permissions import GUEST_ROUTE, guest_scope
 from oip.runtime import setup
@@ -141,7 +142,20 @@ async def app(scope, receive, send):
             )
         )
 
+        cookies = []
+        active = renewal.set(cookies)
+
         async def private(message):
+            if (
+                cookies
+                and message["type"] == "http.response.start"
+                and 200 <= message["status"] < 400
+                and not any(
+                    k.lower() == b"set-cookie" and v.lower().startswith(b"oip=")
+                    for k, v in message.get("headers", [])
+                )
+            ):
+                message.setdefault("headers", []).append((b"set-cookie", cookies[-1]))
             if message["type"] == "http.response.start" and not (
                 conditional and message["status"] in {200, 304}
             ):
@@ -167,4 +181,5 @@ async def app(scope, receive, send):
             )
         finally:
             guest_scope.reset(token)
+            renewal.reset(active)
     await api(scope, receive, send)

@@ -5,7 +5,7 @@ from collections import Counter
 import pytest
 import test_browser_synthetic as ui
 from test_browser_synthetic import expect
-from test_permissions_browser import register, role
+from test_permissions_browser import change_role, register
 
 browser_page = ui.browser_page
 workspace = ui.workspace
@@ -246,8 +246,7 @@ def test_identity_can_finish_after_the_public_view(site, browser_page):
 def test_private_routes_wait_and_ignore_superseded_views(site, browser_page, workspace):
     url, _ = site
     p = browser_page
-    name = register(p, url)
-    role(workspace, name, True)
+    change_role(p, url, workspace, register(p, url), True)
     p.add_init_script(HOLD_SESSION)
     f = p.locator
     for target, ready in [

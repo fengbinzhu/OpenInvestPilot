@@ -8,7 +8,7 @@ from oip import daily, participation
 from oip.api import wallet
 from oip.db import Paper, RebalanceMail, Session, Shared, User
 from sqlalchemy import select, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 def proportional(small, large, *keys):
@@ -45,6 +45,8 @@ async def test_shared_execution_and_money(monkeypatch, example_investable):
                     .where(User.username == entry["username"])
                     .values(is_admin=True, mail_subscription=entry["username"])
                 )
+        await relogin(a, entries[0])
+        await relogin(b, entries[1])
         vid = (await a.get("/api/strategies/rotation")).json()["version_id"]
         keys = []
         for session, amount in ((a, 1000), (b, 1_000_000)):

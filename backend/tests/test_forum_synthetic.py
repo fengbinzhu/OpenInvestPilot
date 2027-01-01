@@ -2,12 +2,13 @@ from datetime import timedelta
 
 from oip.db import Post, Project, Session, User, now
 from sqlalchemy import select, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 async def test_forum():
     async with client() as a, client() as b, client() as guest:
-        name = (await register(a))["username"]
+        credentials = await register(a)
+        name = credentials["username"]
         await register(b)
         async with Session.begin() as db:
             await db.execute(
@@ -96,6 +97,7 @@ async def test_forum():
             await db.execute(
                 update(User).where(User.username == name).values(is_admin=True)
             )
+        await relogin(a, credentials)
         remove = f"/api/posts/{answer.json()['id']}/delete"
         assert (await a.post(remove)).status_code == 200
         assert (await a.get(f"/api/posts/{id}")).json()["replies"] == []

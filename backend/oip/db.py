@@ -119,6 +119,7 @@ class Identity(Base):
 
 class DeviceSession(Base):
     __tablename__ = "sessions"
+    admin_at_login: Mapped[bool] = mapped_column(default=False, server_default="0")
     token_hash: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     expires: Mapped[datetime]

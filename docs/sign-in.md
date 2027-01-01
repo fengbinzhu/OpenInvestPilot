@@ -12,6 +12,10 @@
 
 发信设置、域名验证和试发命令见[部署指南](deploy.md)。换仓邮件需要单独启动 `python -m oip.mail`，Compose 已包含该服务。
 
+## 登录时长
+
+普通账号的 Cookie 和服务端会话有效期为 30 天。通过认证的请求每小时最多自动续期一次，到期后需要重新登录。管理员固定 24 小时，访客固定 30 天。授予或撤销管理员权限、重设密码时会注销该账号所有设备。退出只注销当前设备。
+
 ## Cloudflare Turnstile
 
 在 Turnstile 创建站点并登记允许的实际主机名。将 `OIP_PUBLIC_URL` 设为站点根地址。`OIP_TURNSTILE_SITE` 是公开站点密钥，`OIP_TURNSTILE_SECRET` 只交给 API，两项一起填写或一起留空。浏览器和 API 需允许通过 HTTPS 访问 `challenges.cloudflare.com`。

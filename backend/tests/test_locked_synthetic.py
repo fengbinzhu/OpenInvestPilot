@@ -10,7 +10,7 @@ from oip.db import AICall, Job, Session, User
 from oip.projects import create
 from oip.worker import once
 from sqlalchemy import func, select, update
-from test_api import client, inputs, register
+from test_api import client, inputs, register, relogin
 from test_chat import Model
 
 CODE = """from aqtrader import Strategy
@@ -78,12 +78,14 @@ async def test_moderator_copy_publication_revocation_and_model(tmp_path, monkeyp
     version = "/api/versions/" + key
     async with client() as visitor, client() as member, client() as admin:
         await register(member)
-        admin_name = (await register(admin))["username"]
+        credentials = await register(admin)
+        admin_name = credentials["username"]
         async with Session.begin() as db:
             await db.execute(
                 update(User).where(User.username == admin_name).values(is_admin=True)
             )
             owner = await db.scalar(select(User.id).where(User.username == admin_name))
+        await relogin(admin, credentials)
         for c in visitor, member:
             detail = await c.get(URL)
             safe(detail.text)
@@ -165,6 +167,7 @@ async def test_moderator_copy_publication_revocation_and_model(tmp_path, monkeyp
             await db.execute(
                 update(User).where(User.id == owner).values(is_admin=False)
             )
+        await relogin(admin, credentials)
         assert not await evolve.claim()
         async with Session() as db:
             assert (await db.get(Job, job.id)).status == "failed"

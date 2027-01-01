@@ -123,7 +123,8 @@ async def login(body, **kwargs):
                 .values(username=User.username)
             )
             if result.rowcount:
-                return await issue(db, account, 200)
+                # Use the role under the lock, not the one read before hashing.
+                return await issue(db, await db.get(User, account.id), 200)
     return {"detail": "Incorrect email or password", "field": "password"}, 401
 
 

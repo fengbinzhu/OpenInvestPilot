@@ -3,10 +3,11 @@ import hmac
 import json
 import os
 import secrets
+from contextvars import ContextVar
 from datetime import date, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
@@ -41,26 +42,81 @@ from oip.permissions import ai_allowed, guest_scope, protected, readable, releas
 from oip.projects import create
 from oip.strategy import check_params
 
-lifetime = 86400
+DAY = 86400
 TRIAL_DAYS = 30
+MEMBER_TTL = 30 * DAY
+RENEW_EVERY = timedelta(hours=1)
+# A request-local outbox also works across middleware that forks an ASGI task.
+renewal = ContextVar("session_renewal", default=None)
 
 
 def digest(token):
     return hmac.digest(secret(), token.encode(), "sha256").hex()
 
 
+def session_cookie(response, token, ttl):
+    response.set_cookie(
+        "oip",
+        token,
+        httponly=True,
+        samesite="strict",
+        secure=os.getenv("OIP_COOKIE_SECURE") == "1",
+        max_age=ttl,
+    )
+
+
 async def authenticate(apikey, required_scopes=None):
-    async with Session() as session:
-        uid = await session.scalar(
-            select(DeviceSession.user_id).where(
-                DeviceSession.token_hash == digest(apikey),
-                DeviceSession.expires > now(),
+    key = digest(apikey)
+    stamp = now()
+    async with Session.begin() as session:
+        row = (
+            await session.execute(
+                select(
+                    DeviceSession.user_id,
+                    DeviceSession.expires,
+                    DeviceSession.admin_at_login,
+                    User.is_admin,
+                )
+                .join(User, User.id == DeviceSession.user_id)
+                .where(DeviceSession.token_hash == key, DeviceSession.expires > stamp)
             )
-        )
-        if uid and (
-            not uid.startswith("guest-") or (guest_enabled() and guest_scope.get())
+        ).one_or_none()
+        if not row:
+            return None
+        uid, expires, admin, current = row
+        if admin != current:
+            # Also fail closed if an operator edited a role outside oip.admin.
+            await session.execute(
+                delete(DeviceSession).where(DeviceSession.token_hash == key)
+            )
+            return None
+        guest_user = uid.startswith("guest-")
+        if guest_user and not (guest_enabled() and guest_scope.get()):
+            return None
+        outbox = renewal.get()
+        until = stamp + timedelta(seconds=MEMBER_TTL)
+        if (
+            not guest_user
+            and not admin
+            and outbox is not None
+            and expires <= until - RENEW_EVERY
         ):
-            return {"sub": uid, "session": digest(apikey)}
+            # Never insert a missing session, or shorten a concurrent renewal.
+            refreshed = await session.execute(
+                update(DeviceSession)
+                .where(
+                    DeviceSession.token_hash == key,
+                    DeviceSession.expires > stamp,
+                    DeviceSession.expires <= until - RENEW_EVERY,
+                    DeviceSession.admin_at_login.is_(False),
+                )
+                .values(expires=until)
+            )
+            if refreshed.rowcount:
+                cookie = Response()
+                session_cookie(cookie, apikey, MEMBER_TTL)
+                outbox.append(cookie.headers["set-cookie"].encode("latin1"))
+        return {"sub": uid, "session": key}
 
 
 def profile(account):
@@ -96,23 +152,19 @@ async def grant(session, account, response):
     token = secrets.token_urlsafe(32)
     await session.flush()
     await issue_credits(session, account.id)
-    ttl = lifetime * TRIAL_DAYS if account.id.startswith("guest-") else lifetime
+    ttl = DAY if account.is_admin else MEMBER_TTL
+    if account.id.startswith("guest-"):
+        ttl = TRIAL_DAYS * DAY
     await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
     session.add(
         DeviceSession(
             user_id=account.id,
             token_hash=digest(token),
+            admin_at_login=account.is_admin,
             expires=now() + timedelta(seconds=ttl),
         )
     )
-    response.set_cookie(
-        "oip",
-        token,
-        httponly=True,
-        samesite="strict",
-        secure=os.getenv("OIP_COOKIE_SECURE") == "1",
-        max_age=ttl,
-    )
+    session_cookie(response, token, ttl)
     return response
 
 

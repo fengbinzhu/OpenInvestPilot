@@ -4,7 +4,7 @@ from oip.config import strategy_dir
 from oip.db import Job, Session, User, Version
 from oip.permissions import protected
 from sqlalchemy import select, update
-from test_api import client, register
+from test_api import client, register, relogin
 from test_locked_synthetic import CODE, NOTE, URL, install, no_model, safe
 
 
@@ -41,6 +41,7 @@ async def test_explicit_release_is_version_scoped_and_irreversible(
             await db.flush()
             jid = job.id
             assert await protected(db, CODE)
+        await relogin(admin, who)
 
         assert (await guest.post(release, json=confirm)).status_code == 401
         assert (await member.post(release, json=confirm)).status_code == 403

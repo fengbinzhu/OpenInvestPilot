@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from oip.config import ROOT
 from oip.db import Alert, DeviceSession, Project, User, engine, now
-from sqlalchemy import insert, select
+from sqlalchemy import DateTime, column, insert, select, table
 
 
 async def migrate(*args):
@@ -22,6 +22,10 @@ async def migrate(*args):
 
 async def test_account_upgrade_downgrade_upgrade():
     previous = "e71c3b5269af"
+    # Use only columns present on that historical revision, without ORM defaults.
+    old_sessions = table(
+        "sessions", column("token_hash"), column("user_id"), column("expires", DateTime)
+    )
     await migrate("downgrade", previous)
     try:
         async with engine.begin() as db:
@@ -32,7 +36,7 @@ async def test_account_upgrade_downgrade_upgrade():
                 )
             )
             await db.execute(
-                insert(DeviceSession).values(
+                insert(old_sessions).values(
                     token_hash="original",
                     user_id="prior",
                     expires=now() + timedelta(days=1),
@@ -60,7 +64,7 @@ async def test_account_upgrade_downgrade_upgrade():
                             User.password_hash,
                             User.alerts,
                         ),
-                        select(DeviceSession.__table__),
+                        select(old_sessions),
                         select(Alert.__table__),
                     )
                 ]
@@ -69,6 +73,13 @@ async def test_account_upgrade_downgrade_upgrade():
         await migrate("upgrade", "head")
         assert await existing() == before
         async with engine.begin() as db:
+            assert not (
+                await db.execute(
+                    select(DeviceSession.admin_at_login).filter_by(
+                        token_hash="original"
+                    )
+                )
+            ).scalar_one()
             fields = select(
                 User.email,
                 User.email_verified,

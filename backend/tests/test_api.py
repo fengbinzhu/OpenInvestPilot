@@ -33,6 +33,11 @@ async def register(c):
     return login
 
 
+async def relogin(browser, credentials):
+    """Fixture role changes now require an actual sign-in as the new role."""
+    assert (await browser.post("/api/auth/login", json=credentials)).status_code == 200
+
+
 async def test_edit_profile():
     url = "/api/strategies"
     async with client() as a, client() as b:

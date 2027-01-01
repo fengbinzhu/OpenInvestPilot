@@ -8,7 +8,7 @@ from oip.data.synthetic import generate
 from oip.db import Close, DailyLog, Paper, Session, User
 from oip.metrics import period
 from sqlalchemy import func, select, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 def day(d):
@@ -54,6 +54,7 @@ async def test_synthetic_daily(tmp_path, monkeypatch, example_investable):
                 .where(User.username == creds["username"])
                 .values(is_admin=True)
             )
+        await relogin(a, creds)
         assert (await create(a, trend["version_id"], day(1))).status_code == 400
         ids = []
         for v in (trend, rotation, rotation):
@@ -220,6 +221,7 @@ async def test_synthetic_daily(tmp_path, monkeypatch, example_investable):
                 .where(User.username == creds["username"])
                 .values(is_admin=True)
             )
+        await relogin(a, creds)
         assert (await a.patch(admin, json=fields)).status_code == 200
         assert (await guest.get(url + "rotation")).json()["profile_draft"]
         assert (await a.patch(admin, json={"oos_start": day(4)})).status_code == 200
@@ -255,6 +257,7 @@ async def test_failed_strategy_is_isolated(tmp_path, monkeypatch):
                 .where(User.username == creds["username"])
                 .values(is_admin=True)
             )
+        await relogin(a, creds)
         trend = (await a.get("/api/strategies/trend")).json()["version_id"]
         rotation = (await a.get("/api/strategies/rotation")).json()["version_id"]
         assert await process(end=day(10)) >= 1

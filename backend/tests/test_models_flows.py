@@ -24,7 +24,7 @@ from oip.api import chat
 from oip.api.handlers import authenticate
 from oip.db import AICall, Job, PlatformUse, Session, User
 from sqlalchemy import select, update
-from test_api import client, register
+from test_api import client, register, relogin
 from test_chat import GOOD, fenced, own, talk
 from test_evolve_synthetic import begin, quick
 
@@ -32,10 +32,11 @@ __all__ = ["model_service", "quick"]
 
 
 async def admin_user(c):
-    await register(c)
+    credentials = await register(c)
     ident = (await authenticate(c.cookies["oip"]))["sub"]
     async with Session.begin() as db:
         await db.execute(update(User).where(User.id == ident).values(is_admin=True))
+    await relogin(c, credentials)
 
 
 async def test_billing_through_chat_and_admin_api(model_service, monkeypatch):

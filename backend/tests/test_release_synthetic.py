@@ -7,7 +7,7 @@ from oip.config import ROOT
 from oip.db import AuthAttempt, Session, User
 from oip.runtime import validate
 from sqlalchemy import delete, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 @pytest.mark.parametrize(
@@ -131,7 +131,8 @@ async def test_auth_rate_limit(monkeypatch, route):
 async def test_feedback():
     path = "/api/feedback"
     async with client() as a, client() as b, client() as guest:
-        name = (await register(a))["username"]
+        credentials = await register(a)
+        name = credentials["username"]
         await register(b)
         item = {"kind": "idea", "text": " <b>More charts</b> "}
         assert (await guest.post(path, json=item)).status_code == 401
@@ -149,6 +150,7 @@ async def test_feedback():
             await db.execute(
                 update(User).where(User.username == name).values(is_admin=True)
             )
+        await relogin(a, credentials)
         assert (await b.post(path, json=item)).status_code == 201
         seen = (await a.get(path)).json()
         assert seen["all"] and len({x["author"] for x in seen["items"]}) == 2

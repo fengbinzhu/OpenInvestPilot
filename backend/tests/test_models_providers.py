@@ -22,7 +22,7 @@ from oip.ai import accounts, settings, streaming, transport
 from oip.api.handlers import authenticate
 from oip.db import AICall, ModelConnection, Session, User
 from sqlalchemy import select
-from test_api import client, register
+from test_api import client, register, relogin
 from test_chat import talk
 
 __all__ = ["model_service"]
@@ -244,7 +244,7 @@ async def test_only_owner_can_access_or_replace(model_service, monkeypatch, capl
     key = token()
     async with client() as c, client() as other:
         await register(c)
-        await register(other)
+        other_credentials = await register(other)
         item = await link(c, "openai", key)
         pick = choice(item)
         await choose(c, pick)
@@ -265,6 +265,7 @@ async def test_only_owner_can_access_or_replace(model_service, monkeypatch, capl
             ]:
                 with pytest.raises(settings.Denied):
                     accounts.unlock(stored.sealed, "connection", *binding)
+        await relogin(other, other_credentials)
         assert not (await other.get(MODELS)).json()["connections"]
         assert (
             await other.post(SELECT, json={**pick, "consent": True})
