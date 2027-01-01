@@ -118,7 +118,7 @@ tools/test-mail.sh preview-mail.env
 ./preview-start.sh
 ```
 
-预览 API 启动时运行 `/pan1/web/venv/bin/python -IB /pan1/web/tools/mail_tools.py preview-api`，只读取可选的 `/pan1/web/preview-mail.env` 中的 `OIP_MAIL_*` 与 `OIP_TURNSTILE_*`。文件缺失或模板为空时不启用邮件。主机工具由仓库 `deploy/host/` 安装到 `/pan1/web/tools/`，空模板为 `/pan1/web/preview-mail.env.example`。同步只覆盖七个邮件项，保留预览专用的 Turnstile 配置。没有从正式配置复制数据库、会话、Turnstile 或其他字段。任一邮件项缺失时原预览文件保持不变。重启后在预览登录框中点“注册”，收取验证码，设置密码和可选昵称，再用邮箱登录。
+预览 API 启动时，`ai_tools.py preview-api` 先加载预览模型配置，再调用 `/pan1/web/venv/bin/python -IB /pan1/web/tools/mail_tools.py preview-api`。邮件工具只读取可选的 `/pan1/web/preview-mail.env` 中的 `OIP_MAIL_*` 与 `OIP_TURNSTILE_*`。文件缺失或模板为空时不启用邮件。主机工具由仓库 `deploy/host/` 安装到 `/pan1/web/tools/`，空模板为 `/pan1/web/preview-mail.env.example`。同步只覆盖七个邮件项，保留预览专用的 Turnstile 配置。没有从正式配置复制数据库、会话、Turnstile 或其他字段。任一邮件项缺失时原预览文件保持不变。重启后在预览登录框中点“注册”，收取验证码，设置密码和可选昵称，再用邮箱登录。
 
 试发命令只确认 SMTP 接收，还需检查实际送达。收件服务商的一键退订要能访问公开 HTTPS 的 `/api/mail/unsubscribe`。仅此 POST 可省略 `X-OIP`。人机验证另在 Cloudflare 登记站点主机名，按[登录设置](sign-in.md)同时填写两项密钥，允许 API 和浏览器出站访问 HTTPS 443。
 
@@ -173,3 +173,40 @@ tools/test-mail.sh preview-mail.env
 首页 `/` 的用途和隐私链接、隐私说明 `/privacy` 及使用条款 `/terms` 无需登录，关闭脚本也能阅读。两份正文维护在 `web/privacy.html` 和 `web/terms.html`，每份都有中英文。站内旧链接 `/#Privacy` 与 `/#Terms` 读取同一份 HTML。修改正文后请按 `web/fonts/README.md` 更新中文字体。
 
 正式站启用后，可在 Google 登录审核中分别填写 `https://openinvestpilot.ai/`、`https://openinvestpilot.ai/privacy` 和 `https://openinvestpilot.ai/terms`。请用未登录浏览器关闭 JavaScript 检查页面，并核对反向代理返回 HTML 正文和 HTTP 200。Google 登录目前只请求 `openid`，关联身份只取 `sub`，不申请 Gmail 读取权限。第三方登录权限变更时需同步更新中英文说明并重新核验同意页。
+
+
+## 模型服务与预览
+
+平台服务使用 `OIP_AI_URL`、`OIP_AI_KEY` 和 `OIP_AI_MODEL`。三项一起留空可关闭平台服务。生产配置只接受 HTTPS。默认模型需在可选列表中，旧配置不加 `OIP_AI_MODELS` 仍只提供原默认模型。配置两个平台模型时，保留已有平台地址和密钥，在受限配置中设置以下非敏感字段。
+
+```dotenv
+OIP_AI_MODEL=glm-5.3-flash
+OIP_AI_MODELS=glm-5.3-flash,qwen4:35b
+OIP_AI_CREDITS_ENABLED=0
+OIP_AI_INITIAL_CREDITS=2000
+OIP_AI_TOKENS_PER_CREDIT=10
+OIP_AI_SITE_DAILY=0
+```
+
+额度保持关闭，待数值确认后再启用。关闭时 `OIP_AI_DAILY` 和 `OIP_EVOLVE_DAILY` 分别控制每人 24 小时消息和进化次数。全站每日上限与额度开关相互独立，`0` 表示不限。API 和进化服务需使用相同的模型配置。Compose 只向这两项服务提供模型凭据。策略计算进程不接收这些变量。服务切换前在备份副本检查迁移，详见[备份与恢复](operations.md#备份与恢复)。
+
+个人模型需要独立的 `OIP_AI_VAULT_KEY`，使用随机生成的 32 字节主密钥，按 Base64URL 或 64 位十六进制编码保存。此项留空时仅关闭个人连接。不可复用会话或平台密钥。主密钥与数据库、备份包分开托管，丢失后用户必须重新填写个人密钥或重新授权。不要把配置文件加入策略备份，不要打印 Compose 的完整解析结果。
+
+开放个人连接需允许 API 和进化服务出站 HTTPS 443。固定服务商包括 OpenAI、OpenRouter、Anthropic 和 Kimi 的两个独立站点。自定义接口只允许已验证的公网 HTTPS 地址。应在出站防火墙继续禁止访问本机、内网和云元数据服务。OpenRouter 授权使用 `OIP_PUBLIC_URL` 拼接 `/api/ai/openrouter/callback`，入口域名必须与外部访问域名一致。回调只处理模型授权，不能登录网站。保持访问日志只记录路径，不记录查询串、请求体或授权头。
+
+### 主机工具
+
+从审查过的版本安装 `deploy/host/check-env.py`、`deploy/host/ai_tools.py`、`deploy/host/generate-ai-vault.sh`、`deploy/host/sync-preview-ai.sh` 和 `deploy/host/preview-service.sh` 到 `/pan1/web/tools/`。同时将 `backend/oip/ai/settings.py` 复制为 `/pan1/web/tools/ai_settings.py`，使主机检查器与运行时使用同一套规则。现有的邮件工具仍需保留。
+
+以下命令由配置持有人在停止编辑正式配置后按需执行。两份配置文件必须归当前用户所有且权限为 `600`。检查器和工具不执行配置文本，含 `$`、`#` 或单引号的值按邮件配置章节所述规则引用。生成工具只补空缺的主密钥，已有非空值绝不覆盖。同步工具只读取允许的模型项，首次生成预览专用的独立主密钥，后续保留。平台三项不完整、已有文件权限错误或主密钥相同时停止同步。
+
+```sh
+cd /pan1/web
+./tools/generate-ai-vault.sh
+./tools/check-env.py
+./tools/sync-preview-ai.sh
+./preview-stop.sh
+./preview-start.sh
+```
+
+预览 API 和本地进化工作进程分别运行 `ai_tools.py preview-api` 与 `ai_tools.py preview-worker`。两者只读取 `/pan1/web/preview-ai.env`，文件不存在时清空继承的模型变量，正常启动并关闭 AI。同步后，平台调用会使用同一上游服务的配额，预览的数据库计数独立。重启后使用注册账号在账户的“模型”页确认选择，参见[模型配置与计费](ai-chat.md#配置)。

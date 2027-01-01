@@ -4,6 +4,7 @@
 import hashlib
 import os
 import re
+import runpy
 import ssl
 import stat
 import sys
@@ -41,13 +42,24 @@ GROUPS = {
     ),
     "Turnstile": ("OIP_TURNSTILE_SITE", "OIP_TURNSTILE_SECRET"),
     "AI": ("OIP_AI_URL", "OIP_AI_MODEL", "OIP_AI_KEY"),
+    "AI 选项": (
+        "OIP_AI_MODELS",
+        "OIP_AI_VAULT_KEY",
+        "OIP_AI_CREDITS_ENABLED",
+        "OIP_AI_INITIAL_CREDITS",
+        "OIP_AI_TOKENS_PER_CREDIT",
+        "OIP_AI_SITE_DAILY",
+        "OIP_AI_DAILY",
+        "OIP_EVOLVE_DAILY",
+        "OIP_EVOLVE_EFFORT",
+    ),
     "Google 登录": ("OIP_GOOGLE_ID", "OIP_GOOGLE_SECRET"),
 }
-OPTIONAL = {"邮件", "Turnstile", "AI", "Google 登录"}
+OPTIONAL = {"邮件", "Turnstile", "AI", "AI 选项", "Google 登录"}
 EMPTY, OK, BAD = "未填", "已填", "格式不对"
 
 
-def parse(path, *, literals=None):
+def parse(path, *, literals=None, original=None):
     """Read one restricted file, preserving original literals for safe subsets."""
     with os.fdopen(
         os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
@@ -65,6 +77,8 @@ def parse(path, *, literals=None):
         after = os.fstat(stream.fileno())
         if len(content) != info.st_size or info.st_mtime_ns != after.st_mtime_ns:
             raise ValueError
+    if original is not None:
+        original.extend(content)
     allowed = {key for group in GROUPS.values() for key in group}
     env = {}
     for raw in content.decode("utf-8").splitlines():
@@ -130,6 +144,27 @@ def ca_file(value, base):
     return context.cert_store_stats()["x509_ca"] > 0
 
 
+def ai_settings():
+    # The installed standalone checker uses a vetted local copy of the
+    # dependency-free runtime validator. Never import the working tree there.
+    folder = Path(__file__).resolve().parent
+    source = folder / "ai_settings.py"
+    if folder.name == "host":
+        source = folder.parents[1] / "backend" / "oip" / "ai" / "settings.py"
+    return runpy.run_path(str(source))
+
+
+def validate_ai(env):
+    ai_settings()["validate"](env)
+    if env.get("OIP_AI_URL") and urlsplit(env["OIP_AI_URL"]).scheme != "https":
+        raise ValueError
+    if env.get("OIP_EVOLVE_EFFORT") not in (None, "", "low", "medium", "high"):
+        raise ValueError
+    for key in ("OIP_AI_DAILY", "OIP_EVOLVE_DAILY"):
+        if env.get(key) and not number(env[key], 2**31 - 1):
+            raise ValueError
+
+
 def valid(group, values, env, base):
     if group == "正式站":
         return all(env[k] == v for k, v in FIXED.items())
@@ -177,19 +212,11 @@ def valid(group, values, env, base):
             and security in {"", "starttls", "ssl"}
             and number(daily or "400", 2**31 - 1)
         )
+    if group in {"AI", "AI 选项"}:
+        validate_ai(env)
+        return True
     if any(re.search(r"\s", token) for token in values):
         return False
-    if group == "AI":
-        url = urlsplit(values[0])
-        return (
-            url.scheme == "https"
-            and url.hostname
-            and not url.username
-            and not url.password
-            and url.port != 0
-            and not url.query
-            and not url.fragment
-        )
     if group == "Turnstile":
         return all(
             re.fullmatch(r"[\w.-]{8,512}", token, flags=re.ASCII)
@@ -218,7 +245,7 @@ def check(base):
             states[name] = EMPTY
             continue
         try:
-            complete = all(values) or name == "邮件"
+            complete = all(values) or name in {"邮件", "AI 选项"}
             states[name] = OK if complete and valid(name, values, env, base) else BAD
         except (OSError, ValueError, KeyError, RuntimeError):
             states[name] = BAD

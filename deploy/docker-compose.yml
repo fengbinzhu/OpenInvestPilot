@@ -104,6 +104,18 @@ x-mail: &mail
   OIP_MAIL_PASSWORD: ${OIP_MAIL_PASSWORD:-}
   OIP_MAIL_FROM: ${OIP_MAIL_FROM:-}
   OIP_MAIL_DAILY: ${OIP_MAIL_DAILY:-400}
+# Only the API and evolution scheduler may contact model providers.
+x-ai: &ai
+  OIP_AI_URL: ${OIP_AI_URL:-}
+  OIP_AI_KEY: ${OIP_AI_KEY:-}
+  OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+  OIP_AI_MODELS: ${OIP_AI_MODELS:-}
+  OIP_AI_VAULT_KEY: ${OIP_AI_VAULT_KEY:-}
+  OIP_AI_CREDITS_ENABLED: "${OIP_AI_CREDITS_ENABLED:-0}"
+  OIP_AI_INITIAL_CREDITS: ${OIP_AI_INITIAL_CREDITS:-2000}
+  OIP_AI_TOKENS_PER_CREDIT: ${OIP_AI_TOKENS_PER_CREDIT:-10}
+  OIP_AI_SITE_DAILY: ${OIP_AI_SITE_DAILY:-0}
+
 x-probe: &probe
   interval: 5s
   timeout: 4s
@@ -231,7 +243,7 @@ services:
     restart: unless-stopped
     networks: [private,front]
     environment:
-      <<: [*env, *mail]
+      <<: [*env, *mail, *ai]
       OIP_TURNSTILE_SITE: ${OIP_TURNSTILE_SITE:-}
       OIP_TURNSTILE_SECRET: ${OIP_TURNSTILE_SECRET:-}
       OIP_CHART_DIR: /charts
@@ -241,9 +253,6 @@ services:
       # Anonymous, disk-backed scratch files for offline transfer commands.
       OIP_TRANSFER_DIR: /logs
       OIP_MEDIA_TOTAL_MB: ${OIP_MEDIA_TOTAL_MB:-5120}
-      OIP_AI_URL: ${OIP_AI_URL:-}
-      OIP_AI_KEY: ${OIP_AI_KEY:-}
-      OIP_AI_MODEL: ${OIP_AI_MODEL:-}
       OIP_AI_DAILY: ${OIP_AI_DAILY:-100}
       OIP_EVOLVE_DAILY: ${OIP_EVOLVE_DAILY:-3}
       OIP_GOOGLE_ID: ${OIP_GOOGLE_ID:-}
@@ -294,10 +303,8 @@ services:
     # Needs a way out to the model service. Generated code still runs in `worker`.
     networks: [private, front]
     environment:
-      <<: *env
-      OIP_AI_URL: ${OIP_AI_URL:-}
-      OIP_AI_KEY: ${OIP_AI_KEY:-}
-      OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+      <<: [*env, *ai]
+      OIP_PUBLIC_URL: ${OIP_PUBLIC_URL:-}
       OIP_EVOLVE_EFFORT: ${OIP_EVOLVE_EFFORT:-}
     command: ["python","-m","oip.evolve"]
     healthcheck:
