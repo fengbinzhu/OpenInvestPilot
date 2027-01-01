@@ -65,7 +65,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--refresh-oos",
         action="store_true",
-        help="Update installed official results without importing code",
+        help="Refresh official metadata, library folders and results without importing code",
     )
     args = parser.parse_args()
     if args.refresh_oos and (args.source or args.fixtures or args.check):

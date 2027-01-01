@@ -98,7 +98,8 @@ function plainProfile(v){
     <div class="chips">${more('how_it_works','layers')}${more('highlights','shield')}
      ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.map(tagLabel).join(' · '))):''}
      ${v.oos_start?tip('clock',metricHint('oos'),'chip',esc(v.oos_start)):''}</div>
-    <p class="aboutText" hidden></p></div>
+    <p class="aboutText" hidden></p>
+    ${feed.admin&&v.official&&v.library_path?`<p class="libraryPath muted">${tr('Strategy folder','策略目录')} <code>${esc(v.library_path)}</code></p>`:''}</div>
   ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
     ${Object.entries(fields).map(([k,label],i)=>`<label>${label}<textarea rows="2" maxlength="${[500,3000,1500][i]}" name="${k}">${esc(v[k])}</textarea></label>`).join('')}
     <button class="dark">${tr('Save','保存')}</button></form></details>`}`;

@@ -456,6 +456,8 @@ function backendAction(fn,to=location.hash){
 // Check the current role again when returning to an open editor. Never restore a
 // protected draft to a browser which has since lost access.
 function dropPrivateCode(){
+  document.querySelectorAll('.libraryPath').forEach(el=>el.remove());
+  for(const entry of pilotCatalog)delete entry.library_path;
   ws.reply?.abort();ws=newStudio();
   if($('studio'))$('app').textContent='';
   if($('versionChoice'))$('modal').close();
@@ -465,11 +467,11 @@ async function refreshRole(){
   try{
     const next=await api('/daily');
     if(!next.admin&&feed?.admin){feed=next;dropPrivateCode();render()}
-  }catch{if(ws.v?.locked){dropPrivateCode();render()}}
+  }catch{if(ws.v?.locked||document.querySelector('.libraryPath')){dropPrivateCode();render()}}
 }
 window.addEventListener('focus',refreshRole);
 window.addEventListener('pageshow',e=>{if(e.persisted)refreshRole()});
-setInterval(()=>{if(!document.hidden&&ws.v?.locked)refreshRole()},15000);
+setInterval(()=>{if(!document.hidden&&(ws.v?.locked||document.querySelector('.libraryPath')))refreshRole()},15000);
 async function trialAction(fn){
   const login=()=>backendAction(async()=>{
     if(page!=='Studio')await render();

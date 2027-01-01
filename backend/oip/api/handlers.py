@@ -361,6 +361,8 @@ async def describe_all(session, user, pairs, *, revisions=None, signals=False):
             item["next_rebalance"] = schedule.get(
                 (version.market, version.rebalance_frequency)
             )
+        if project.official and viewer and viewer.is_admin and version.library_path:
+            item["library_path"] = version.library_path
         items.append(item)
     return items
 

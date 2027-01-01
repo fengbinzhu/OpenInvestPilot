@@ -50,9 +50,10 @@ def discover():
     return found
 
 
-def stage_library(temp):
+def stage_library(temp, sources=None):
     staged = []
-    for key, item in discover().items():
+    files = discover() if sources is None else sources
+    for key, item in files.items():
         listing = CATALOG[key]
         directory = temp / key
         directory.mkdir()
@@ -107,6 +108,14 @@ def refresh_listing(version, listing):
             version.tags = listing.tags
 
 
+def update_metadata(version, source):
+    listing = CATALOG[version.strategy_id]
+    refresh_listing(version, listing)
+    version.signal_type = listing.signal_type
+    # Never store the temporary install directory, filename, or a supplied profile value.
+    version.library_path = str(source.parent.resolve())
+
+
 async def apply_boundary(db, version):
     from oip.series import republish_boundary
 
@@ -119,6 +128,7 @@ async def refresh_boundaries():
     from oip.api.handlers import visible
     from oip.db import Project, Session
 
+    sources = await asyncio.to_thread(discover)
     async with Session.begin() as db:
         rows = (
             await db.execute(
@@ -131,7 +141,7 @@ async def refresh_boundaries():
             raise ValueError("Expected the complete, installed official catalogue")
         changes = 0
         for _, version in rows:
-            refresh_listing(version, CATALOG[version.strategy_id])
+            update_metadata(version, sources[version.strategy_id])
             changes += await apply_boundary(db, version)
         return changes
 
@@ -154,7 +164,8 @@ async def seed_library():
     await asyncio.to_thread(lock.acquire, timeout=120)
     try:
         with TemporaryDirectory(prefix="oip-import-") as tmp:
-            staged = await asyncio.to_thread(stage_library, Path(tmp))
+            sources = await asyncio.to_thread(discover)
+            staged = await asyncio.to_thread(stage_library, Path(tmp), sources)
             async with Session.begin() as db:
                 # Historical versions, jobs, shared closes and investments remain intact.
                 await db.execute(
@@ -178,8 +189,7 @@ async def seed_library():
                     project, version = await create(
                         db, directory, meta["name"], meta["pool"], {}, {}
                     )
-                    refresh_listing(version, CATALOG[directory.name])
-                    version.signal_type = CATALOG[directory.name].signal_type
+                    update_metadata(version, sources[directory.name])
                     project.code_public = False
                     project.withdrawn = False
                     version.locked = True

@@ -177,19 +177,19 @@ services:
       - *etf-names
       - type: bind
         source: /pan1/AShare/strategy/library
-        target: /source/AShare/strategy/library
+        target: /pan1/AShare/strategy/library
         read_only: true
         bind: {create_host_path: false}
       - type: bind
         source: /pan1/AShareETF/strategy/library
-        target: /source/AShareETF/strategy/library
+        target: /pan1/AShareETF/strategy/library
         read_only: true
         bind: {create_host_path: false}
     networks: [private]
     <<: *app
     environment:
       <<: *env
-      OIP_LIBRARY_ROOT: /source
+      OIP_LIBRARY_ROOT: /pan1
       OIP_DB_USER: oip_migrate
       OIP_DB_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?set MYSQL_MIGRATE_PASSWORD}
     depends_on:

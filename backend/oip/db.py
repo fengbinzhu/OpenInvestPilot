@@ -143,6 +143,7 @@ class Version(Base):
     edit_regions: Mapped[list | None]  # Unused since whole files became editable
     kind: Mapped[str | None]
     signal_type: Mapped[str | None] = mapped_column(String(16))
+    library_path: Mapped[str | None] = mapped_column(String(1024))
     code_ref: Mapped[str] = mapped_column(String(200))
     digest: Mapped[str]
     pool: Mapped[list]

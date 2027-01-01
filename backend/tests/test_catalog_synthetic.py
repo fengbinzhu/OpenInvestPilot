@@ -69,6 +69,7 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         assert sum(v.signal_type == "cross_sectional" for v in versions) == 27
         assert all(v.kind == "cross" and not v.pool for v in versions)
         by_id = {v.strategy_id: v for v in versions}
+        assert all(by_id[f.parent.name].library_path == str(f.parent) for f in files)
         assert by_id[changed].summary == CATALOG[changed].summary
         assert by_id[changed].tags == CATALOG[changed].tags
         assert by_id[edited].summary == "Custom text"
@@ -90,11 +91,14 @@ async def test_idempotent_refresh_and_legacy_history(tmp_path, monkeypatch):
         legacy.oos_start = date(2023, 10, 1)
         for v in await db.scalars(select(Version).where(Version.locked)):
             v.oos_start = None
+            v.library_path = None
     assert await refresh_boundaries() == 0  # No closes published yet.
     async with Session() as db:
         assert (await db.get(Version, old_id)).oos_start == date(2023, 10, 1)
         assert all(
             v.oos_start == date(2026, 1, 1)
+            and v.library_path
+            == str(root / v.market / "strategy/library" / v.strategy_id)
             for v in await db.scalars(select(Version).where(Version.locked))
         )
     visible = await strategies()
@@ -197,3 +201,67 @@ def test_scope_uses_definition_only():
     assert signal_type([]) is None
     assert signal_type(["sh.510500"]) == "time_series"
     assert signal_type(["sh.510500", "sh.510300"]) == "cross_sectional"
+
+
+async def test_library_folder_requires_current_admin_role(tmp_path, monkeypatch):
+    from oip.db import User
+    from sqlalchemy import update
+    from test_api import client, register
+
+    root = tmp_path / "fixture-server"
+    monkeypatch.setenv("OIP_GUEST_ENABLED", "1")
+    monkeypatch.setenv("OIP_LIBRARY_ROOT", str(root))
+    monkeypatch.setenv("OIP_STRATEGY_DIR", str(tmp_path / "installed"))
+    for key, item in CATALOG.items():
+        folder = root / item.market / "strategy/library" / key
+        folder.mkdir(parents=True)
+        (folder / "strategy.py").write_text(EXAMPLE)
+    await seed_library()
+    url = "/api/strategies"
+    detail = url + "/chinext_1d"
+    location = str(root / "AShare/strategy/library/chinext_1d")
+
+    async def hide(c, headers):
+        for route in (url, detail, url + "?signals=true"):
+            response = await c.get(route, headers=headers)
+            assert response.status_code == 200
+            assert (
+                "library_path" not in response.text and str(root) not in response.text
+            )
+
+    async with (
+        client() as anon,
+        client() as guest,
+        client() as member,
+        client() as admin,
+    ):
+        who = await register(admin)
+        await register(member)
+        assert (await guest.post("/api/auth/guest")).status_code == 201
+
+        async def role(enabled):
+            async with Session.begin() as db:
+                await db.execute(
+                    update(User)
+                    .where(User.username == who["username"])
+                    .values(is_admin=enabled)
+                )
+
+        await role(True)
+        listing = await admin.get(url)
+        etag = {"If-None-Match": listing.headers["etag"]}
+        assert len(listing.json()) == 28
+        assert all(v["library_path"].endswith("/" + v["id"]) for v in listing.json())
+        assert (await admin.get(detail)).json()["library_path"] == location
+        assert (await admin.get(url, headers=etag)).status_code == 304
+        for visitor in (anon, guest, member):
+            await hide(visitor, etag)
+        copy = await admin.post(detail + "/copy")
+        assert copy.status_code == 201
+        assert "library_path" not in copy.text
+        assert (
+            "library_path"
+            not in (await admin.get(url + "/" + copy.json()["id"])).json()
+        )
+        await role(False)
+        await hide(admin, etag)

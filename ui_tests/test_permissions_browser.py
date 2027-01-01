@@ -210,15 +210,24 @@ def test_official_release_confirmation(site, browser_page, workspace):
     url, _ = site
     page = browser_page
     lock(workspace)
+    folder = str(workspace / "strategy/library/trend")
+    with sqlite3.connect(workspace / "synthetic.db") as conn:
+        conn.execute(
+            "UPDATE strategy_versions SET library_path=? WHERE strategy_id='trend'",
+            (folder,),
+        )
     name = register(page, url)
     page.goto(url + "/#A-Shares/trend")
     expect(page.locator("#navPlot")).to_be_visible()
     toggle = page.locator("#releaseSource")
     expect(toggle).to_have_count(0)
+    path = page.locator(".libraryPath code")
+    expect(path).to_have_count(0)
     role(workspace, name, True)
     page.reload()
     page.locator("details.editor summary").click()
     expect(toggle).not_to_be_checked()
+    expect(path).to_have_text(folder)
     questions = []
 
     def decide(dialog):
@@ -236,6 +245,8 @@ def test_official_release_confirmation(site, browser_page, workspace):
     expect(toggle).to_be_checked()
     expect(toggle).to_be_disabled()
     role(workspace, name, False)
+    page.evaluate("refreshRole()")
+    expect(path).to_have_count(0)
     page.reload()
     expect(page.locator('[aria-label="Make private copy"]').first).to_be_visible()
     expect(toggle).to_have_count(0)

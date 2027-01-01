@@ -1886,6 +1886,7 @@ html[data-theme=dark]{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#
  #pilotRows .strategyBadges span{font-size:var(--fs-xs);padding:1px 7px}
 }
 
+.libraryPath code{overflow-wrap:anywhere;user-select:all}
 .scopeLabel,.cadenceLabel[data-tip]{cursor:help;border-radius:5px}
 .exploreTools,#pilotFilters{display:flex;align-items:center;gap:9px;flex-wrap:nowrap}
 .exploreTools .field{min-width:0;flex:1 1 340px;max-width:440px}
