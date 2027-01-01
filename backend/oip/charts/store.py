@@ -223,9 +223,11 @@ def current(directory, asof, *, probe=False):
     raise ChartError("No usable publication")
 
 
-def activate(directory, data, prior=None):
+def activate(directory, data, prior=None, *, prepare=None):
     digest = atomic(directory, encode(data))
-    catalog(directory, digest)
+    staged = catalog(directory, digest)
+    if prepare:
+        prepare(staged)
     sync_directory(directory)
     if prior != digest:
         atomic(directory, encode({"active": digest, "previous": prior}), pointer=True)

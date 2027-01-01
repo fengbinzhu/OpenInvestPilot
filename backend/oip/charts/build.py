@@ -14,7 +14,7 @@ from filelock import FileLock
 from oip.data import feeds
 from oip.engine.bundle import MARKETS
 
-from . import INTERVALS, START, ChartError, chart_dir, store
+from . import INTERVALS, START, ChartError, chart_dir, overview, projections, store
 from .feed import Feed
 from .warmup import seed
 
@@ -110,7 +110,7 @@ def append(directory, feed, old):
     }
 
 
-def build(directory, asof, *, rebuild=False):
+def build(directory, asof, *, rebuild=False, refresh_overview=False):
     if date.fromisoformat(asof).isoformat() != asof or asof < START:
         raise ChartError("No sessions since chart inception")
     directory = Path(directory).resolve()
@@ -126,7 +126,10 @@ def build(directory, asof, *, rebuild=False):
             if baseline["asof"] > asof:
                 raise ChartError("Publication cannot move backwards")
             if baseline["asof"] == asof:
-                return {"asof": asof, "changed": False}
+                attached = overview.prepare(directory, baseline, force=refresh_overview)
+                if attached:
+                    projections.prune(directory / "overview")
+                return {"asof": asof, "changed": False, "overview": attached}
         start = time.monotonic()
         markers = feeds.read_feeds()
         data = {"format": store.FORMAT, "asof": asof, "markets": {}}
@@ -150,7 +153,15 @@ def build(directory, asof, *, rebuild=False):
             del feed
         if feeds.read_feeds() != markers:
             raise ChartError("Input changed while building")
-        store.activate(directory, data, prior)
+
+        def prepare(staged):
+            previous = baseline or (store.catalog(directory, prior) if prior else None)
+            overview.prepare(directory, staged, previous, force=True)
+            if feeds.read_feeds() != markers:
+                raise ChartError("Market input changed while staging")
+
+        store.activate(directory, data, prior, prepare=prepare)
+        projections.prune(directory / "overview")
         return {
             "asof": asof,
             "changed": True,
@@ -175,6 +186,11 @@ async def main():
     parser.add_argument("--through", type=date.fromisoformat)
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument(
+        "--refresh-overview",
+        action="store_true",
+        help="Refresh derived market fields without rebuilding any price block",
+    )
     args = parser.parse_args()
     directory = chart_dir()
     try:
@@ -192,9 +208,22 @@ async def main():
             raise SystemExit("Published chart data is behind")
         for venue in data["markets"].values():
             store.check_files(directory, venue, full=True)
+        _, doc = projections.find(directory / "overview", data)
+        if not doc or not overview.ready(directory / "overview", doc, data):
+            raise SystemExit("Market overview is not current")
         print("Charts verified", through)
     else:
-        print(json.dumps(build(directory, through, rebuild=args.rebuild)), flush=True)
+        print(
+            json.dumps(
+                build(
+                    directory,
+                    through,
+                    rebuild=args.rebuild,
+                    refresh_overview=args.refresh_overview,
+                )
+            ),
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

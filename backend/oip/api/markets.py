@@ -4,8 +4,8 @@ import asyncio
 from functools import lru_cache
 
 from oip.api.previews import conditional
-from oip.charts import INTERVALS, chart_dir
-from oip.data.securities import names_stamp
+from oip.charts import INTERVALS, TRENDS, chart_dir
+from oip.data.securities import lookup, names_stamp
 from oip.db import DailyState, Session
 
 
@@ -16,23 +16,49 @@ async def watermark():
 
 
 @lru_cache(maxsize=64)
-def series_page(directory, revision, symbol, interval, before, limit, labels):
-    from oip.charts import series, store
+def series_page(
+    directory, revision, symbol, interval, before, limit, labels, projection
+):
+    from oip.charts import projections, series, store, timeline
 
     data = store.catalog(directory, revision)
-    return series.history(directory, data, symbol, interval, before, limit)
+    doc = (
+        projections.document(directory / "overview", projection) if projection else None
+    )
+    if interval in TRENDS:
+        market, venue = series.find_market(data, symbol)
+        result = {
+            "market": market,
+            "interval": interval,
+            "revision": revision,
+            "asof": data["asof"],
+            "quote": series.public_quote(
+                data["asof"], venue["quotes_by_symbol"][symbol], lookup(market)
+            ),
+            "sessions": timeline.sessions(
+                directory, data, doc, market, symbol, interval
+            ),
+            "before": None,
+        }
+    else:
+        result = series.history(directory, data, symbol, interval, before, limit)
+    if doc:
+        result["stats"] = doc["quotes"].get(symbol, {})
+    return result
 
 
 def load(directory, asof, *, search=None, bars=None):
-    from oip.charts import series, store
+    from oip.charts import projections, series, store
 
     data = store.current(directory, asof)
+    projection, doc = projections.find(directory / "overview", data)
     if search:
-        return series.quote_page(data, *search)
+        return series.quote_page(data, *search, overview=doc)
     try:
-        return series_page(directory, data["revision"], *bars, names_stamp())
+        return series_page(
+            directory, data["revision"], *bars, names_stamp(), projection
+        )
     except (OSError, ValueError):
-        # A file could have become unreadable since the catalog was loaded.
         references = store.pointer(directory)
         previous = references.get("previous")
         if not previous or references.get("active") != data["revision"]:
@@ -40,7 +66,8 @@ def load(directory, asof, *, search=None, bars=None):
         fallback = store.catalog(directory, previous)
         if fallback["asof"] > asof:
             raise
-        return series_page(directory, previous, *bars, names_stamp())
+        projection, _ = projections.find(directory / "overview", fallback)
+        return series_page(directory, previous, *bars, names_stamp(), projection)
 
 
 async def response(user, **params):
@@ -60,14 +87,22 @@ async def response(user, **params):
 
 
 async def instruments(
-    market="AShare", q="", offset=0, limit=40, fallback=False, user=None
+    market="AShare", q="", offset=0, limit=40, fallback=False, industry=None, user=None
 ):
-    return await response(user, search=(market, q, offset, limit, fallback))
+    if industry is not None and market != "AShare":
+        return {"detail": "Industry filter requires A-shares"}, 400
+    return await response(user, search=(market, q, offset, limit, fallback, industry))
 
 
 async def bars(symbol, interval="1d", limit=480, before=None, user=None):
     from oip.charts.series import cursor
 
+    if interval in TRENDS:
+        if before is not None:
+            return {"detail": "Intraday views do not paginate"}, 400
+        return await response(
+            user, bars=(symbol.upper(), interval, None, TRENDS[interval])
+        )
     if interval not in INTERVALS:
         return {"detail": "Unsupported market interval"}, 400
     try:

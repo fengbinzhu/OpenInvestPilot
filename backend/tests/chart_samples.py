@@ -41,9 +41,9 @@ def sample_feed(root, market):
     instruments = len(names)
     basic = "etf_basic.csv" if etf else "stock_basic.csv"
     (raw / basic).write_text(
-        "symbol,name,list_date,delist_date\n"
+        "symbol,name,list_date,delist_date,index_name\n"
         + "".join(
-            f"{code},{labels[i]},{DAY if i == 2 else days[0]},{'2026-01-05' if i == 3 else ''}\n"
+            f"{code},{labels[i]},{DAY if i == 2 else days[0]},{'2026-01-05' if i == 3 else ''},{'沪深300' if etf else ''}\n"
             for i, code in enumerate(names)
         )
     )
@@ -88,6 +88,35 @@ def sample_feed(root, market):
         put("dailyK_adjusted/" + k, close + delta)
         put("1minK_adjusted/" + k, minute + delta)
     put("1minK_adjusted/volume", volume)
+    put("1minK_adjusted/amount", minute * volume)
+    put("dailyK_adjusted/technical/volume_ratio_5", np.full_like(close, 0.77))
+    if etf:
+        for name, number in [
+            ("NAV", 4.0647),
+            ("discount_rate", 0.0566),
+            ("total_assets", 292049457944.19),
+        ]:
+            put("dailyK_adjusted/fund/" + name, np.full_like(close, number))
+    else:
+        for name, number in [
+            ("PE_TTM", 68.442),
+            ("PB", 4.57),
+            ("dividend_yield_TTM", 0.38),
+            ("total_MV", 14903381236),
+            ("float_MV", 14352431799),
+        ]:
+            values = np.full_like(close, number)
+            if name == "PE_TTM":
+                values[:, 1] = np.nan
+                values[:, 2] = -1
+                values[:, 4] = np.arange(n)
+            put("dailyK_adjusted/valuation/" + name, values)
+        industry = np.full_like(close, 71, dtype=np.int16)
+        industry[:, 3] = -1
+        put("industry/SW_L2", industry)
+        (cache / "industry/SW_code.csv").write_text(
+            "level,code,name\nL1,71,一级\nL2,71,汽车零部件\n"
+        )
     put("dailyK_adjusted/volume", np.full_like(close, 25000))
     put("dailyK_adjusted/amount", close * 25000)
     folder = "fund" if etf else "capital"

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 START = "2026-01-01"
+TRENDS = {"intraday": 1, "5d": 5}
 MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 INTERVALS = (*MINUTES, "1d", "1w", "1M")
 # Reserved for longer sessions. It is intentionally absent from INTERVALS.
