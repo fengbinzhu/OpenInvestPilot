@@ -19,7 +19,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from oip.config import email_address, mail_enabled, secret
+from oip.config import email_address, mail_enabled, secret, simulated_email
 from oip.db import (
     MailCode,
     MailQuota,
@@ -207,7 +207,18 @@ def digest_message(account, row):
     return msg
 
 
+def undeliverable(msg):
+    return any(
+        simulated_email(address.addr_spec)
+        for key in ("To", "Cc", "Bcc")
+        for header in msg.get_all(key, [])
+        for address in header.addresses
+    )
+
+
 def smtp(msg):
+    if undeliverable(msg):
+        raise ValueError("Reserved mailbox")
     mode = os.getenv("OIP_MAIL_SECURITY", "starttls")
     options = {
         "host": os.environ["OIP_MAIL_HOST"],
@@ -233,6 +244,8 @@ def smtp(msg):
 async def deliver(msg):
     """Never log SMTP replies, addresses, credentials or message bodies."""
     try:
+        if undeliverable(msg):
+            return "skipped"
         await asyncio.to_thread(smtp, msg)
         return "sent"
     except smtplib.SMTPRecipientsRefused as exc:
@@ -249,6 +262,8 @@ async def deliver(msg):
 async def notify(to, kind, language, code=None):
     """Run after the HTTP response. The caller reserved one delivery before commit."""
     try:
+        if simulated_email(to):
+            return
         status = await deliver(account_message(to, kind, language, code))
         if status != "sent":
             log.warning("Account mail delivery failed (%s)", status)
@@ -270,7 +285,9 @@ async def claim():
         if not row:
             return None
         account = await db.get(User, row.owner)
-        if not (account.email and account.email_verified and account.mail_subscription):
+        if simulated_email(account.email) or not (
+            account.email and account.email_verified and account.mail_subscription
+        ):
             row.due, row.lease, row.status = None, None, "skipped"
         elif row.attempts > len(RETRIES):
             row.due, row.lease, row.status = None, None, "failed"

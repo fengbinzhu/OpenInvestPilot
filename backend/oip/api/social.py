@@ -27,7 +27,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from oip import mail
 from oip.api.handlers import grant, missing
-from oip.config import email_address, mail_enabled, secret
+from oip.config import email_address, mail_enabled, reserved_email, secret
 from oip.db import DeviceSession, Identity, Session, User, now
 from oip.people import add_member, automatic, new_username, registration_open
 
@@ -282,6 +282,8 @@ def login_claims(provider, token):
         email = email_address(token["email"])
     except ValueError:
         return Login(subject)
+    if reserved_email(email):
+        return Login(subject)
     domain = email.rsplit("@", 1)[-1]
     hd = token.get("hd")
     hosted = isinstance(hd, str) and bool(hd.strip())
@@ -357,6 +359,8 @@ async def settle(flow, identity):
     """Serialize mailbox decisions with verified registration and address changes."""
     provider = flow["provider"]
     google = provider == "google"
+    if google and reserved_email(identity.email):
+        identity = Login(identity.subject)
     async with Session.begin() as db:
         # This must be the first statement, before taking a MySQL read snapshot.
         # It also obtains SQLite's write lock. No network calls inside the lock.

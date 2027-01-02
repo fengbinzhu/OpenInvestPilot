@@ -77,6 +77,18 @@ def email_address(value):
     return value
 
 
+def simulated_email(address):
+    return bool(address) and address.strip().lower().endswith("@oip.test")
+
+
+def reserved_email(address):
+    return (
+        simulated_email(address)
+        or bool(address)
+        and address.strip().lower().endswith("@openinvestpilot.ai")
+    )
+
+
 def local_host(host):
     try:
         return ip_address(host).is_loopback
