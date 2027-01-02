@@ -23,10 +23,22 @@ from oip.runtime import beat, setup
 
 async def claim(timeout):
     async with Session.begin() as session:
+        # Manual checks have resumable admissions and their own short heartbeat.
+        # Recover expired checks even when the evolution loop is busy or offline.
         await session.execute(
             update(Job)
             .where(
-                Job.kind != "evolve",  # Has its own loop, see oip.evolve
+                Job.kind == "evolve",
+                Job.inputs["check_for"].as_string().is_not(None),
+                Job.status == "running",
+                Job.deadline < now(),
+            )
+            .values(status="queued", slot=None)
+        )
+        await session.execute(
+            update(Job)
+            .where(
+                Job.kind != "evolve",
                 Job.status == "running",
                 Job.deadline < now(),
             )
@@ -56,6 +68,10 @@ async def claim(timeout):
             return
         if changed.rowcount:
             job = await session.get(Job, candidate)
+            if job.kind == "evolve":
+                from oip.evolve import LEASE
+
+                job.deadline = now() + timedelta(seconds=LEASE)
             if job.kind == "generate":
                 job.deadline = now() + timedelta(seconds=generation_timeout() + 10)
             version = (
@@ -197,6 +213,11 @@ async def once(timeout=None):
     result = error = None
     snapshot = job.snapshot
     try:
+        if job.kind == "evolve":
+            from oip.evolve import execute_claimed
+
+            assert job.inputs.get("check_for")
+            return await execute_claimed(job, version)
         if job.kind == "generate":
             await generate(job)
             return True

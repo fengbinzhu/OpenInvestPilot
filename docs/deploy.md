@@ -255,3 +255,26 @@ docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.
 ```bash
 docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml exec -T daily python scripts/verify_market_overview.py /charts 2026-12-31
 ```
+
+### 日、周、月 K 历史升级
+
+日线从 2016-01-04 或实际上市交易日起展示。周线、月线按交易日期合成，以期间最后一根实际交易日为标签。分时、五日和分钟线仍从 2026-01-01 起提供。2026 年前已经退市的证券保持隐藏。早期样本不满均线窗口时不输出数值。历史 ETF 有少数源记录的开盘价超出当日高低区间，归档保留原始四价，构建统计中的 `historical_open_outside` 记录数量。原有近期行情的校验保持不变。
+
+1. 沿用现有行情挂载和数据库，不需要迁移表。预留至少约 1.1 GiB 的额外净空间及临时文件余量，检查图表目录可写。记录当前已发布日，备份现有 `/charts/CURRENT`、`overview/CURRENT`、`related/CURRENT` 指针，保留关联的不可变文件。避开北京时间 18:20 至 19:25。
+2. 按正常流程升级获准版本。新版 API 可读格式 1 和 2。由 daily 的自动轮询或以下命令完成升级。若构建锁正在使用，等正在运行的构建完成再验证。已有图表无需 `--rebuild`。
+
+```bash
+dc=(docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml)
+"${dc[@]}" exec -T daily python -m oip.charts.build
+"${dc[@]}" exec -T daily python -m oip.charts.build --verify
+```
+
+3. 新增的历史日线按每块最多 64 个交易日落盘，原有近期日线、分钟线和预热状态继续复用。两个市场通过校验后切换价格目录指针。之后每日仅追加新交易日。检查健康接口与已发布日期相同，再用 `SH.600036` 的日 K 接口跟随 `before` 一直请求到 2016-01-04，确认周 K 和月 K 可继续翻页，分钟线仍无 2026 年前的数据。
+4. 如果升级失败，先核实旧指针仍可读，排查磁盘空间、输入数据及文件完整性。保留旧文件，修正原因后重复默认命令。如果已切换到格式 2 且需要回滚旧代码，先暂停写入，在维护窗口恢复同一快照的配套投影指针和价格指针并核对日期，确保旧版可读取格式 1，不能让旧写入器继续更新格式 2。
+
+可选的独立核验在挂载了原始 CSV 的隔离工作树运行。将 `--charts` 和 `--previous` 指向待验及旧版副本，指定共同的已发布日期。脚本只读，不需要为线上容器增加挂载。
+
+```bash
+PYTHONPATH=backend OIP_DATA_DIR=/pan1 python scripts/verify_chart_history.py \
+  --raw-root /pan1 --charts "$charts" --previous "$previous" --asof "$asof"
+```

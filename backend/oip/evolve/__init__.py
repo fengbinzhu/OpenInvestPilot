@@ -19,7 +19,8 @@ from oip.ai import accounts, settings
 from oip.api import chat
 from oip.config import strategy_dir
 from oip.db import Job, Session, Version, now
-from oip.evolve import score
+from oip.evolve import checkpoints, score
+from oip.evolve.checkpoints import folder as folder
 from oip.evolve.search import Search, Unusable
 from oip.metrics import period
 from oip.permissions import ai_versions, protected
@@ -35,7 +36,6 @@ STARTS = 5
 REPAIRS = 2
 WAITS = (5, 20, 60)
 ANSWER = settings.EVOLVE_SECONDS
-POINTS = 160
 DAYS = (120, 60)  # Fewest sessions to train and to test
 
 
@@ -61,10 +61,6 @@ class Silent(Exception):
     """The model service did not answer after several attempts."""
 
 
-def folder(job, n):
-    return strategy_dir() / "evolve" / job / str(n)
-
-
 def daily():
     return int(os.getenv("OIP_EVOLVE_DAILY") or "3")
 
@@ -88,13 +84,13 @@ async def claim():
         # A worker that died keeps its rounds. The job continues where it stopped.
         await db.execute(
             update(Job)
-            .where(Job.kind == "evolve", Job.status == "running", Job.deadline < now())
+            .where(backtests.searches(), Job.status == "running", Job.deadline < now())
             .values(status="queued", slot=None)
         )
         await db.execute(
             update(Job)
             .where(
-                Job.kind == "evolve",
+                backtests.searches(),
                 Job.status == "queued",
                 ~Job.version_id.in_(ai_versions()),
             )
@@ -138,7 +134,11 @@ class Run:
         async with self.lock, Session.begin() as db:
             changed = await db.execute(
                 update(Job)
-                .where(Job.id == self.job.id, Job.status == "running")
+                .where(
+                    Job.id == self.job.id,
+                    Job.status == "running",
+                    Job.started == self.job.started,
+                )
                 .values(
                     snapshot=json.loads(json.dumps(self.state)),
                     deadline=now() + timedelta(seconds=LEASE),
@@ -160,11 +160,17 @@ class Run:
                     if ticks % 10 == 0:
                         await db.execute(
                             update(Job)
-                            .where(Job.id == self.job.id, Job.status == "running")
+                            .where(
+                                Job.id == self.job.id,
+                                Job.status == "running",
+                                Job.started == self.job.started,
+                            )
                             .values(deadline=now() + timedelta(seconds=LEASE))
                         )
                     status = await db.scalar(
-                        select(Job.status).where(Job.id == self.job.id)
+                        select(Job.status).where(
+                            Job.id == self.job.id, Job.started == self.job.started
+                        )
                     )
                     if status == "running" and self.choice.connection_id:
                         try:
@@ -247,6 +253,8 @@ class Run:
                 raise Stopped()
             if self.state.get("admitted_evaluation") != unit:
                 await backtests.consume(db, self.job)
+                if self.state.get("remaining_tests"):
+                    self.state["remaining_tests"] -= 1
                 self.state["admitted_evaluation"] = unit
                 if not (
                     await db.execute(
@@ -281,7 +289,7 @@ class Run:
                 for k in ("curve", "trades")
             ]
         finally:
-            # Positions of every round would fill the disk. Only the code is kept.
+            # Positions of every round would fill the disk. Keep only code and samples.
             await asyncio.to_thread(shutil.rmtree, path / "runs", True)
 
     async def measure(self, n, code):
@@ -290,6 +298,10 @@ class Run:
         result = score.evaluate(curve, trades, self.state.get("floor"))
         self.state["floor"] = result.pop("floor")
         result.setdefault("error", None)
+        result["trades"] = len(trades)
+        if not result["error"]:
+            await asyncio.to_thread(checkpoints.write_curve, path, curve)
+            result["sampled"] = True
         full = period(curve) or {}
         for key in ("annualized", "max_drawdown", "sharpe", "cumulative"):
             result[key] = full.get(key)
@@ -352,6 +364,8 @@ class Run:
         if code:
             await asyncio.to_thread(self.write, n, code)
         self.state.pop("pending_round", None)
+        if item["error"]:
+            item.pop("sampled", None)
         self.state["items"].append(item)
         await self.save()
         items.append(dict(item, code=code or base["code"]))
@@ -365,33 +379,50 @@ class Run:
         )
         self.state["best"] = best["n"]
         await self.save("checking")
+        # Once "checking" is visible, the API won't enqueue another test of
+        # the winner. A manual check started earlier already owns its result.
+        async with Session() as db:
+            inputs = await db.scalar(select(Job.inputs).where(Job.id == self.job.id))
+            if inputs is None:
+                raise Stopped()
+            checks = inputs.get("checks", {})
         result = self.state.setdefault("test_result", {}) or {}
         self.state["test_result"] = result
         for name, item in (("base", items[0]), ("best", best)):
-            if name in result:
+            if name in result or str(item["n"]) in checks:
                 continue
             if name == "best" and best is items[0]:
                 break
-            path = await asyncio.to_thread(self.write, item["n"], item["code"])
+            path = folder(self.job.id, item["n"])
             try:
                 curve, trades = await self.backtest(path, self.state["test"])
             except (ValueError, TimeoutError) as e:
                 result[name] = {"error": str(e) or "Backtest timed out"}
-                continue
-            stats = period(curve) or {}
-            keep = ("annualized", "cumulative", "max_drawdown", "sharpe", "excess")
-            step = max(1, len(curve) // POINTS)
-            shown = curve[::step]
-            if shown[-1] is not curve[-1]:
-                shown.append(curve[-1])
-            result[name] = {k: stats.get(k) for k in keep} | {
-                "trades": len(trades),
-                "curve": [
-                    [p["date"], round(p["nav"], 4), round(p["benchmark"], 4)]
-                    for p in shown
-                ],
-            }
-        self.state["test_result"] = result
+            else:
+                result[name] = checkpoints.holdout(curve, trades)
+            await self.save()
+
+    async def check_round(self):
+        # A separate admitted job, no model, no access to search or scoring.
+        parent = self.job.inputs["check_for"]
+        n = self.job.inputs["round"]
+        code = await asyncio.to_thread(read, parent, n)
+        async with Session() as db:
+            if (
+                not code
+                or await protected(db, code)
+                or not await db.scalar(
+                    select(Job.id).where(
+                        Job.id == parent,
+                        Job.owner == self.job.owner,
+                        Job.version_id == self.job.version_id,
+                    )
+                )
+            ):
+                raise ValueError("Source code is restricted")
+        path = folder(parent, n)
+        curve, trades = await self.backtest(path, self.state["test"])
+        self.state["checked"] = checkpoints.holdout(curve, trades)
 
     async def restore(self):
         items = []
@@ -408,6 +439,8 @@ class Run:
             or self.version.engine != "aqtrader"
         ):
             raise ValueError("Source code is restricted")
+        if self.job.inputs.get("check_for"):
+            return await self.check_round()
         try:
             async with Session() as db:
                 await accounts.resolve(db, self.job.owner, self.choice)
@@ -458,7 +491,11 @@ async def finish(run, status, error=None):
     async with Session.begin() as db:
         changed = await db.execute(
             update(Job)
-            .where(Job.id == run.job.id, Job.status == "running")
+            .where(
+                Job.id == run.job.id,
+                Job.status == "running",
+                Job.started == run.job.started,
+            )
             .values(
                 status=status,
                 slot=None,
@@ -467,19 +504,24 @@ async def finish(run, status, error=None):
                 snapshot=json.loads(json.dumps(run.state)),
             )
         )
-        if changed.rowcount:
+        if changed.rowcount and not run.job.inputs.get("check_for"):
             await evolved(db, run.job, run.version, run.state, status)
 
 
 async def once():
     """Run one evolution. Returns False when nothing is waiting."""
-    from oip.api.purge import leftovers
-
     found = await claim()
     if not found:
         return False
-    run = Run(*found)
-    log.info("Claimed evolution", extra={"job": run.job.id})
+    log.info("Claimed evolution", extra={"job": found[0].id})
+    return await execute_claimed(*found)
+
+
+async def execute_claimed(job, version):
+    """Shared cancellation, admission recovery and lease for either worker."""
+    from oip.api.purge import leftovers
+
+    run = Run(job, version)
     work, alive = asyncio.create_task(run.work()), asyncio.create_task(run.alive())
     try:
         await asyncio.wait({work, alive}, return_when=asyncio.FIRST_COMPLETED)

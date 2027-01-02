@@ -172,7 +172,8 @@ function pageMetadata(){
   const name=labels[page]||tr(page,zh[page]);
   document.title=name+' · OpenInvestPilot';
   const description=document.querySelector('meta[name=description]');
-  description.content=currentLang==='en'?description.dataset.en:description.dataset.zh;
+  description.content=page==='Home'?homeTitle()+' · '+homeSubtitle():
+    currentLang==='en'?description.dataset.en:description.dataset.zh;
   for(const tag of document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"]'))tag.content=document.title;
   for(const tag of document.querySelectorAll('meta[property="og:description"],meta[name="twitter:description"]'))tag.content=description.content;
 }

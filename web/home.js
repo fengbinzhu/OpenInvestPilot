@@ -16,12 +16,16 @@ const institutions=[
 ];
 const homeSteps=()=>[['bulb',tr('Idea','想法'),"go('Studio')"],['work',tr('Code','代码'),"go('Studio')"],['chart',tr('Backtest','回测'),"go('Studio')"],['pulse',tr('Simulate','模拟'),"go('My Pilot')"],['users',tr('Share','分享'),"browseMarket()"]];
 const creedText=()=>tr('Start with an idea. Write it as code. Test it on history. Then let simulated trading prove it.','从一个想法开始，写成代码，用历史数据检验，再交给模拟交易证明。');
+const homeTitle=()=>tr('Your Personal AI-Native Investment Pilot','为每个人打造专属的 AI 原生投资助手');
+const homeSubtitle=()=>tr('From Democratizing Investment Access to Democratizing Investment Outcomes.','从投资机会平权到投资收益平权');
 function landing(){
+ const title=homeTitle(),split=title.indexOf(currentLang==='en'?' Investment':' AI');
  const head=(icon,label,extra=ic('arrow'))=>`<span class="head">${ic(icon)}${label}${extra}</span>`;
  const words=currentLang==='en'?creedText().split(/(?<= )/):[...creedText()];
  const logos=institutions.map(([n,file])=>`<div class="mark"><img src="/web/institutions/${file}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('');
  return `<div class="home"><section class="hero"><canvas id="field" aria-hidden="true"></canvas>
- <div class="heroText"><h1><span>${tr('Every strategy,','让每个策略')}</span><br><span>${tr('put to the test.','都经得起检验')}</span></h1>
+ <div class="heroText"><h1><span>${title.slice(0,split)}</span> <span>${title.slice(split+1)}</span></h1>
+  <p class="heroSubtitle">${homeSubtitle()}</p>
   <form class="askBox" id="askForm"><input id="askInput" aria-label="${tr('Your idea','策略想法')}" placeholder="${tr('Describe an idea to test','描述想验证的策略想法')}"><button aria-label="${tr('Continue in Studio','去工作台继续')}" title="${tr('Continue in Studio','去工作台继续')}">${ic('up')}</button></form>
   <div class="quick"><button onclick="browseMarket()">${ic('compass')}${tr('Explore','策略广场')}</button><button onclick="go('Studio')">${ic('work')}${tr('Studio','工作台')}</button><button onclick="go('My Pilot')">${ic('pulse')}${tr('Simulate','模拟交易')}</button><button onclick="quickSearch()">${ic('search')}${tr('Search','搜索')}</button></div></div>
  <div class="heroFoot"><div id="heroPreview"></div><button class="heroCard" id="heroCard" hidden></button><div class="pager" id="pager"></div><button class="sceneBtn" onclick="toggleScene()" title="${tr('Play or pause','播放或暂停')}" aria-label="${tr('Play or pause','播放或暂停')}">${ic(paused?'play':'pause')}</button></div></section>

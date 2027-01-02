@@ -254,6 +254,8 @@ async def publish(
             close_id = closes[k].id
             if account:
                 paper = await db.get(Paper, account, with_for_update=True)
+                if correction and (paper is None or paper.version_id != version):
+                    continue
                 if paper.frozen:
                     continue
                 if paper.pending_start:

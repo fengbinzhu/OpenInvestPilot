@@ -62,7 +62,7 @@ function shell(){
       <div class="mkLegend"><div class="mkRead" id="mkMA"></div>
         <div id="mkMobile" aria-live="polite" hidden></div>
       </div>
-      <div id="mkFigure" tabindex="0" role="group" aria-label="${tr('Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.','蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。')}">
+      <div id="mkFigure" tabindex="0" role="group">
         <div id="mkCanvas"></div>
         <div id="mkVolumes" class="mkRead mkInside"></div>
         <div id="mkOsc" class="mkRead mkInside"></div>
@@ -99,7 +99,9 @@ export function mountMarkets(app,initial,previous){
   app.innerHTML=shell();
   const root=$('markets'),board=$('mkBoard'),finder=$('mkFinder'),input=$('marketQuery'),list=$('mkList');
   const status=$('mkNotice'),figure=$('mkFigure'),date=$('mkDate');
-  const candleLabel=figure.getAttribute('aria-label');
+  const candleLabel=tr(
+    'Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.',
+    '蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。');
   let chartDay,listRevision,rows=new Map(),painting=false;
   const options=()=>({symbol,interval,venue,offset,industry,macd,macdChanged,q:input.value});
   const afterPaint=prefetch(root,options,signal);
@@ -226,7 +228,7 @@ export function mountMarkets(app,initial,previous){
     for(const id of ['mkCross','mkHighest','mkLowest','mkPast','mkMobile'])$(id).hidden=true;
   }
   function path(cursor){
-    return barsPath(symbol,interval)+(cursor?'&before='+encodeURIComponent(cursor):'');
+    return barsPath(symbol,interval,cursor?480:undefined)+(cursor?'&before='+encodeURIComponent(cursor):'');
   }
   async function more(retry=false){
     if(!before||older||!plot||removed||(pastFailed&&!retry))return;
