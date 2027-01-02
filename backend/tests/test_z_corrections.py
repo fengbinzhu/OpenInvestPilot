@@ -85,6 +85,8 @@ async def test_correction_atomic_retry_paper_and_restart(
     monkeypatch.setenv("OIP_STRATEGY_DIR", str(tmp_path))
     monkeypatch.setattr(c, "STABLE_SECONDS", 0)
     old = c.revision(feeds.read_feeds(), DAY)[0]
+    clock = [SAT]
+    monkeypatch.setattr(c, "now", lambda: clock[0])
     pid = uid()
     owner = uid()
     links = []
@@ -191,6 +193,7 @@ async def test_correction_atomic_retry_paper_and_restart(
         with pytest.raises(RuntimeError):
             await run()
         assert await ids() == original and await c.previous(DAY) == old
+        clock[0] += timedelta(minutes=3)
     market.markers = feeds.read_feeds()
     assert not await run()
     assert await run() == 1
@@ -358,6 +361,9 @@ async def test_official_bundle_atomic_then_retry_only_stale_accounts(weekly_acco
     assert await w.ids() == w.original and await c.previous(DAY) == w.old
     assert w.calls == {0: 1, 1: 1}
     w.failing.remove(1)
+    w.advance(179)
+    assert not await w.run() and w.calls == {0: 1, 1: 1}
+    w.advance(1)
     assert await w.run() == 1
     current = await w.ids()
     assert all(current[i] != w.original[i] for i in range(3))
@@ -437,3 +443,122 @@ async def test_retry_ignores_frozen_accounts_and_one_sided_feed_updates(
     assert w.calls == {0: 1, 1: 1, 2: 2, 3: 1, 4: 1}
     assert await c.ready_retries(DAY, feeds.stamp(before), w.plans) == w.plans[2:4]
     assert not await c.ready_retries(DAY, feeds.stamp(w.market.markers), w.plans)
+
+
+@pytest.fixture
+async def weekday_accounts(weekly_accounts, sources, monkeypatch):
+    w = weekly_accounts
+    # Change both daily feeds but keep the previously published weekly horizon.
+    for name in c.MARKETS:
+        sources(name, built="2026-12-31T20:10:00")
+    w.market.markers = feeds.read_feeds()
+    monkeypatch.setattr(
+        c.calendar_clock, "local_now", lambda: datetime(2026, 12, 31, 21)
+    )
+    monkeypatch.setattr(
+        c, "uses_weekly", lambda _: pytest.fail("weekday filtered by weekly usage")
+    )
+    assert not await w.run() and not w.calls
+    return w
+
+
+@pytest.mark.parametrize("failed", [2, 3], ids=["community", "paper"])
+async def test_weekday_publish_then_retry_one_after_restart(weekday_accounts, failed):
+    w = weekday_accounts
+    w.failing.add(failed)
+    assert await w.run() == 1
+    first = await w.ids()
+    assert [i for i in range(5) if first[i] == w.original[i]] == [failed]
+    marker = await c.previous(DAY)
+    assert marker == c.revision(w.market.markers, DAY)[0] != w.old
+    assert w.calls == dict.fromkeys(range(5), 1)
+    assert not await daily.behind(DAY, w.plans[:3], w.plans[3:])
+    c._candidate = None
+    w.advance(179)
+    assert not await w.run() and w.calls[failed] == 1
+    w.advance(1)
+    assert not await w.run() and await w.ids() == first
+    assert w.calls[failed] == 2
+    w.failing.clear()
+    c._candidate = None
+    w.advance(359)
+    assert not await w.run()
+    w.advance(1)
+    assert await w.run() == 1
+    current = await w.ids()
+    assert [i for i in range(5) if first[i] != current[i]] == [failed]
+    w.advance(7200)
+    assert not await w.run() and await c.previous(DAY) == marker
+    assert w.calls == {i: 3 if i == failed else 1 for i in range(5)}
+
+
+async def test_weekday_official_backoff_survives_restart_and_caps(
+    weekday_accounts, monkeypatch
+):
+    w = weekday_accounts
+    monkeypatch.setenv("OIP_WATCH_SECONDS", "30")
+    w.failing.add(1)
+    for attempt, seconds in enumerate((180, 360, 720, 1440, 2880, 3600, 3600), 1):
+        with pytest.raises(RuntimeError, match="Incomplete correction"):
+            await w.run()
+        assert await c.previous(DAY) == w.old and await w.ids() == w.original
+        assert w.calls == {0: attempt, 1: attempt}
+        # Recreate the process-local observation window. The schedule itself
+        # must come from the database, including the time before this restart.
+        w.advance(60)
+        c._candidate = None
+        assert not await w.run()
+        w.advance(seconds - 61)
+        assert not await w.run() and w.calls == {0: attempt, 1: attempt}
+        w.advance(1)
+    w.failing.clear()
+    assert await w.run() == 1
+    assert all(a != b for a, b in zip(await w.ids(), w.original, strict=True))
+    assert await c.previous(DAY) != w.old
+    w.advance(7200)
+    c._candidate = None
+    assert not await w.run()
+    assert w.calls == {0: 8, 1: 8, 2: 1, 3: 1, 4: 1}
+
+
+async def test_weekday_new_revision_starts_fresh_backoff(weekday_accounts, sources):
+    w = weekday_accounts
+    w.failing.add(0)
+    for attempt in range(2):
+        with pytest.raises(RuntimeError, match="Incomplete correction"):
+            await w.run()
+        if not attempt:
+            w.advance(180)
+    for name in c.MARKETS:
+        sources(name, built="2026-12-31T20:21:00")
+        w.market.markers = feeds.read_feeds()
+        assert not await w.run()
+    assert w.calls == {0: 2, 1: 2}
+    with pytest.raises(RuntimeError, match="Incomplete correction"):
+        await w.run()
+    assert await w.ids() == w.original
+    w.failing.clear()
+    w.advance(179)
+    assert not await w.run() and w.calls == {0: 3, 1: 3}
+    w.advance(1)
+    assert await w.run() == 1 and w.calls == {0: 4, 1: 4, 2: 1, 3: 1, 4: 1}
+    assert await c.previous(DAY) == c.revision(w.market.markers, DAY)[0]
+
+
+async def test_weekday_restart_between_phases(weekday_accounts, monkeypatch):
+    w = weekday_accounts
+
+    async def interrupt(*args):
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as m:
+        m.setattr(c, "publish_dependents", interrupt)
+        with pytest.raises(asyncio.CancelledError):
+            await w.run()
+    original_commit = await w.ids()
+    assert original_commit[2:] == w.original[2:] and w.calls == {0: 1, 1: 1}
+    c._candidate = None
+    assert await w.run() == 1
+    assert (await w.ids())[:2] == original_commit[:2]
+    assert w.calls == dict.fromkeys(range(5), 1)
+    assert not await w.run()
