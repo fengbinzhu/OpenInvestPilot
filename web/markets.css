@@ -242,7 +242,7 @@ body:has(.mkFull){overflow:hidden}
 }
 /* Published market overview */
 #mkMobileOverview{display:none}
-.mo{display:grid;gap:20px;color:var(--fg);font-variant-numeric:tabular-nums;min-width:0;grid-template-columns:minmax(0,1fr)}
+.mo{overflow-anchor:none;display:grid;gap:20px;color:var(--fg);font-variant-numeric:tabular-nums;min-width:0;grid-template-columns:minmax(0,1fr)}
 .mo [hidden],.moNotice:empty,.moIndices:empty{display:none}
 .mo .panel{margin:0;padding:22px;border:1px solid var(--line);border-radius:21px;background:var(--paper);min-width:0}
 .mo h1{font:var(--semibold) var(--page-size)/1.24 var(--display);color:var(--ink);margin:0}
