@@ -10,7 +10,7 @@ import numpy as np
 
 from oip.data import feeds, securities
 
-from . import START, ChartError, projections, store
+from . import START, ChartError, breadth, projections, store
 
 FIELDS = {
     "open": "open",
@@ -33,7 +33,7 @@ FUND = {
     "premium": "fund/discount_rate",
     "turnover": "fund/turnover",
 }
-SCHEMA = 1
+SCHEMA = 2
 SESSIONS = 5
 WIDTH = 240 * 4
 
@@ -196,6 +196,10 @@ def prepare(directory, data, previous=None, *, force=False):
         "source": data["revision"],
         "asof": data["asof"],
         "quotes": {},
+        "benchmarks": breadth.benchmarks(
+            feeds.cache("AShare").parent / "raw/index", data["asof"]
+        ),
+        "breadth": {},
         "amounts": {},
     }
     for market, venue in data["markets"].items():
@@ -213,7 +217,11 @@ def prepare(directory, data, previous=None, *, force=False):
         ):
             raise ChartError("Chart overview axes changed")
         codes = venue["symbols"]
-        doc["quotes"].update(latest(market, venue, root, days, codes))
+        stats = latest(market, venue, root, days, codes)
+        doc["breadth"][market] = breadth.calculate(
+            root, market, codes, len(days), venue["quotes_by_symbol"], stats
+        )
+        doc["quotes"].update(stats)
         doc["amounts"][market] = amounts(folder, root, days, codes)
     if not ready(folder, doc, data) or markers != feeds.read_feeds():
         raise ChartError("Chart overview incomplete or feed changed")
@@ -223,7 +231,12 @@ def prepare(directory, data, previous=None, *, force=False):
 
 def ready(folder, doc, data):
     try:
+        if doc.get("schema") != SCHEMA or not isinstance(doc.get("benchmarks"), dict):
+            return False
         for market, venue in data["markets"].items():
+            summary = doc["breadth"][market]
+            if sum(summary["bins"]) != sum(summary[k] for k in ("up", "flat", "down")):
+                return False
             sessions = doc["amounts"][market]
             days = [d for p in venue["parts"] for d in p["days"]]
             if list(sessions) != days[-SESSIONS:]:

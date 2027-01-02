@@ -63,7 +63,16 @@ def find_market(data, symbol):
 
 
 def quote_page(
-    data, market, q, offset, limit, fallback=False, industry=None, *, overview=None
+    data,
+    market,
+    q,
+    offset,
+    limit,
+    fallback=False,
+    industry=None,
+    group_id=None,
+    *,
+    overview=None,
 ):
     venue = data["markets"][market]
     # Labels can change without a price publication. Keep the immutable
@@ -71,6 +80,13 @@ def quote_page(
     names = securities.lookup(market)
     key = securities.search_key(q)
     rows = venue["quotes"]
+    if group_id is not None:
+        details = overview["quotes"] if overview else {}
+        rows = [
+            item
+            for item in rows
+            if details.get(item["symbol"], {}).get("group") == group_id
+        ]
     if industry is not None:
         details = overview["quotes"] if overview else {}
         rows = [
@@ -88,7 +104,13 @@ def quote_page(
                 securities.label(names, item["symbol"], item["name"])
             )
         ]
-        if fallback and industry is None and not rows and not offset:
+        if (
+            fallback
+            and group_id is None
+            and industry is None
+            and not rows
+            and not offset
+        ):
             other = "AShareETF" if market == "AShare" else "AShare"
             alternate = quote_page(data, other, q, 0, limit)
             if alternate["total"]:

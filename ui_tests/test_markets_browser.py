@@ -135,6 +135,10 @@ def test_market_navigation_and_history(site, browser_page):
     expect(find("#pilotRows .planname")).to_have_count(2)
     assert p.evaluate("!window.LightweightCharts")
     find("#nav button").nth(2).click()
+    expect(find("#marketOverview")).to_be_visible()
+    find("#moQuery").fill("600036")
+    expect(find("#moOption0")).to_be_visible()
+    find("#moQuery").press("Enter")
     expect(find("#mkName")).to_have_text("招商银行")
     expect(find("#mkNotice")).to_be_hidden()
     expect(find("#mkHighest")).to_be_visible()
@@ -624,3 +628,85 @@ def test_public_positions_and_daily_fill_markers(site, browser_page):
     expect(f("#mkRetryRelated")).to_be_visible()
     expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600519")
     expect(f("#mkNotice")).to_be_hidden()
+
+
+def test_overview_tabs_group_keyboard_and_history(site, browser_page):
+    url, _ = site
+    p = browser_page
+    observed = []
+    p.on(
+        "request",
+        lambda r: observed.append(r.url) if "/api/markets/overview" in r.url else None,
+    )
+    p.goto(url + "/#Markets")
+    f = p.locator
+    expect(f(".moTable tbody tr").first).to_be_visible()
+    expect(f(".moBin")).to_have_count(11)
+    assert not f("#mkFigure").count()
+    start = len(observed)
+    f('.mo [data-key="volume_ratio"]').click()
+    expect(f('.mo [data-key="volume_ratio"]')).to_have_attribute("aria-pressed", "true")
+    assert len(observed) == start
+    assert "较昨日" not in f(".moAmount").inner_text()
+    assert "vs previous session" in f(".moAmount").inner_text()
+    f(".moTile").first.focus()
+    f(".moTile").first.press("Enter")
+    expect(f("#mkSector")).to_be_visible()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
+    f("#mkOverview").click()
+    expect(f('.mo [data-key="volume_ratio"]')).to_have_attribute("aria-pressed", "true")
+    p.go_forward()
+    expect(f("#mkSector")).to_be_visible()
+    p.go_back()
+    f('.mo [data-key="AShareETF"]').click()
+    expect(f(".moBin")).to_have_count(9)
+    p.set_viewport_size({"width": 1280, "height": 500})
+    old_y = f(".moTable .moLink").first.evaluate(
+        """el=>{el.scrollIntoView({block:'center',behavior:'instant'}); return scrollY}"""
+    )
+    assert old_y > 0
+    f(".moTable .moLink").first.click()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
+    p.go_back()
+    expect(f(".moBin")).to_have_count(9)
+    assert abs(p.evaluate("scrollY") - old_y) <= 1
+    f("#moQuery").fill("600036")
+    expect(f("#moOptions [role=option]").first).to_be_visible()
+    f("#moQuery").press("ArrowDown")
+    f("#moQuery").press("Enter")
+    expect(p).to_have_url(url + "/#Markets/SH.600036")
+    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
+    p.evaluate("go('Markets')")
+    expect(p).to_have_url(url + "/#Markets")
+    expect(f("#marketOverview")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "browser_page", [{"is_mobile": True, "has_touch": True}], indirect=True
+)
+def test_overview_mobile_touch_and_missing_projection(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.set_viewport_size({"width": 360, "height": 810})
+    p.goto(url + "/#Markets")
+    f = p.locator
+    assert "vs prior" in f(".moAmount").inner_text()
+    f(".moTile").first.tap()
+    expect(f(".moTouch")).to_be_visible()
+    f(".moTouch button").tap()
+    expect(f(".marketShell.choosing")).to_be_visible()
+    expect(f("#mkSector")).to_be_visible()
+    expect(f("#marketQuery")).not_to_be_focused()
+    f("#mkCloseFinder").click()
+    f("#mkSearch").tap()
+    expect(f("#marketQuery")).to_be_focused()
+    f("#mkCloseFinder").click()
+    p.route(
+        "**/api/markets/overview?*", lambda route: route.fulfill(status=503, body="{}")
+    )
+    f("#mkMobileOverview").tap()
+    expect(f(".moNotice button")).to_be_visible()
+    f("#moQuery").fill("600036")
+    f("#moOptions a").first.click()
+    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")

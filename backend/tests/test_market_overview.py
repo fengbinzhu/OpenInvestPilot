@@ -216,3 +216,121 @@ def test_fixed_overview_and_vwap(external_market, market, symbol):
         ]
         assert stats["nav"] == 4.0647 and round(stats["premium"], 2) == 0.06
         assert stats["index_name"] == "沪深300"
+
+
+def test_published_breadth_bounds_and_limits(release):
+    from oip.charts import breadth
+
+    root, out = release
+    folder = root / "AShare/data/cache/dailyK_adjusted"
+    for field, idx in [("limit_up", 0), ("limit_down", 1)]:
+        v = np.load(folder / (field + ".npy"), mmap_mode="r+")
+        v[-3, idx] = np.load(folder / "close.npy")[-3, idx] + 0.002
+        v.flush()
+    build(out, DAY, refresh_overview=True)
+    d = breadth.current(out, DAY)[2]["breadth"]["AShare"]
+    assert d["limits"] == [1, 1]
+    assert d["bins"][0] == d["bins"][-1] == 1
+    assert STOCK in d["ranks"]["up"]
+    assert "SH.600519" not in d["ranks"]["up"]
+    assert "SH.600519" in d["ranks"]["amount"]
+    assert "SH.600000" not in d["ranks"]["amount"]
+    assert "SZ.000001" not in d["ranks"]["amount"]
+    assert (
+        breadth.distribution(
+            np.array([-7, -5, -3, -0.01, 0, 0.01, 3, 5, 7]), None, None
+        )
+        == [1] * 9
+    )
+
+
+def test_index_missing_stale_future_and_history(tmp_path):
+    from oip.charts import breadth
+
+    assert not breadth.benchmarks(tmp_path, DAY)
+    (tmp_path / "SSE.csv").write_text("date,close\n2026-01-05,4\n")
+    (tmp_path / "SZCOMP.csv").write_text(
+        "date,close\n2026-01-05,4\n2026-01-06,5\n2026-01-07,20\n"
+    )
+    assert breadth.benchmarks(tmp_path, DAY) == {
+        "SZCOMP": {"points": [4, 5], "change": 25}
+    }
+
+
+def test_holders_sort_and_threshold():
+    from oip.charts.breadth import public_holders
+
+    weights = {
+        s: {"p": {"weight": v}, "q": {"weight": 0.1}}
+        for s, v in [("z", 0.2), ("b", 0.3), ("a", 0.3)]
+    }
+    quotes = {s: {"delisted": False} for s in weights}
+    assert [v["symbol"] for v in public_holders(weights, {"p": 1, "q": 2}, quotes)] == [
+        "a",
+        "b",
+        "z",
+    ]
+    assert not public_holders(weights, {"p": 1, "q": 1}, quotes)
+
+
+def test_overview_empty_primary_industry_and_resumed_security(release):
+    from oip.charts import breadth
+
+    root, out = release
+    cache = root / "AShare/data/cache"
+    ids = np.load(cache / "industry/SW_L1.npy", mmap_mode="r+")
+    ids[-3, :] = -1
+    ids.flush()
+    status = np.load(cache / "status/is_tradable.npy", mmap_mode="r+")
+    status[-4, 0] = 0  # Previously traded but suspended the preceding day.
+    status.flush()
+    build(out, DAY, refresh_overview=True)
+    doc = breadth.current(out, DAY)[2]
+    d = doc["breadth"]["AShare"]
+    assert d["groups"] == []
+    assert STOCK in d["ranks"]["amount"] and STOCK in d["ranks"]["turnover"]
+    assert STOCK not in d["ranks"]["down"] and STOCK not in d["ranks"]["up"]
+    assert d["items"][STOCK]["change"] is None
+    assert doc["quotes"][STOCK]["industry"]["id"] == 71
+    assert "group" not in doc["quotes"][STOCK]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"date,close\n2026-01-05,\n",
+        b"date,close\n2026-01-05,PRIVATE_VALUE\n",
+        b"date,wrong\n2026-01-05,2\n",
+        b"",
+        b"\xff\xfe\xfa",
+        None,
+    ],
+)
+def test_bad_index_isolated_at_publication(release, caplog, monkeypatch, bad):
+    from pathlib import Path
+
+    from oip.charts import breadth
+
+    raw, out = release
+    folder = raw / "AShare/data/raw/index"
+    folder.mkdir(parents=True, exist_ok=True)
+    broken = folder / "CSI300.csv"
+    broken.write_bytes(bad or b"")
+    if bad is None:
+        original = Path.open
+
+        def denied(path, *args, **kwargs):
+            if path == broken:
+                raise PermissionError("PRIVATE_VALUE")
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", denied)
+    (folder / "CSI500.csv").write_text(f"date,close\n{DAY},4\n{LATER},5\n")
+    build(out, LATER)
+    doc = breadth.current(out, LATER)[2]
+    assert "CSI300" not in doc["benchmarks"]
+    assert doc["benchmarks"]["CSI500"]["change"] == 25
+    assert doc["breadth"]["AShare"]["groups"]
+    assert get(out, period="1d", asof=LATER)["asof"] == LATER
+    assert "Skipping unavailable index CSI300" in caplog.text
+    assert "PRIVATE_VALUE" not in caplog.text and str(folder) not in caplog.text
