@@ -293,6 +293,7 @@ paths:
                 goal: {type: string, maxLength: 4000}
                 lang: {type: string, enum: [zh, en]}
                 selection: {type: string, pattern: '^[a-f0-9]{64}$'}
+                rounds: {type: integer, minimum: 1, maximum: 20}
                 train: {type: array, minItems: 2, maxItems: 2, items: {type: string, pattern: '^\d{4}-\d{2}-\d{2}$'}}
                 test: {type: array, minItems: 2, maxItems: 2, items: {type: string, pattern: '^\d{4}-\d{2}-\d{2}$'}}
       responses:
@@ -318,6 +319,28 @@ paths:
       responses:
         '200': {description: "Source code of one round, 0 is the original"}
         '404': {description: Resource not visible}
+  /evolutions/{id}/rounds/{n}/curve:
+    get:
+      operationId: oip.api.evolve.curve
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: n, in: path, required: true, schema: {type: integer, minimum: 0, maximum: 20}}
+      responses:
+        '200': {description: Sampled evolution-period points or null for a legacy round}
+        '404': {description: Round unavailable}
+  /evolutions/{id}/rounds/{n}/check:
+    post:
+      operationId: oip.api.evolve.check
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/CSRF'}
+        - {name: n, in: path, required: true, schema: {type: integer, minimum: 0, maximum: 20}}
+      responses:
+        '200': {description: Previously requested check}
+        '202': {description: Holdout queued}
+        '404': {description: Round unavailable}
+        '409': {description: Evolution still running}
+        '429': {description: Backtest quota exceeded}
   /evolutions/{id}/cancel:
     post:
       operationId: oip.api.evolve.cancel
@@ -339,6 +362,7 @@ paths:
               required: [note]
               properties:
                 note: {type: string, minLength: 1, maxLength: 500}
+                round: {type: integer, minimum: 1, maximum: 20}
                 onto: {type: string, maxLength: 36, description: The newer version the user agreed to replace}
                 copy: {type: boolean, description: Save as a new strategy instead}
       responses:

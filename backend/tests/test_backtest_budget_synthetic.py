@@ -172,8 +172,18 @@ async def test_evolution_uses_slots_and_stops_before_an_extra_computation(
     async with client() as c:
         _, body = await prepare(c)
         v, queued = await evolution.begin(c)
+        limited(queued, "daily", 2)
+        assert queued.json()["required"] == 6 and not quick
+        monkeypatch.setenv("OIP_BACKTEST_DAILY", "6")
+        queued = await c.post(
+            f"/api/versions/{v['version_id']}/evolve", json=evolution.BODY
+        )
         assert queued.status_code == 202
         limited(await c.post("/api/backtests", json=body), "active", 1)
+        monkeypatch.setenv("OIP_BACKTEST_ACTIVE", "2")
+        limited(await c.post("/api/backtests", json=body), "daily", 6)
+        # If an operator changes the limit after admission, still enforce it.
+        monkeypatch.setenv("OIP_BACKTEST_DAILY", "2")
         assert await evolve.once()
         done = (await c.get("/api/evolutions/" + queued.json()["id"])).json()
         assert done["status"] == "failed" and done["error"] == backtests.EXHAUSTED

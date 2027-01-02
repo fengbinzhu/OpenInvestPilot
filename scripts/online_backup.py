@@ -81,6 +81,9 @@ async def selected(conn, names):
         async for job, state in rows:
             rounds.update(f"evolve/{job}/{item['n']}" for item in state["items"])
 
+            if pending := state.get("pending_round"):
+                rounds.add(f"evolve/{job}/{pending['item']['n']}")
+
     def keep(name):
         parts = name.split("/")
         if parts[0] == "media":

@@ -38,7 +38,32 @@ def limit(kind, count):
     }, 429
 
 
-async def spend(db, owner, *, job=None):
+async def available(db, owner, current=None):
+    # Owner write lock serializes admission with the worker. Only real calls
+    # survive cancellation in the rolling meter. The first ticket is prepaid.
+    cutoff = now() - timedelta(hours=24)
+    used = await db.scalar(
+        select(func.count()).where(
+            BacktestUse.owner == owner, BacktestUse.created > cutoff
+        )
+    )
+    rows = await db.execute(
+        select(Job.id, Job.snapshot, BacktestUse.pending)
+        .outerjoin(
+            BacktestUse, (BacktestUse.id == Job.id) & (BacktestUse.created > cutoff)
+        )
+        .where(Job.owner == owner, Job.kind == "evolve", Job.status.in_(ACTIVE))
+    )
+    reserved = sum(
+        max(0, (state or {}).get("remaining_tests", 0) - bool(pending))
+        for ident, state, pending in rows
+        if ident != current
+    )
+    maximum = int(os.getenv("OIP_BACKTEST_DAILY", "50"))
+    return maximum, max(0, maximum - used - reserved)
+
+
+async def spend(db, owner, *, job=None, current=None):
     """Must hold the owner lock. Discard expired attempts before counting."""
     stamp = now()
     await db.execute(
@@ -47,9 +72,8 @@ async def spend(db, owner, *, job=None):
             BacktestUse.created <= stamp - timedelta(hours=24),
         )
     )
-    maximum = int(os.getenv("OIP_BACKTEST_DAILY", "50"))
-    used = await db.scalar(select(func.count()).where(BacktestUse.owner == owner))
-    if used >= maximum:
+    maximum, left = await available(db, owner, current)
+    if not left:
         return limit("daily", maximum)
     db.add(
         BacktestUse(
@@ -96,7 +120,7 @@ async def consume(db, job):
         )
         .values(pending=False)
     )
-    if not first.rowcount and await spend(db, job.owner):
+    if not first.rowcount and await spend(db, job.owner, current=job.id):
         raise LimitReached(EXHAUSTED)
 
 

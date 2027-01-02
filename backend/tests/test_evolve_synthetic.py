@@ -341,7 +341,10 @@ async def test_evolution_with_the_engine(monkeypatch):
         done = (await c.get(f"/api/evolutions/{r.json()['id']}")).json()
         assert done["status"] == "succeeded", done["error"]
         assert done["items"][0]["windows"], done
-        assert done["test_result"]["base"]["curve"]
+        assert "curve" not in done["test_result"]["base"]
+        assert (await c.get(f"/api/evolutions/{r.json()['id']}/rounds/0/curve")).json()[
+            "curve"
+        ]
     folder = evolve.folder(r.json()["id"], 0)
     assert not (folder / "runs").exists()
 
@@ -394,3 +397,146 @@ async def test_resume_mid_evaluation_without_rebilling(quick, monkeypatch):
         assert await evolve.once()
         async with Session() as db:
             assert (await db.get(Job, task.id)).status == "succeeded"
+
+
+@pytest.mark.parametrize("rounds", [1, 20])
+async def test_checkpoints_and_admission(monkeypatch, quick, rounds):
+    Writer(monkeypatch)
+    async with client() as c, client() as stranger:
+        await register(c)
+        await register(stranger)
+        for invalid in (True, 0, -1, 21, 1.1, "4"):
+            assert (await begin(c, rounds=invalid))[1].status_code == 400
+        monkeypatch.setenv("OIP_BACKTEST_DAILY", str(rounds + 2))
+        assert (await begin(c, rounds=rounds))[1].status_code == 429
+        monkeypatch.setenv("OIP_BACKTEST_DAILY", "50")
+        monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "1")
+        monkeypatch.setenv("OIP_AI_INITIAL_CREDITS", "1")
+        assert (await begin(c, rounds=rounds))[1].status_code == 429
+        monkeypatch.setenv("OIP_AI_CREDITS_ENABLED", "0")
+        v, r = await begin(c, rounds=rounds)
+        assert r.status_code == 202
+        url = "/api/evolutions/" + r.json()["id"]
+        assert await evolve.once()
+        state = (await c.get(url)).json()
+        assert state["status"] == "succeeded" and state["rounds"] == rounds
+        assert len(state["items"]) == rounds + 1
+        assert "curve" not in json.dumps(state)
+        assert state["items"][0]["trades"] == 2
+        for n in (0, 1):
+            path = f"{url}/rounds/{n}"
+            points = (await c.get(path + "/curve")).json()["curve"]
+            assert points and len(points) <= 160
+            assert (await stranger.get(path + "/curve")).status_code == 404
+            assert (await stranger.post(path + "/check")).status_code == 404
+        assert (await c.post(url + "/rounds/0/check")).status_code == 200
+        assert not await evolve.once()
+        info = (await c.get("/api/evolutions?strategy=" + v["id"])).json()
+        assert info["estimate"]["tokens_per_round"] > 0
+        target = evolve.folder(r.json()["id"], 0) / "train.json"
+        assert target.is_file()
+        project = "/api/strategies/" + v["id"]
+        assert (await c.post(project + "/delete")).status_code == 200
+        assert (await c.get(url + "/rounds/0/curve")).status_code == 404
+        assert (await c.post(project + "/purge")).status_code == 200
+        assert not target.exists()
+
+
+async def test_round_checks_saves_and_legacy(monkeypatch, quick):
+    Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        v, r = await begin(c)
+        ident = r.json()["id"]
+        url = "/api/evolutions/" + ident
+        assert await evolve.once()
+        state = (await c.get(url)).json()
+        n, m = [i["n"] for i in state["items"] if i["n"] and i["n"] != state["best"]]
+        checks = f"{url}/rounds/{n}/check"
+        before = len(quick)
+        pair = await asyncio.gather(c.post(checks), c.post(checks))
+        assert sorted(r.status_code for r in pair) == [200, 202]
+        assert await evolve.once()
+        assert (await c.post(checks)).json()["result"]["trades"] == 2
+        assert len(quick) == before + 1 and not await evolve.once()
+        state = (await c.get(url)).json()
+        assert state["checks"][str(n)]["status"] == "succeeded"
+        assert (await c.get("/api/evolutions?strategy=" + v["id"])).json()["jobs"][0][
+            "id"
+        ] == ident
+        adopt = url + "/adopt"
+        body = {"round": n, "note": "Selected"}
+        saved = await c.post(adopt, json=body)
+        assert saved.status_code == 201
+        assert (await c.post(adopt, json=dict(body, copy=True))).status_code == 409
+        assert (await c.post(adopt, json=dict(body, round=m))).status_code == 409
+        other = await c.post(adopt, json=dict(body, round=m, copy=True))
+        assert other.status_code == 201
+        from oip.db import Version
+
+        async with Session.begin() as db:
+            version = await db.get(Version, other.json()["version_id"])
+            assert version.note.startswith(("[未检验]", "[Untested]"))
+            job = await db.get(Job, ident)
+            legacy = json.loads(json.dumps(job.snapshot))
+            for item in legacy["items"]:
+                item.pop("sampled", None)
+            legacy["test_result"]["base"]["curve"] = [["2019-01-01", 1.1]]
+            job.snapshot = dict(legacy, adopted=2)
+        legacy = (await c.get(url)).json()
+        assert "curve" not in json.dumps(legacy)
+        assert len(legacy["saved"]) == 3
+        assert (await c.post(adopt, json={"note": "Legacy"})).status_code == 409
+        assert (await c.get(url + "/rounds/1/curve")).json()["curve"] is None
+        assert not await evolve.once()
+
+
+async def test_cancelled_checkpoints_keep_previous_saves(monkeypatch, quick):
+    Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        _, r = await begin(c)
+        url = "/api/evolutions/" + r.json()["id"]
+        original = evolve.Run.round
+
+        async def interrupt(self, search, items, n):
+            await original(self, search, items, n)
+            if n == 1:
+                assert (
+                    await c.post(
+                        url + "/adopt", json={"round": 1, "note": "Live", "copy": True}
+                    )
+                ).status_code == 201
+            if n == 2:
+                assert (await c.post(url + "/cancel")).status_code == 200
+
+        monkeypatch.setattr(evolve.Run, "round", interrupt)
+        assert await evolve.once()
+        status = (await c.get(url)).json()
+        assert status["status"] == "cancelled" and "1" in status["saved"]
+        assert (
+            await c.post(url + "/adopt", json={"round": 2, "note": "After"})
+        ).status_code == 201
+        assert (await c.post(url + "/rounds/2/check")).status_code == 202
+        assert await evolve.once()
+        assert (await c.get(url)).json()["status"] == "cancelled"
+
+
+async def test_failed_round_not_adoptable(monkeypatch, quick):
+    Writer(monkeypatch)
+
+    async def no_code(*args):
+        raise Unusable("No change")
+
+    monkeypatch.setattr(Search, "revise", no_code)
+    async with client() as c:
+        await register(c)
+        _, r = await begin(c, rounds=1)
+        assert await evolve.once()
+        url = "/api/evolutions/" + r.json()["id"]
+        assert (await c.get(url)).json()["items"][1]["error"] == "No change"
+        assert (await c.get(url + "/rounds/1/curve")).status_code == 404
+        assert (await c.post(url + "/rounds/1/check")).status_code == 404
+        assert (
+            await c.post(url + "/adopt", json={"round": 1, "note": "Invalid"})
+        ).status_code == 404
