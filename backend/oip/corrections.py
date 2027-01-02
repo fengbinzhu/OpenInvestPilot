@@ -16,6 +16,7 @@ from oip.data import feeds
 from oip.db import Close, DailyLog, DailyState, Paper, Project, Session, Shared, now
 
 STABLE_SECONDS = 180
+OFFICIAL_DELAYS = (180, 360, 720, 1440, 2880, 3600)
 _candidate = None
 PREFIX = "feed:"
 MARKETS = ("AShare", "AShareETF")
@@ -231,7 +232,26 @@ async def publish_dependents(day, stamp, plans, closes):
     return int(bool(success))
 
 
-async def weekly_groups(official, papers):
+async def official_ready(day, key):
+    """Consecutive failures of this revision only, including across restarts."""
+    async with Session() as db:
+        history = await db.execute(
+            select(DailyLog.step, DailyLog.status, DailyLog.created)
+            .where(DailyLog.day == day, DailyLog.step.startswith(PREFIX))
+            .order_by(DailyLog.id.desc())
+            .limit(len(OFFICIAL_DELAYS))
+        )
+    failures = []
+    for step, status, created in history:
+        if step != key or status != "retry":
+            break
+        failures.append(created)
+    if not failures:
+        return True
+    return (now() - failures[0]).total_seconds() >= OFFICIAL_DELAYS[len(failures) - 1]
+
+
+async def groups(shared, papers, *, weekly):
     # daily.plans includes public community releases in the shared list too.
     async with Session() as db:
         primary = set(await db.scalars(select(Project.id).where(Project.official)))
@@ -239,10 +259,10 @@ async def weekly_groups(official, papers):
     def group():
         required, dependent = [], []
         flags = {}
-        for plan in official + papers:
+        for plan in shared + papers:
             version, _, _, account = plan
             mandatory = account is None and version.strategy_id in primary
-            if version.id not in flags:
+            if weekly and version.id not in flags:
                 try:
                     flags[version.id] = uses_weekly(version)
                 except (OSError, UnicodeError):
@@ -251,7 +271,7 @@ async def weekly_groups(official, papers):
                     # An unreadable private version must not abort official publication.
                     # Let the isolated calculation report it and retry normally.
                     flags[version.id] = True
-            if flags[version.id]:
+            if not weekly or flags[version.id]:
                 (required if mandatory else dependent).append(plan)
         return required, dependent
 
@@ -259,7 +279,7 @@ async def weekly_groups(official, papers):
 
 
 async def correct(market, day, official, papers):
-    from oip.daily import Batch, Steps, log, publish
+    from oip.daily import log
 
     if market.synthetic or blocked() or market.last != day.isoformat():
         return 0
@@ -281,10 +301,28 @@ async def correct(market, day, official, papers):
         return await publish_dependents(day, stamp, shared + accounts, {})
 
     key, weekly, stamp = change
-    official, papers = await needed(day, official, papers, stamp)
-    required, dependent = (
-        await weekly_groups(official, papers) if weekly else (official + papers, [])
-    )
+    if not await official_ready(day, key):
+        return 0
+    shared, accounts = await needed(day, official, papers, stamp)
+    try:
+        required, dependent = await groups(shared, accounts, weekly=weekly)
+        closes = await publish_official(day, key, stamp, required, dependent)
+    except Exception:
+        # Never acknowledge an incomplete revision. A superseded feed or a
+        # publication window change isn't a failure of the next official batch.
+        async with Session.begin() as db:
+            await guard(db, day, stamp)
+            failure = log(day, key, 0, "retry")
+            failure.created = now()
+            db.add(failure)
+        raise
+    updated = await publish_dependents(day, stamp, dependent, closes)
+    return int(bool(required) or updated)
+
+
+async def publish_official(day, key, stamp, required, dependent):
+    from oip.daily import Batch, Steps, log, publish
+
     batch = Batch(day.isoformat(), stamp)
     logs = Steps()
     closes, links = {}, []
@@ -303,8 +341,7 @@ async def correct(market, day, official, papers):
     logs.extend(log(day, retry_step(stamp, plan), 0, "queued") for plan in dependent)
     logs.start("publish")
     await publish(day, closes, links, logs, False, correction=stamp)
-    updated = await publish_dependents(day, stamp, dependent, closes)
-    return int(bool(links) or updated)
+    return closes
 
 
 async def guard(db, day, stamp):
