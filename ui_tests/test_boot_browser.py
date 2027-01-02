@@ -269,10 +269,10 @@ def test_private_routes_wait_and_ignore_superseded_views(site, browser_page, wor
     p.goto(url + "/?left=1#My-Pilot")
     p.wait_for_function("!!window.letMeFinish")
     p.evaluate("go('Markets')")
-    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
+    expect(f("#marketOverview")).to_be_visible()
     p.evaluate("letMeFinish()")
     expect(f("#account")).to_be_enabled()
-    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
+    expect(f("#marketOverview")).to_be_visible()
     assert "/api/portfolio" not in p.evaluate("bootCalls")
 
 

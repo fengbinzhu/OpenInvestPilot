@@ -24,6 +24,7 @@ function toast(s){
   clearTimeout(toast.t);toast.t=setTimeout(()=>box.hidePopover(),2600);
 }
 function go(n,keepPilot=false){
+ if(n==='Markets'&&!keepPilot)marketSymbol=null;
  if(identityPending&&membersOnly.includes(n)&&n!=='Forum')return afterIdentity(()=>go(n,keepPilot));
  if(!account&&!identityPending&&membersOnly.includes(n))return backendAction(()=>go(n),'#'+n.replace(' ','-'));
  if(!keepPilot){pilot=null;forum.strategy=null;if(forum.drafts['']===forum.prefill)delete forum.drafts['']}

@@ -240,3 +240,145 @@ body:has(.mkFull){overflow:hidden}
 @media(prefers-reduced-motion:reduce){
   .mkBoard.swapping #mkFigure::after{animation:none;width:100%;opacity:.3}
 }
+/* Published market overview */
+#mkMobileOverview{display:none}
+.mo{display:grid;gap:20px;color:var(--fg);font-variant-numeric:tabular-nums;min-width:0;grid-template-columns:minmax(0,1fr)}
+.mo [hidden],.moNotice:empty,.moIndices:empty{display:none}
+.mo .panel{margin:0;padding:22px;border:1px solid var(--line);border-radius:21px;background:var(--paper);min-width:0}
+.mo h1{font:var(--semibold) var(--page-size)/1.24 var(--display);color:var(--ink);margin:0}
+.mo h2{display:flex;align-items:center;gap:7px;margin:0;font:var(--semibold) 16px/1.5 var(--sans);color:var(--ink)}
+.moHeader,.moHead,.moAmount,.moCounts,.moLink,.moTouch{display:flex;align-items:center;gap:12px}
+.moHeader{gap:16px}
+.moTime{color:var(--muted);font-size:13px;align-self:end;padding-bottom:6px}
+.moHeader .presets{margin-left:auto}
+.mo .presets{border-radius:30px;flex-wrap:nowrap}
+.mo .presets button[class]{border-radius:24px;white-space:nowrap;font-size:13px;font-weight:var(--medium);min-height:30px;padding:4px 10px}
+.moSearch{width:250px;position:relative}
+#moQuery{border-radius:30px;height:40px;padding:0 16px;background:var(--paper);width:100%;border:1px solid var(--line);font:inherit}
+.moMenu{position:absolute;top:calc(100% + 6px);z-index:15;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);width:max(100%,300px);right:0;max-height:min(440px,55vh);overflow:auto;background:var(--paper);padding:6px}
+.moMenu .moLink{padding:10px;border-radius:10px}
+.moMenu .moLink:is(:hover,[aria-selected=true]),.moTable tbody tr:hover,.moHeld .moLink:hover{background:var(--ghost)}
+.moLink{min-width:0;text-decoration:none;color:var(--ink);gap:10px;font-weight:var(--medium)}
+.moLink small{font-weight:400;color:var(--muted);font-size:12px}
+.moNumber{margin-left:auto;white-space:nowrap}
+.moLink>span:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mo .up{color:var(--red)}
+.mo .down{color:var(--green)}
+.mo .flat{color:var(--faint)}
+.moBody{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
+.moIndices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.moIndices.many{display:flex;overflow:auto;scrollbar-width:thin}
+.moIndices.many .moIndex{min-width:190px;flex:1}
+.mo .moIndex{padding:11px 15px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;align-items:center;color:var(--muted);font:var(--medium) 13px/1.28 var(--sans);font-variant-numeric:tabular-nums}
+.moIndex b{font-size:22px;letter-spacing:var(--number-track);color:var(--fg)}
+.moIndex svg{grid-column:2;grid-row:1/4;width:100%;max-width:84px;justify-self:end;stroke-width:1.6;stroke:var(--faint);fill:none;max-height:55px}
+.moTop,.moBottom{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr)}
+.moBottom{grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);align-items:start}
+.moBreadth{display:flex;flex-direction:column;container-type:inline-size}
+.moCounts{justify-content:space-between;gap:5px;min-height:38px;font-size:13px;color:var(--muted);position:relative}
+.moCounts b{font-size:23px;letter-spacing:var(--number-track)}
+.moInfo{font-size:11px;line-height:14px;color:var(--faint);border:1px solid var(--edge);border-radius:50%;width:16px;height:16px;padding:0;display:inline-grid;place-content:center;cursor:help;background:transparent}
+.moBand{height:10px;display:flex;gap:3px;margin:24px 0 16px}
+.moBand i{background:currentColor;border-radius:3px}
+.moBand .flat{background:var(--edge)}
+.moHistogram{display:flex;align-items:stretch;gap:4px;flex:1;min-height:180px}
+.moBin{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:0;flex:1;padding:0;font:400 clamp(9px,3cqw,12px)/1.3 var(--sans);background:transparent;border:0}
+.moBin i{display:block;background:currentColor;border-radius:4px 4px 0 0;width:100%;margin:6px 0;max-height:calc(100% - 44px)}
+.moBin small{color:var(--muted);white-space:nowrap;font-size:inherit}
+.moAmount{border-top:1px solid var(--line);padding-top:16px;margin-top:18px;color:var(--muted);font-size:13px;gap:8px}
+.moAmount b{margin-left:auto;color:var(--ink);font-size:17px}
+.moHead{min-height:38px;justify-content:space-between;margin-bottom:12px}
+.moMap{position:relative;height:318px}
+.moTile{position:absolute;text-align:left;background:color-mix(in srgb,var(--hue) var(--strength),var(--paper));background-clip:padding-box;border:2px solid transparent;border-radius:8px;overflow:hidden;padding:0;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;line-height:1.45;color:var(--fg);font-size:13px;font-weight:var(--medium)}
+.moTile span{display:block;margin-inline:9px;white-space:nowrap;overflow:hidden;flex:none}
+.moTile span:first-child{margin-top:5px}
+.moTile:hover,.moTile:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.moTouch{margin-top:10px;justify-content:space-between;font-size:12px}
+.moTouch button{flex-shrink:0}
+.moTable{width:100%;border-collapse:collapse;font-size:14px;text-align:right}
+.moTable :is(td,th){height:40px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.moTable th,.moTable td:last-child{font-weight:400;font-size:13px;color:var(--muted)}
+.moTable tbody tr{border-top:1px solid var(--line);cursor:pointer}
+.moTable :is(td,th):first-child{text-align:left}
+.moOrdinal{min-width:1.7em}
+.moTable .moLink{height:40px}
+.moRanks>.moMore{display:block;margin:10px auto 0}
+.moHeld h2{height:38px;margin-bottom:12px}
+.moHeld .moLink{min-height:42px;border-top:1px solid var(--line)}
+@media(max-width:1100px){
+  .mo .panel:not(.moIndex){padding:16px}
+  .moTop{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+  .moBottom{grid-template-columns:minmax(0,1fr)}
+  .moHeld{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+  .moHeld h2{grid-column:1/-1}
+  .moIndices,.moTop,.moBottom,.moBody{gap:12px}
+  .mo .moIndex{padding:12px;gap:2px 5px}
+  .moIndex b{font-size:19px}
+}
+@media(max-width:940px){
+  .moIndices{display:flex;overflow-x:auto;scrollbar-width:thin}
+  .mo .moIndex{min-width:175px;flex:1}
+  .moIndex svg{max-width:66px}
+  .mo .presets button[class]{font-size:12px;padding-inline:7px}
+  .moAmount{font-size:12px;gap:5px}
+  .moAmount b{font-size:15px}
+  .moTable{font-size:13px}
+}
+@media(max-width:760px){
+  #mkMobileOverview{display:inline-flex;position:absolute;left:0;top:0;width:24px;height:28px}
+  #mkOverview{display:none}
+  .mkQuote #mkName{padding-left:28px}
+  .mo{gap:12px}
+  .moHeader{flex-wrap:wrap;gap:10px}
+  .moTime{font-size:12px;padding-bottom:4px}
+  .moSearch,.moMenu{width:100%}
+  .mo .presets button[class]{font-size:12px;padding:4px 7px}
+  .mo .moIndex{min-width:140px;min-height:85px;font-size:12px}
+  .moIndex svg{max-width:42px}
+  .moTop,.moBottom,.moHeld{grid-template-columns:minmax(0,1fr)}
+  .mo .panel{border-radius:17px}
+  .moCounts{min-height:32px}
+  .moCounts b{font-size:21px}
+  .moBand{margin:20px 0 8px;height:8px}
+  .moHistogram{min-height:0;height:168px;flex:none;gap:3px}
+  .moAmount{padding-top:12px;margin-top:12px}
+  .moMap{height:285px}
+  .moMap.all{height:470px}
+  .moTile{font-size:12px}
+  .moTile span{margin-inline:5px}
+  .moHead,.moHeld h2{min-height:28px;height:auto;margin-bottom:10px}
+  .moRanks .moHead{flex-direction:column;align-items:start;gap:10px}
+  .moRanks .presets{width:100%;overflow-x:auto;justify-content:space-between;scrollbar-width:thin}
+  .moRanks .presets button[class]{flex:auto;padding-inline:4px}
+  .moTable :is(td,th):last-child{display:none}
+  .moTable th,.moTable td{font-size:12px;height:40px}
+  .moTable{table-layout:fixed}
+  .moTable th:first-child{width:37%}
+  .moTable td:nth-child(2),.moTable th:nth-child(2){width:20%}
+  .moTable td:nth-child(3),.moTable th:nth-child(3){width:20%}
+  .moTable .moLink{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0;line-height:1.15;align-content:center}
+  .moTable .moOrdinal{grid-row:1/3;align-self:center}
+  .moLink small{font-size:10px}
+  .moTable .moLink span{font-size:12px}
+  .moHeld .moLink{font-size:13px;gap:6px}
+  .moHeader .presets button[class]{font-size:11px}
+  .moRanks .presets button[class]{font-size:11px;min-width:max-content}
+}
+@media(max-width:430px){
+  html[lang=en] .moTime{order:3;width:100%;padding-bottom:0}
+  html[lang=en] .moSearch{order:4}
+  .moTable .moLink{padding-right:4px}
+  .moTable :is(td,th){font-size:11px}
+}
+.mo :is(.moBin,.moTile,.moInfo){gap:0;min-height:0;min-width:0;padding:0}
+.mo .moInfo{display:inline-flex;cursor:help;justify-content:center}
+.mo .moBin{display:flex;align-self:stretch;height:auto;cursor:help}
+.mo :is(.moTable th,.moTable td){padding:0;border:0;background:transparent}
+.mo .moTile{gap:0;white-space:nowrap}
+.mo .moTable :is(th,td):first-child{text-align:left}
+.moHeader .presets.row{width:auto}
+.moHeader .presets .sb{flex:none}
+.mo .moCounts .moInfo{flex:none}
+.moCounts>span:nth-child(2){display:inline-flex;align-items:center;gap:4px}
+.moTable .moLink{position:relative}
+.mo .moTile{background-clip:padding-box}

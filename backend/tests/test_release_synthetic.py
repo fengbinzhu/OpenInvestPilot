@@ -70,6 +70,7 @@ async def test_page_files():
             "/web/markets.js",
             "/web/candles.js",
             "/web/market-info.js",
+            "/web/market-overview.js",
             "/web/market-data.js",
             "/web/market-inspect.js",
             "/web/market-line.js",
