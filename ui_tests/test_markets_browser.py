@@ -647,6 +647,8 @@ def test_overview_tabs_group_keyboard_and_history(site, browser_page):
     f('.mo [data-key="volume_ratio"]').click()
     expect(f('.mo [data-key="volume_ratio"]')).to_have_attribute("aria-pressed", "true")
     assert len(observed) == start
+    assert "较昨日" not in f(".moAmount").inner_text()
+    assert "vs previous session" in f(".moAmount").inner_text()
     f(".moTile").first.focus()
     f(".moTile").first.press("Enter")
     expect(f("#mkSector")).to_be_visible()
@@ -688,11 +690,16 @@ def test_overview_mobile_touch_and_missing_projection(site, browser_page):
     p.set_viewport_size({"width": 360, "height": 810})
     p.goto(url + "/#Markets")
     f = p.locator
+    assert "vs prior" in f(".moAmount").inner_text()
     f(".moTile").first.tap()
     expect(f(".moTouch")).to_be_visible()
     f(".moTouch button").tap()
     expect(f(".marketShell.choosing")).to_be_visible()
     expect(f("#mkSector")).to_be_visible()
+    expect(f("#marketQuery")).not_to_be_focused()
+    f("#mkCloseFinder").click()
+    f("#mkSearch").tap()
+    expect(f("#marketQuery")).to_be_focused()
     f("#mkCloseFinder").click()
     p.route(
         "**/api/markets/overview?*", lambda route: route.fulfill(status=503, body="{}")

@@ -98,7 +98,10 @@ function distribution(data){
     bar.append(node('span','',v),fill,node('small','',ticks[i]));chart.append(bar);
   });
   const footer=node('div','moAmount'),diff=data.previous?100*(data.amount/data.previous-1):null;
-  footer.append(node('span','',label('amount')),node('b','',money(data.amount)),node('span','',tr('vs prior ','较昨日 ')+change(diff)));
+  const delta=node('span','moDelta');
+  delta.append(node('span','moLong',tr('vs previous session ','较上一交易日 ')),
+    node('span','moShort',tr('vs prior ','较前一日 ')),change(diff));
+  footer.append(node('span','',label('amount')),node('b','',money(data.amount)),delta);
   box.append(title,band,chart,footer);return box;
 }
 
@@ -154,12 +157,17 @@ function heat(data,state,open,remember){
       Object.assign(b.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
       const title=node('span','',name),detail=node('span','',pct);
       b.append(title,detail);grid.append(b);
-      if(h<48||title.scrollWidth>title.clientWidth||detail.scrollWidth>detail.clientWidth)b.replaceChildren();
+      const fits=()=>b.scrollHeight<=b.clientHeight&&[...b.children].every(el=>
+        el.clientWidth>0&&el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight);
+      if(!fits())b.classList.add('compact');
+      if(!fits())detail.remove();
+      if(!fits())b.replaceChildren();
     },0,0,W,H);
   }
   bar.append(heading,more);box.append(bar,grid,note);
   draw(); // Establish the final height before restoring the saved scroll position.
   const observer=new ResizeObserver(draw);observer.observe(grid);
+  document.fonts.ready.then(()=>{if(grid.isConnected)draw()});
   return {box,dispose:()=>observer.disconnect()};
 }
 function instrument(row,open){

@@ -133,13 +133,14 @@ export function mountMarkets(app,initial,previous){
       else b.removeAttribute('aria-current');
     });
   }
-  function toggleFinder(open){
+  function toggleFinder(open,focusSearch=true){
     root.classList.toggle('choosing',open);
     board.inert=open&&narrow.matches;
     $('mkSearch').setAttribute('aria-expanded',String(open));
     if(open){
       if(!list.childElementCount)loadList();
-      input.focus();input.select();
+      if(focusSearch){input.focus();input.select()}
+      else $('mkCloseFinder').focus({preventScroll:true});
     }else if(narrow.matches)$('mkSearch').focus({preventScroll:true});
   }
   function mark(selector,attr,value){
@@ -417,7 +418,7 @@ export function mountMarkets(app,initial,previous){
     if('sector' in d&&group){
       hideTip();industry=group;sectorChip();venue='AShare';offset=0;input.value='';
       const needsList=!narrow.matches||list.childElementCount;
-      if(narrow.matches)toggleFinder(true);else input.focus();
+      if(narrow.matches)toggleFinder(true,false);else sector.focus();
       if(needsList)loadList();
     }
     if(el===sector){industry=null;offset=0;sectorChip();loadList();input.focus()}
@@ -439,7 +440,7 @@ export function mountMarkets(app,initial,previous){
   macdState();
   startSymbol();
   if(!narrow.matches)loadList();
-  else if(state.openGroup)toggleFinder(true);
+  else if(state.openGroup)toggleFinder(true,false);
   return {options,dispose(){
     related.remove();quotes.onChange=null;quotes.cancel();stopLoading(list);stopLoading(status);
     removed=true;++serial;clearTimeout(debounce);

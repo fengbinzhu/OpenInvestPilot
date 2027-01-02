@@ -382,3 +382,12 @@ body:has(.mkFull){overflow:hidden}
 .moCounts>span:nth-child(2){display:inline-flex;align-items:center;gap:4px}
 .moTable .moLink{position:relative}
 .mo .moTile{background-clip:padding-box}
+.mo .moTile.compact{font-size:11px;line-height:1.25}
+.mo .moTile.compact span{margin-inline:2px;font-size:11px}
+.mo .moTile.compact span:first-child{margin-top:2px}
+.moDelta{white-space:nowrap}
+.moShort{display:none}
+@container (width < 315px){
+  .moLong{display:none}
+  .moShort{display:inline}
+}
