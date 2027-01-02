@@ -236,9 +236,8 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       pan.dragging=true;box.setPointerCapture(pan.id);box.classList.add('panning');
       chart.clearCrosshairPosition();read(-1);
     }
-    // The history views navigate left into earlier dates. Minute views
-    // retain their original direct manipulation gesture.
-    const shift=(intraday?-dx:dx)*pan.unit;
+    // All candles follow the pointer. Dragging right reveals earlier dates.
+    const shift=-dx*pan.unit;
     if(shift<0){historyIntent=true;drawSoon()}
     // Keep the first bar fully visible at a page boundary. A negative
     // fractional index would turn into an extra candle on prepend.

@@ -725,7 +725,7 @@ def test_long_daily_history_is_gesture_driven(site, browser_page):
     p.goto(site[0] + "/#Markets/SH.600036")
     figure = p.locator("#mkFigure")
     expect(figure).to_have_attribute("data-frame", "1d")
-    expect(figure).to_have_attribute("aria-label", re.compile("Drag left"))
+    expect(figure).to_have_attribute("aria-label", re.compile("Drag right"))
     p.evaluate("""async()=>{
       await document.fonts.ready;
       window.center=()=>{const s=stats.chart.timeScale();return s.coordinateToTime(s.width()/2)};
@@ -762,14 +762,14 @@ def test_long_daily_history_is_gesture_driven(site, browser_page):
             if kind == "touchStart":
                 p.mouse.down()
 
-    point("touchStart", 0.88)
-    point("touchMove", 0.61)
-    point("touchMove", 0.26)
+    point("touchStart", 0.12)
+    point("touchMove", 0.39)
+    point("touchMove", 0.74)
     # CDP may acknowledge touchMove while its pointer event is still queued.
     # Compare the same stationary point on both sides of the prepend.
     p.wait_for_function(
         "x=>window.releaseDaily && Math.abs(window.lastDailyX-x)<1",
-        arg=box["x"] + width * 0.26,
+        arg=box["x"] + width * 0.74,
     )
     expect(p.locator("#mkPast")).to_be_visible()
     center = p.evaluate("center()")
@@ -777,13 +777,13 @@ def test_long_daily_history_is_gesture_driven(site, browser_page):
     p.wait_for_function("stats.price.data().length>60")
     expect(p.locator("#mkPast")).to_be_hidden()
     assert p.evaluate("center()") == center
-    point("touchEnd", 0.26)
+    point("touchEnd", 0.74)
     p.locator("#mkFigure").press("Home")
     p.wait_for_function("range().from<1")
     for _ in range(2):
-        point("touchStart", 0.8)
-        point("touchMove", 0.3)
-        point("touchEnd", 0.3)
+        point("touchStart", 0.2)
+        point("touchMove", 0.7)
+        point("touchEnd", 0.7)
     p.evaluate(
         "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))"
     )
