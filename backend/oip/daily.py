@@ -10,6 +10,7 @@ from time import perf_counter
 from filelock import FileLock
 from sqlalchemy import select, update
 
+from oip import corrections
 from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
 from oip.calendar_clock import due, poll_delay
@@ -227,7 +228,15 @@ async def pending(day, seconds, reason):
 
 
 async def publish(
-    day, closes, links, logs, only_accounts, notify=False, *, replay=False
+    day,
+    closes,
+    links,
+    logs,
+    only_accounts,
+    notify=False,
+    *,
+    replay=False,
+    correction=None,
 ):
     async with Session.begin() as db:
         for close in closes.values():
@@ -252,7 +261,10 @@ async def publish(
                 paper.error = None
             else:
                 await db.merge(Shared(version_id=version, close_id=close_id))
-        if not only_accounts:
+        if correction:
+            await db.flush()
+            await corrections.guard(db, day, correction)
+        elif not only_accounts:
             await db.merge(DailyState(id=1, asof=day, pending=None))
             if notify:
                 await rebalanced(db, day, closes, links, replay=replay)
@@ -274,7 +286,16 @@ class Steps(list):
 
 
 async def run(
-    day, batch, official, papers, problem, check_time, only_accounts, *, replay=False
+    day,
+    batch,
+    official,
+    papers,
+    problem,
+    check_time,
+    only_accounts,
+    *,
+    replay=False,
+    baseline=None,
 ):
     logging.getLogger(__name__).info(
         "Processing trading day", extra={"job": day.isoformat()}
@@ -305,6 +326,8 @@ async def run(
             # Nothing worked, so the fault is in the service rather than a strategy.
             raise RuntimeError("Every strategy calculation failed")
         logs.finish(day)
+        if baseline and not only_accounts:
+            logs.append(log(day, baseline, 0))
         logs.start("publish")
         recent = (date.fromisoformat(batch.end) - day).days < RECENT
         await publish(day, closes, links, logs, only_accounts, recent, replay=replay)
@@ -410,7 +433,7 @@ async def replay(start, end, explicit, only_accounts, watch):
             and not state.pending
             and not await behind(state.asof, official, papers)
         ):
-            return 0
+            return await corrections.correct(market, state.asof, official, papers)
         low = end
     if state.pending and not only_accounts:
         if end < state.pending.isoformat() and watch:
@@ -448,6 +471,7 @@ async def replay(start, end, explicit, only_accounts, watch):
             elapsed,
             only_accounts,
             replay=start is not None,
+            baseline=corrections.baseline(market, date.fromisoformat(d)),
         ):
             print(f"{d} pending", flush=True)
             break
