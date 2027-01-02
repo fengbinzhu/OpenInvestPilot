@@ -246,7 +246,7 @@ async function studioLive(serial,finish){
     mountCode();
   }
   studioLayout();paintChat();paintSend();paintBell();
-  if(aiOn()&&!account?.guest&&(!v||v.ai_allowed)){paintEvolve();loadEvolution(serial)}
+  if(!account?.guest&&(aiOn()||v?.mine&&v.ai_allowed)){paintEvolve();loadEvolution(serial)}
   if(flight)requestAnimationFrame(()=>{if(serial===viewSerial&&$('studio'))flyNav(flight,true)});
   if(!v){
     heroWave(serial);
@@ -302,13 +302,13 @@ function studioShell(v){
       <div class="s-head">${v?`<h1 class="strategyName" data-strategy="${v.id}">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
       <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" ${locked||account?.guest?'disabled':''} rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${locked?tr('Locked code is never sent to AI.','锁定代码不会发送给 AI。'):account?.guest?tr('Guest trial','访客体验'):v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar">${locked?'':aiOn()?!v||v.readable?modelButton()+evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-share and A-share ETF daily bars through ','A股和A股ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <small class="muted" id="roundEstimate" hidden></small><div class="s-bar">${locked?'':aiOn()?!v||v.readable?modelButton()+evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-share and A-share ETF daily bars through ','A股和A股ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
         <div class="s-note">${!locked&&!account?.guest&&aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
       <div class="s-panes"><div class="s-pane" id="paneCode"></div><div class="s-pane" id="paneDiff"></div>
-        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${sb('compare',tr('Backtest both versions','与来源版本同区间对比'),'s-btn','id="compareSource" hidden')}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
+        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${sb('compare',tr('Backtest both versions','与来源版本同区间对比'),'s-btn','id="compareSource" hidden')}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div><section id="roundResults" hidden></section></div></div>
         <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}</div></div></div>
       <div class="s-foot"></div></section>`:''}
   </div><div class="s-status"></div></div>`;
@@ -365,7 +365,8 @@ function bindStudio(){
   if(grip)grip.onpointerdown=e=>{
     grip.setPointerCapture(e.pointerId);
     grip.onpointermove=m=>{
-      const width=innerWidth-m.clientX;
+      const flipped=!devMode()&&$('studio').classList.contains('hasRounds');
+      const width=flipped?m.clientX-grip.parentNode.getBoundingClientRect().left:innerWidth-m.clientX;
       ws[devMode()?'chat':'width']=devMode()?Math.max(290,Math.min(innerWidth-700,width)):Math.max(360,Math.min(innerWidth-600,width));
       studioWidths();
     };
@@ -438,6 +439,7 @@ function studioLayout(){
   root.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',ws.side&&b.dataset.view===ws.view));
   root.querySelector('.s-phead>b').textContent=panels()[ws.panel]||'';
   paintStudio();
+  if(v)paintRoundResults();
 }
 // Everything that depends on the draft, the check result or the latest run.
 function paintStudio(){

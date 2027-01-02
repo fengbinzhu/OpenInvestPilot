@@ -333,3 +333,151 @@ def test_low_credits_offer_model_settings_without_switching(
         p.keyboard.press("Escape")
         expect(f("#modelPick")).to_have_text("GLM-5.3 Flash")
         assert p.request.get(account).json()["credits"]["balance"] == available
+
+
+@pytest.mark.parametrize(
+    "width,lang,theme",
+    [
+        (1440, "zh-CN", "light"),
+        (390, "en", "dark"),
+        (360, "zh-CN", "light"),
+        (1366, "en", "dark"),
+    ],
+)
+def test_evolution_round_comparison(site, browser_page, width, lang, theme):
+    url, _ = site
+    p = browser_page
+    register(p, url)
+    studio(p, url, lang, theme, width)
+    v = p.request.post(
+        url + "/api/strategies/trend/copy", headers={"X-OIP": "browser"}
+    ).json()
+    ident = "a" * 32
+    state = {
+        "id": ident,
+        "version_id": v["version_id"],
+        "train": ["2019-01-01", "2022-12-31"],
+        "test": ["2023-01-01", "2024-12-31"],
+        "rounds": 6,
+        "best": 1,
+        "status": "running",
+        "step": "testing",
+        "items": [],
+        "checks": {},
+    }
+
+    def add(n):
+        state["items"].append(
+            {
+                "n": n,
+                "parent": max(n - 1, 0),
+                "note": "",
+                "trades": n + 10,
+                "sharpe": 1 + n / 10,
+                "annualized": 0.06 + n / 100,
+                "max_drawdown": -0.22,
+                "cumulative": 0.13 + n / 100,
+                "error": None,
+                "score": 0.00019 * n,
+            }
+        )
+
+    for n in range(3):
+        add(n)
+
+    def list_jobs(route):
+        data = route.fetch().json()
+        data["jobs"] = [state]
+        data["estimate"] = {
+            "tokens_per_round": 1000,
+            "tokens_per_credit": 10,
+            "seconds_per_round": 2,
+            "remaining_tests": 50,
+        }
+        route.fulfill(json=data)
+
+    def detail(route):
+        route.fulfill(json=state)
+
+    def file(route):
+        n = int(route.request.url.split("/rounds/")[1].split("/")[0])
+        if route.request.url.endswith("/curve"):
+            route.fulfill(
+                json={
+                    "curve": [
+                        [f"2020-01-{i:02d}", 1 + (i + n) * (1 + i % 3) / 300]
+                        for i in range(1, 24)
+                    ]
+                }
+            )
+        else:
+            route.fulfill(json={"code": f"# Round {n}"})
+
+    p.route("**/api/evolutions?strategy=*", list_jobs)
+    p.route("**/api/evolutions/" + ident, detail)
+    p.route("**/api/evolutions/" + ident + "/rounds/**", file)
+    p.goto(url + "/#Studio/" + v["id"])
+    find = p.locator
+    expect(find(".s-evo")).to_be_visible()
+    find("#evolveSwitch").click()
+    find("#evolveSettings").click()
+    slider = find("#evolveForm [name=rounds]")
+    expect(slider).to_have_value("10")
+    slider.press("End")
+    expect(find("#roundNumber")).to_have_text("20")
+    expect(find("#planEstimate")).to_contain_text("2000 credit")
+    find("#evolveForm button.dark").click()
+    expect(find("#roundEstimate")).to_contain_text("20")
+    find('[data-do^="evo:compare"]').click()
+    expect(find("#roundResults")).to_be_visible()
+    expect(find("#roundResults")).to_contain_text("2019-01-01")
+    expect(find("#roundNav svg")).to_be_visible()
+
+    def snap(stage):
+        dest = os.getenv("OIP_ROUND_SHOTS")
+        if dest:
+            p.evaluate("document.fonts.ready")
+            p.evaluate(
+                "document.querySelector('#roundResults').scrollIntoView({block:'start'})"
+            )
+            p.screenshot(
+                path=Path(dest) / f"{width}-{lang}-{theme}-{stage}.png",
+                animations="disabled",
+            )
+
+    if width > 1000:
+        assert (
+            find("#roundResults").bounding_box()["x"]
+            < find(".s-evo").bounding_box()["x"]
+        )
+    snap("running")
+    for n in range(3, 7):
+        add(n)
+    state["items"][4]["error"] = "No change"
+    state["best"] = 6
+    state["status"] = "succeeded"
+    state["test_result"] = {"base": {"cumulative": 0.5}, "best": {"cumulative": 0.55}}
+    expect(find('[data-round="6"]')).to_be_visible(timeout=8500)
+    expect(find('[data-round="6"]')).to_have_attribute("aria-pressed", "true")
+    expect(find("#roundResults .bad")).to_be_visible()
+    snap("failed-round")
+    find('[data-round="2"]').click()
+    expect(find("#roundCode")).to_contain_text("- # Round 0")
+    find('[data-mode="parent"]').click()
+    expect(find("#roundCode")).to_contain_text("- # Round 1")
+    find('[data-mode="code"]').click()
+    expect(find("#roundCode")).to_have_text("# Round 2")
+    expect(find('[data-choice="test"]')).to_be_visible()
+    for n in [1, 2, 3]:
+        find(f'[data-pick-round="{n}"]').check()
+    expect(find('[data-pick-round="5"]')).to_be_disabled()
+    expect(find("#roundNav path")).to_have_count(4)
+    find('[data-metric="score"]').click()
+    expect(find('[data-metric="score"]')).to_have_attribute("aria-pressed", "true")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    state["items"][4]["error"] = None
+    p.reload()
+    find('[data-do^="evo:compare"]').click()
+    expect(find("#roundNav svg")).to_be_visible()
+    expect(find('[data-round="6"]')).to_have_attribute("aria-pressed", "true")
+    snap("complete")

@@ -161,15 +161,16 @@ function took(from,to){
 const taskKinds=()=>({backtest:['chart',tr('Backtest','回测')],evolve:['loop',tr('Evolution','自进化')],generate:['plus',tr('New strategy','生成策略')]});
 function taskRow(t,n){
   const [icon,kind]=taskKinds()[t.kind],e=t.evolution,active=['queued','running'].includes(t.status),m=t.metrics?.full||t.metrics;
-  const about=t.kind==='backtest'?`${t.inputs.start} — ${t.inputs.end}`:e?tr(`${e.rounds} rounds`,`共 ${e.rounds} 轮`):'';
+  const checking=t.inputs?.check_for;
+  const about=checking?roundTitle(t.inputs.round):t.kind==='backtest'?`${t.inputs.start} — ${t.inputs.end}`:e?tr(`${e.rounds} rounds`,`共 ${e.rounds} 轮`):'';
   const state=t.status==='queued'?tr('Queued','排队中')+(t.position>1?tr(`, ${t.position-1} ahead`,`，前面还有 ${t.position-1} 个`):''):
-    t.status==='running'?(e?e.step==='checking'?tr('Backtesting the best round','正在检验最好的一轮'):tr('Round ','第 ')+Math.min(e.rounds,e.round+1)+' / '+e.rounds+tr('',' 轮'):tr('Running','运行中'))+' · '+took(t.started||t.created,Date.now()):
+    t.status==='running'?(checking?tr('Testing','正在检验'):e?e.step==='checking'?tr('Backtesting the best round','正在检验最好的一轮'):tr('Round ','第 ')+Math.min(e.rounds,e.round+1)+' / '+e.rounds+tr('',' 轮'):tr('Running','运行中'))+' · '+took(t.started||t.created,Date.now()):
     t.status==='failed'?tr('Failed','失败')+(t.error?tr(': ','：')+esc(e?evolveProblem(t.error):t.error):''):
     t.status==='cancelled'?tr('Cancelled','已取消'):
-    (e?e.better?tr('Score ','得分 ')+`${e.from.toFixed(1)} → ${e.to.toFixed(1)}`:tr('Nothing better found','没有找到更好的版本'):m?`${tr('Return ','累计收益 ')}<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`:tr('Done','已完成'))+(t.started&&t.finished?` · ${tr('took ','用时 ')}${took(t.started,t.finished)}`:'');
+    (checking?tr('Test finished','检验完成'):e?e.better?tr('Score ','得分 ')+`${e.from.toFixed(1)} → ${e.to.toFixed(1)}`:tr('Nothing better found','没有找到更好的版本'):m?`${tr('Return ','累计收益 ')}<b class="${signed(m.cumulative)}">${percentShort(m.cumulative)}</b>`:tr('Done','已完成'))+(t.started&&t.finished?` · ${tr('took ','用时 ')}${took(t.started,t.finished)}`:'');
   const open=t.strategy_id||t.kind==='backtest'&&t.status==='succeeded'?`onclick="openTask(${n})"`:'disabled';
   return `<div class="taskRow ${t.status}"><button type="button" class="sb notice" ${open}>${ic(t.status==='failed'?'alert':icon)}<span><span><b class="strategyName">${esc(t.name||tr('New strategy','新策略'))}</b>${t.revision?`<span class="s-tag">v${t.revision}</span>`:''}</span><span>${kind}${about?' · '+about:''}</span>
-    <small role="status">${state}</small>${active?`<progress ${t.status==='running'&&e?`max="${e.rounds}" value="${e.round}"`:t.status==='queued'?'max="1" value="0"':''}></progress>`:''}</span></button><time title="${esc(new Date(t.created).toLocaleString(currentLang))}">${ago(t.created)}</time>${active?`<button type="button" class="cancel" onclick="cancelTask('${t.id}',this)">${tr('Cancel','取消')}</button>`:''}</div>`;
+    <small role="status">${state}</small>${active?`<progress ${t.status==='running'&&e&&!checking?`max="${e.rounds}" value="${e.round}"`:t.status==='queued'?'max="1" value="0"':''}></progress>`:''}</span></button><time title="${esc(new Date(t.created).toLocaleString(currentLang))}">${ago(t.created)}</time>${active?`<button type="button" class="cancel" onclick="cancelTask('${t.id}',this)">${tr('Cancel','取消')}</button>`:''}</div>`;
 }
 function paintTasks(){
   const v=inboxView,box=$('inboxList');
@@ -185,6 +186,7 @@ function paintTasks(){
 function openTask(n){
   const t=inboxView.tasks[n];
   if(t.kind==='backtest'&&!['queued','running'].includes(t.status))return openRun(t);
+  if(t.kind==='evolve')ws.requestedRound={strategy:t.strategy_id,id:t.inputs.check_for||t.id};
   showPilot(t.strategy_id,true);
 }
 async function cancelTask(id,b){
