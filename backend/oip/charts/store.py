@@ -13,9 +13,17 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 import pyarrow as pa
 
-from . import COLS, DAILY_FIELDS, INTERVALS, SEED_SIZE, ChartError
+from . import (
+    COLS,
+    DAILY_FIELDS,
+    DAILY_START,
+    INTERVALS,
+    MINUTE_START,
+    SEED_SIZE,
+    ChartError,
+)
 
-FORMAT = 1
+FORMAT = 2
 HASH = re.compile(r"[0-9a-f]{64}")
 INDEX = struct.Struct("<QQ")
 CODEC = pa.Codec("zstd", compression_level=1)
@@ -167,6 +175,13 @@ def check_files(directory, venue, *, full=False, baseline=None):
         stamps[digest] = stamp
 
     valid(venue["seed"], venue["seed_width"] * SEED_BYTES)
+    last = ""
+    for item in venue.get("archive", []):
+        for day in item["days"]:
+            if not (last < day and DAILY_START <= day < MINUTE_START):
+                raise ChartError("Invalid archive session")
+            last = day
+        valid(item["daily"], item["width"] * len(item["days"]) * DAY_BYTES)
     for item in venue["parts"]:
         valid(item["daily"], item["width"] * len(item["days"]) * DAY_BYTES)
         valid(item["minute"], item["size"])
@@ -189,9 +204,11 @@ def catalog(directory, revision):
     if hashlib.sha256(payload).hexdigest() != revision:
         raise ChartError("Corrupt chart catalog")
     data = json.loads(payload)
-    if data["format"] != FORMAT:
+    if data["format"] not in (1, FORMAT):
         raise ChartError("Unsupported chart catalog")
     for venue in data["markets"].values():
+        if data["format"] == FORMAT and "archive" not in venue:
+            raise ChartError("Missing daily archive")
         check_files(directory, venue)
         venue["positions"] = {code: i for i, code in enumerate(venue["symbols"])}
         venue["quotes_by_symbol"] = {q["symbol"]: q for q in venue["quotes"]}

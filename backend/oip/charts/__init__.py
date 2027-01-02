@@ -3,7 +3,10 @@
 import os
 from pathlib import Path
 
-START = "2026-01-01"
+DAILY_START = "2016-01-04"
+MINUTE_START = "2026-01-01"
+# Publication, public listings and strategy markers keep their original cutoff.
+START = MINUTE_START
 TRENDS = {"intraday": 1, "5d": 5}
 MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 INTERVALS = (*MINUTES, "1d", "1w", "1M")

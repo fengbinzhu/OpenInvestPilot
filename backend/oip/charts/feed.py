@@ -11,7 +11,7 @@ import numpy as np
 
 from oip.data import feeds, securities
 
-from . import COLS, DAILY_FIELDS, MINUTE_ENDS, START, ChartError
+from . import COLS, DAILY_FIELDS, DAILY_START, MINUTE_ENDS, MINUTE_START, ChartError
 
 SYMBOL = re.compile(r"(?:SH|SZ)\.[0-9]{6}")
 
@@ -86,7 +86,8 @@ class Feed:
         self.root = feeds.cache(market)
         meta = self.root / "meta"
         all_days = feeds.column(meta / "date.csv", "date")
-        self.start = bisect_left(all_days, START)
+        self.daily_start = bisect_left(all_days, DAILY_START)
+        self.start = bisect_left(all_days, MINUTE_START)
         self.days = all_days[: bisect_right(all_days, asof)]
         self.symbols = [s.upper() for s in feeds.column(meta / "symbol.csv", "symbol")]
         self.n = len(self.symbols)
@@ -97,7 +98,7 @@ class Feed:
             or len(set(self.symbols)) != self.n
             or not self.days
             or self.days[-1] != asof
-            or asof < START
+            or asof < MINUTE_START
             or self.days != sorted(set(self.days))
             or info["last_date"] < asof
             or info.get("n_symbol", self.n) != self.n
@@ -109,8 +110,10 @@ class Feed:
             raise ChartError("Unexpected exchange session")
         calendar = feeds.calendar(market)
         if (
-            self.days[self.start :]
-            != calendar[bisect_left(calendar, START) : bisect_right(calendar, asof)]
+            self.days[self.daily_start :]
+            != calendar[
+                bisect_left(calendar, DAILY_START) : bisect_right(calendar, asof)
+            ]
         ):
             raise ChartError("Missing daily session")
         following = calendar[bisect_right(calendar, asof) :]
@@ -181,7 +184,17 @@ class Feed:
         )
         if not active.any(axis=1).all() or np.any(active & ~complete):
             raise ChartError("Missing daily prices, volume, amount or factors")
-        if np.any(active & ((lo > np.minimum(op, cl)) | (hi < np.maximum(op, cl)))):
+        outside = active & ((lo > op) | (hi < op))
+        # A few historical ETF opens fall outside the provider's continuous
+        # trading range in both raw and adjusted daily files. Preserve all
+        # four reported prices. No exception for closes or current blocks.
+        if self.market == "AShareETF" and end <= self.start:
+            self.stats["historical_open_outside"] = self.stats.get(
+                "historical_open_outside", 0
+            ) + int(outside.sum())
+        elif outside.any():
+            raise ChartError("Invalid daily extremes")
+        if np.any(active & ((lo > cl) | (hi < cl))):
             raise ChartError("Invalid daily extremes")
         turn[~np.isfinite(turn) | (turn < 0)] = np.nan
         if self.market == "AShareETF":
