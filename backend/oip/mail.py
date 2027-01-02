@@ -19,7 +19,8 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from oip.config import email_address, mail_enabled, secret
+from oip import shutdown
+from oip.config import email_address, mail_enabled, secret, simulated_email
 from oip.db import (
     MailCode,
     MailQuota,
@@ -207,7 +208,18 @@ def digest_message(account, row):
     return msg
 
 
+def undeliverable(msg):
+    return any(
+        simulated_email(address.addr_spec)
+        for key in ("To", "Cc", "Bcc")
+        for header in msg.get_all(key, [])
+        for address in header.addresses
+    )
+
+
 def smtp(msg):
+    if undeliverable(msg):
+        raise ValueError("Reserved mailbox")
     mode = os.getenv("OIP_MAIL_SECURITY", "starttls")
     options = {
         "host": os.environ["OIP_MAIL_HOST"],
@@ -233,6 +245,8 @@ def smtp(msg):
 async def deliver(msg):
     """Never log SMTP replies, addresses, credentials or message bodies."""
     try:
+        if undeliverable(msg):
+            return "skipped"
         await asyncio.to_thread(smtp, msg)
         return "sent"
     except smtplib.SMTPRecipientsRefused as exc:
@@ -249,6 +263,8 @@ async def deliver(msg):
 async def notify(to, kind, language, code=None):
     """Run after the HTTP response. The caller reserved one delivery before commit."""
     try:
+        if simulated_email(to):
+            return
         status = await deliver(account_message(to, kind, language, code))
         if status != "sent":
             log.warning("Account mail delivery failed (%s)", status)
@@ -267,10 +283,12 @@ async def claim():
             .limit(1)
             .with_for_update()
         )
-        if not row:
+        if not row or shutdown.requested():
             return None
         account = await db.get(User, row.owner)
-        if not (account.email and account.email_verified and account.mail_subscription):
+        if simulated_email(account.email) or not (
+            account.email and account.email_verified and account.mail_subscription
+        ):
             row.due, row.lease, row.status = None, None, "skipped"
         elif row.attempts > len(RETRIES):
             row.due, row.lease, row.status = None, None, "failed"
@@ -323,18 +341,18 @@ async def send_one():
 
 async def watch():
     next_cleanup = now()
-    while True:
+    while not shutdown.requested():
         beat("mail")
         try:
             if now() >= next_cleanup:
                 async with Session.begin() as db:
                     await cleanup(db)
                 next_cleanup = now() + timedelta(minutes=10)
-            if mail_enabled() and await send_one():
+            if not shutdown.requested() and mail_enabled() and await send_one():
                 continue
         except (SQLAlchemyError, OSError):
             log.error("Mail queue unavailable, will retry")
-        await asyncio.sleep(5)
+        await shutdown.pause(5)
 
 
 async def main():
@@ -360,4 +378,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    shutdown.run(main(), grace=7)

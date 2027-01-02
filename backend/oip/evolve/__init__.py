@@ -14,7 +14,7 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from oip import backtests
+from oip import backtests, shutdown
 from oip.ai import accounts, settings
 from oip.api import chat
 from oip.config import strategy_dir
@@ -101,7 +101,7 @@ async def claim():
             .values(status="failed", error="Source code is restricted", finished=now())
         )
         id = await db.scalar(backtests.waiting(True, available=True).limit(1))
-        if not id:
+        if not id or shutdown.requested():
             return None
         try:
             changed = await db.execute(
@@ -232,6 +232,9 @@ class Run:
     async def backtest(self, path, span):
         from oip.worker import compute
 
+        digest = await asyncio.to_thread(fingerprint, path)
+        # An interrupted evaluation resumes the same admitted unit of work.
+        unit = [path.name, span[0], span[1], digest]
         async with Session.begin() as db:
             await backtests.lock(db, self.job.owner)
             if not await db.scalar(
@@ -242,14 +245,28 @@ class Run:
                 )
             ):
                 raise Stopped()
-            await backtests.consume(db, self.job)
+            if self.state.get("admitted_evaluation") != unit:
+                await backtests.consume(db, self.job)
+                self.state["admitted_evaluation"] = unit
+                if not (
+                    await db.execute(
+                        update(Job)
+                        .where(
+                            Job.id == self.job.id,
+                            Job.status == "running",
+                            Job.started == self.job.started,
+                        )
+                        .values(snapshot=json.loads(json.dumps(self.state)))
+                    )
+                ).rowcount:
+                    raise Stopped()
         id = f"{self.job.id}-{span[0]}"
         output = path / "runs" / id
         await asyncio.to_thread(shutil.rmtree, output, True)
         args = {
             "path": str(path),
             "job_id": id,
-            "digest": await asyncio.to_thread(fingerprint, path),
+            "digest": digest,
             "start": span[0],
             "end": span[1],
             "params": self.version.params,
@@ -258,6 +275,7 @@ class Run:
         }
         try:
             await compute(args, float(os.getenv("OIP_TIMEOUT", "900")), self.job.id)
+            self.state.pop("admitted_evaluation", None)
             return [
                 json.loads((output / f"{k}.json").read_text("utf8"))
                 for k in ("curve", "trades")
@@ -279,29 +297,41 @@ class Run:
 
     async def round(self, search, items, n):
         """Add one round to `items`. A round that cannot be repaired counts as failed."""
-        await self.save("thinking")
-        base, large, feedback = await search.step(items, n)
-        self.state["memory"] = search.memory
-        item = {
-            "n": n,
-            "parent": base["n"],
-            "large": large,
-            "note": "",
-            "score": None,
-            "windows": [],
-            "error": None,
-        }
-        await self.save("writing")
+        resume = self.state.get("pending_round")
         code = None
+        first = 0
+        if resume and resume["item"]["n"] == n:
+            item = resume["item"]
+            first = resume["attempt"]
+            base = next(x for x in items if x["n"] == item["parent"])
+            code = (folder(self.job.id, n) / "strategy.py").read_text("utf-8")
+        else:
+            await self.save("thinking")
+            base, large, feedback = await search.step(items, n)
+            self.state["memory"] = search.memory
+            item = {
+                "n": n,
+                "parent": base["n"],
+                "large": large,
+                "note": "",
+                "score": None,
+                "windows": [],
+                "error": None,
+            }
         try:
-            item["note"], code = await search.revise(base, large, feedback)
-            for attempt in range(REPAIRS + 1):
+            if code is None:
+                item["note"], code = await search.revise(base, large, feedback)
+            for attempt in range(first, REPAIRS + 1):
                 if code.strip() == base["code"].replace("\r\n", "\n").strip():
                     raise Unusable("No change")
                 _, error = await asyncio.to_thread(
                     chat.inspect, code, self.version.kind, self.version.market
                 )
                 if not error:
+                    # Persist the generated version before reserving its test.
+                    # A lease restart can resume it without another model request.
+                    await asyncio.to_thread(self.write, n, code)
+                    self.state["pending_round"] = {"item": item, "attempt": attempt}
                     await self.save("testing")
                     try:
                         item.update(await self.measure(n, code))
@@ -321,6 +351,7 @@ class Run:
             item.update(score=None, windows=[])
         if code:
             await asyncio.to_thread(self.write, n, code)
+        self.state.pop("pending_round", None)
         self.state["items"].append(item)
         await self.save()
         items.append(dict(item, code=code or base["code"]))
@@ -334,8 +365,11 @@ class Run:
         )
         self.state["best"] = best["n"]
         await self.save("checking")
-        result = {}
+        result = self.state.setdefault("test_result", {}) or {}
+        self.state["test_result"] = result
         for name, item in (("base", items[0]), ("best", best)):
+            if name in result:
+                continue
             if name == "best" and best is items[0]:
                 break
             path = await asyncio.to_thread(self.write, item["n"], item["code"])
@@ -403,6 +437,8 @@ class Run:
             seed=self.job.id,
         )
         for n in range(len(items), self.state["rounds"] + 1):
+            if shutdown.requested():
+                raise asyncio.CancelledError
             try:
                 await self.round(search, items, n)
             except Silent:
@@ -416,6 +452,8 @@ class Run:
 async def finish(run, status, error=None):
     from oip.alerts import evolved
 
+    run.state.pop("admitted_evaluation", None)
+    run.state.pop("pending_round", None)
     run.state["step"] = None
     async with Session.begin() as db:
         changed = await db.execute(
@@ -474,7 +512,7 @@ async def once():
 
 
 async def poll():
-    while True:
+    while not shutdown.requested():
         beat("evolve")
         pause = 1
         try:
@@ -483,7 +521,7 @@ async def poll():
         except Exception:
             log.exception("Evolution loop failed, retrying")
             pause = 5
-        await asyncio.sleep(pause)
+        await shutdown.pause(pause)
 
 
 def valid(market, train, test):

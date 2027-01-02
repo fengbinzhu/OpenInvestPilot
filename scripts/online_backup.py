@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory, gettempdir
 
 import sqlalchemy as sa
 from filelock import FileLock, Timeout
+from oip import shutdown
 from oip.backup_status import SHANGHAI, START_HOUR, status_file
 from oip.config import strategy_dir
 from oip.db import Close, Job, Media, Result, Version
@@ -177,6 +178,8 @@ def copy_file(archive, root, name, expected):
         if stamp(os.fstat(source.fileno())) != expected:
             raise ValueError("File changed before copy")
         while block := source.read(BUFFER):
+            if shutdown.expired():
+                raise asyncio.CancelledError
             checksum.update(block)
             output.write(block)
         if (
@@ -319,13 +322,13 @@ async def cycle(directory, key=transfer.KEY_FILE):
 async def main():
     os.umask(0o077)
     directory = Path("/backups/automatic")
-    while True:
+    while not shutdown.requested():
         ok = await cycle(directory)
-        await asyncio.sleep((60 if ok else 120) - clock().second)
+        await shutdown.pause((60 if ok else 120) - clock().second)
 
 
 if __name__ == "__main__":
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    asyncio.run(main())
+    shutdown.run(main())

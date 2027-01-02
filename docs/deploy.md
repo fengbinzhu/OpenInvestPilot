@@ -32,7 +32,7 @@
 | migrate（Alembic 升级、官方目录登记） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
 | API、queue、daily、evolve、mail 及逻辑导入导出 | oip | SELECT、INSERT、UPDATE、DELETE |
 
-自带服务只挂在 internal 网络。七个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
+自带服务只挂在 internal 网络。七个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)默认不带服务名。自带实例在新卷初始化及旧卷启动前通过 `deploy/mysql-identity.sh` 检查服务端证书，必要时用本卷 CA 和已有服务端密钥签发含 DNS:mysql 的叶证书。客户端同时验证主机名和 CA，仅在数据库专用上下文关闭严格扩展检查。旧卷缺少 CA、签名密钥或服务端密钥时应先由 DBA 修复。外部实例不会运行此脚本。不要向应用挂载整个数据库卷。
 
 **独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，七个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
 

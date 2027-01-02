@@ -20,7 +20,13 @@ from starlette.responses import HTMLResponse, JSONResponse
 
 from oip import mail
 from oip.api.handlers import digest, issue
-from oip.config import allow_test_username_registration, email_address, mail_enabled
+from oip.config import (
+    allow_test_username_registration,
+    email_address,
+    mail_enabled,
+    reserved_email,
+    simulated_email,
+)
 from oip.db import (
     DeviceSession,
     Identity,
@@ -157,6 +163,8 @@ async def send_code(body, user=None):
         email = email_address(body["email"])
     except ValueError:
         return BAD_EMAIL
+    if purpose != "reset" and reserved_email(email):
+        return BAD_EMAIL
     source = digest("source:" + (request.scope.get("client") or ("local",))[0])
     code = f"{secrets.randbelow(1000000):06d}"
     async with Session.begin() as db:
@@ -208,7 +216,7 @@ async def send_code(body, user=None):
             source=source,
         )
         kind = purpose
-        if purpose == "reset" and not owner:
+        if purpose == "reset" and (not owner or simulated_email(email)):
             kind = None
         elif purpose != "reset" and owner:
             kind = "exists_google" if google and purpose == "register" else "exists"
@@ -231,6 +239,8 @@ async def consume(db, body, purpose, user=None):
     try:
         email = email_address(body.get("email", ""))
     except ValueError:
+        return
+    if simulated_email(email) or (purpose != "reset" and reserved_email(email)):
         return
     row = await db.get(MailCode, body.get("request_id") or "")
     if (

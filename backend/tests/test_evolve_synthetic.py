@@ -352,3 +352,45 @@ async def test_off(monkeypatch):
         monkeypatch.delenv("OIP_AI_URL", raising=False)
         assert not chat.configured()
         assert (await begin(c))[1].status_code == 503
+
+
+async def test_resume_mid_evaluation_without_rebilling(quick, monkeypatch):
+    from oip.db import BacktestUse
+    from sqlalchemy import select
+
+    model = Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        await begin(c)
+        run = evolve.Run(*await evolve.claim())
+        real = worker.compute
+
+        async def interrupt(args, timeout, job):
+            if args["path"].endswith("/1"):
+                raise asyncio.CancelledError
+            return await real(args, timeout, job)
+
+        monkeypatch.setattr(worker, "compute", interrupt)
+        with pytest.raises(asyncio.CancelledError):
+            await run.work()
+        count = len(model.prompts)
+        async with Session.begin() as db:
+            task = await db.get(Job, run.job.id)
+            assert task.snapshot["pending_round"]["item"]["n"] == 1
+            before = list(
+                await db.scalars(select(BacktestUse.id).filter_by(owner=task.owner))
+            )
+            task.deadline = now()
+        retry = evolve.Run(*await evolve.claim())
+        with pytest.raises(asyncio.CancelledError):
+            await retry.work()
+        assert len(model.prompts) == count
+        async with Session.begin() as db:
+            assert set(
+                await db.scalars(select(BacktestUse.id).filter_by(owner=task.owner))
+            ) == set(before)
+            (await db.get(Job, task.id)).deadline = now()
+        monkeypatch.setattr(worker, "compute", real)
+        assert await evolve.once()
+        async with Session() as db:
+            assert (await db.get(Job, task.id)).status == "succeeded"

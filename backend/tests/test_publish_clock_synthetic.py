@@ -247,9 +247,7 @@ async def test_watch_loop_polls_before_evening(pair, monkeypatch):
         assert delay == 180
         raise OnePoll
 
-    monkeypatch.setattr(
-        daily, "asyncio", SimpleNamespace(**(vars(daily.asyncio) | {"sleep": stop}))
-    )
+    monkeypatch.setattr(daily.shutdown, "pause", stop)
     with pytest.raises(OnePoll):
         await daily.main()
     assert await published() == [stamp(3)]
