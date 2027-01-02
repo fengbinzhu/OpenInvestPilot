@@ -457,6 +457,16 @@ def test_chart_mounts_are_read_only_outside_the_daily_publisher():
     assert config["volumes"]["charts"]["driver_opts"]["device"].endswith("/charts")
     for name, service in config["services"].items():
         volumes = service.get("volumes", [])
+        indexes = [
+            v
+            for v in volumes
+            if isinstance(v, dict) and v["target"].endswith("/raw/index")
+        ]
+        assert len(indexes) == int(name == "daily")
+        if indexes:
+            assert (
+                indexes[0]["read_only"] and not indexes[0]["bind"]["create_host_path"]
+            )
         factors = [
             v
             for v in volumes

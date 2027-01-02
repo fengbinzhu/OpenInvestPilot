@@ -239,3 +239,13 @@ cd /pan1/web
 ```
 
 预览 API 和本地进化工作进程分别运行 `ai_tools.py preview-api` 与 `ai_tools.py preview-worker`。两者只读取 `/pan1/web/preview-ai.env`，文件不存在时清空继承的模型变量，正常启动并关闭 AI。同步后，平台调用会使用同一上游服务的配额，预览的数据库计数独立。重启后使用注册账号在账户的“模型”页确认选择，参见[模型配置与计费](ai-chat.md#配置)。
+
+### 行情总览升级
+
+仅 daily 增加 A 股 `data/raw/index` 的只读目录挂载。检查该目录、两市缓存及已发布日期，确认 daily 具备图表目录写权限。首次升级在行情采集时间以外，从本次发布目录执行以下命令。命令使用当前数据库已发布日，沿用既有 K 线块。
+
+```bash
+docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml exec -T daily python -m oip.charts.build --refresh-overview
+```
+
+检查 `/api/health` 中的图表日期和 `/api/markets/overview?market=AShare`、`market=AShareETF`。指数文件按日期升序读取，缺少或未到发布日时不展示。补录指数后可重复以上命令。每日由 daily 在策略发布后更新，失败保留上一版。公开持仓统计每次响应均重新按公开权限筛选。总览属于可再生投影，无需新备份或表迁移。只有网页服务的预览环境需手动刷新投影。

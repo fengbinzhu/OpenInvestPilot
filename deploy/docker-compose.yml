@@ -359,6 +359,11 @@ services:
       - *stock-dates
       - *stock-names
       - *stock-factors
+      - type: bind
+        source: /pan1/AShare/data/raw/index
+        target: /market/AShare/data/raw/index
+        read_only: true
+        bind: {create_host_path: false}
       - *etf-data
       - *etf-dates
       - *etf-names
