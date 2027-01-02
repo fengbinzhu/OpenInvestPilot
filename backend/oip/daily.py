@@ -10,7 +10,7 @@ from time import perf_counter
 from filelock import FileLock
 from sqlalchemy import select, update
 
-from oip import corrections
+from oip import corrections, shutdown
 from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
 from oip.calendar_clock import due, poll_delay
@@ -111,6 +111,8 @@ class Batch:
     async def project(self, plans, day, closes, links):
         async def get(k, v):
             async with self.limit:
+                if shutdown.requested():
+                    raise asyncio.CancelledError
                 try:
                     series = self.series.get(k)
                     if not series:
@@ -366,7 +368,12 @@ async def process(
 
     # The DB commit, strategy lock and outbound notifications are independent of
     # the regenerable chart projection. Retry on quiet watch ticks as well.
-    if not only_accounts and (count or watch) and os.getenv("OIP_CHART_DIR"):
+    if (
+        not shutdown.requested()
+        and not only_accounts
+        and (count or watch)
+        and os.getenv("OIP_CHART_DIR")
+    ):
         await refresh_charts()
     return count
 
@@ -462,6 +469,8 @@ async def replay(start, end, explicit, only_accounts, watch):
     elapsed = (perf_counter() - before) / len(days)
     count = 0
     for d in days:
+        if shutdown.requested():
+            break
         if not await run(
             date.fromisoformat(d),
             batch,
@@ -491,7 +500,7 @@ async def main():
     args = parser.parse_args()
     try:
         if args.action == "watch":
-            while True:
+            while not shutdown.requested():
                 beat("daily")
                 try:
                     await process(watch=True)
@@ -499,7 +508,7 @@ async def main():
                     logging.getLogger(__name__).error(
                         "Daily watch retry", exc_info=False
                     )
-                await asyncio.sleep(poll_delay())
+                await shutdown.pause(poll_delay())
         elif args.action == "run":
             print("Published days", await process(end=args.date, explicit=True))
         else:
@@ -509,4 +518,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    shutdown.run(main())

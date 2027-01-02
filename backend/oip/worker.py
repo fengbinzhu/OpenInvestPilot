@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from oip import backtests
+from oip import backtests, shutdown
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
 from oip.errors import clean, public_error
@@ -38,7 +38,7 @@ async def claim(timeout):
             )
         )
         candidate = await session.scalar(backtests.waiting(available=True).limit(1))
-        if candidate is None:
+        if candidate is None or shutdown.requested():
             return
         try:
             changed = await session.execute(
@@ -205,6 +205,20 @@ async def once(timeout=None):
             await leftovers(job, version)
             return True
         result, snapshot = done
+    except asyncio.CancelledError:
+        if shutdown.requested():
+            # Reuse the original job and admission, including an unconsumed generation.
+            async with Session.begin() as db:
+                await db.execute(
+                    update(Job)
+                    .where(
+                        Job.id == job.id,
+                        Job.status == "running",
+                        Job.started == job.started,
+                    )
+                    .values(status="queued", slot=None, deadline=None)
+                )
+        raise
     except backtests.LimitReached:
         error = backtests.EXHAUSTED
     except TimeoutError:
@@ -264,26 +278,30 @@ async def poll():
 
     setup("queue")
     cleaned = 0
-    while True:
+    while not shutdown.requested():
         beat("queue")
         try:
             if time.monotonic() - cleaned > 60:
                 cleaned = time.monotonic()
                 await retry()
-            if not await once():
+            if (
+                not shutdown.requested()
+                and not await once()
+                and not shutdown.requested()
+            ):
                 try:
                     await initialize_accounts()
                 except Exception:
                     logging.getLogger(__name__).exception(
                         "Account initialization failed"
                     )
-                await asyncio.sleep(1)
+                await shutdown.pause(1)
         except DBAPIError:
             # Temporary disconnect or lock contention. Deadlines reclaim interrupted jobs.
             logging.getLogger(__name__).warning(
                 "Database unavailable or busy, retrying"
             )
-            await asyncio.sleep(3)
+            await shutdown.pause(3)
 
 
 async def serve():
@@ -329,4 +347,4 @@ if __name__ == "__main__":
     elif "--child" in sys.argv:
         child()
     else:
-        asyncio.run(serve())
+        shutdown.run(serve())
