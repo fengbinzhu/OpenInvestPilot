@@ -773,9 +773,12 @@ div:has(>#navPlot){container-type:inline-size}
 .home{background:var(--bg)}
 .hero{height:auto;min-height:max(620px,calc(100dvh - var(--h)));background:none;display:flex;flex-direction:column;overflow:hidden;position:relative;isolation:isolate}
 #field{position:absolute;inset:0;width:100%;height:100%;z-index:-1;touch-action:pan-y}
-.heroText{margin:clamp(34px,8.5vh,96px) auto 0;width:min(820px,calc(100% - 36px));text-align:center;max-width:none}
-.hero h1{font-size:var(--hero-size);line-height:1.14}
-.hero h1 span{color:var(--ink);display:inline-block;animation:rise .8s cubic-bezier(.2,.75,.2,1) backwards}
+.heroText{margin:clamp(24px,6vh,76px) auto 0;width:min(820px,calc(100% - 36px));text-align:center;max-width:none}
+.hero h1{font-size:min(var(--hero-size),74px,8.4vw);line-height:1.14;margin:0}
+.hero:lang(zh) h1{font-size:min(var(--hero-size),84px,9.5vw)}
+.heroSubtitle{font:var(--regular) clamp(15px,1.55vw,21px)/1.45 var(--sans);color:var(--muted);margin:clamp(10px,2vh,20px) auto 0;text-wrap:balance}
+@media(max-height:780px){.heroText{margin-top:3vh}.hero h1,.hero:lang(zh) h1{font-size:min(7vh,8.4vw,54px)}.heroSubtitle{margin-top:10px}}
+.hero h1 span{color:var(--ink);display:block;white-space:nowrap;animation:rise .8s cubic-bezier(.2,.75,.2,1) backwards}
 .hero h1 span:nth-of-type(2){animation-delay:.12s}
 .firstVisit .heroText :is(h1 span,.askBox,.quick){animation:none}
 @keyframes rise{from{opacity:0;transform:translateY(.45em);filter:blur(8px)}}

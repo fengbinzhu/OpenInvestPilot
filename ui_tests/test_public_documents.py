@@ -189,3 +189,65 @@ def test_home_institution_images_are_local(site, browser_page):
         "openfinarena.com" in r or "wikimedia.org" in r or "google.com" in r
         for r in requests
     )
+
+
+def test_slogan_and_first_view(site, browser_page):
+    import os
+    from pathlib import Path
+
+    p = browser_page
+    p.emulate_media(reduced_motion="reduce")
+    p.goto(site[0] + "/")
+    dev = p.context.new_cdp_session(p)
+    dev.send("DOM.enable")
+    dev.send("CSS.enable")
+    for lang, headline, subtitle in [
+        ("zh-CN", "为每个人打造专属的 AI 原生投资助手", "从投资机会平权到投资收益平权"),
+        (
+            "en",
+            "Your Personal AI-Native Investment Pilot",
+            "From Democratizing Investment Access to Democratizing Investment Outcomes.",
+        ),
+    ]:
+        p.select_option("#language", lang)
+        expect(p.locator(".hero h1")).to_have_text(headline)
+        expect(p.locator(".heroSubtitle")).to_have_text(subtitle)
+        expect(p.locator('meta[property="og:description"]')).to_have_attribute(
+            "content", headline + " · " + subtitle
+        )
+        for width, height in [
+            (1440, 900),
+            (1366, 768),
+            (768, 1024),
+            (390, 844),
+            (360, 740),
+        ]:
+            p.set_viewport_size({"width": width, "height": height})
+            for theme in ("light", "dark"):
+                p.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+                p.evaluate("document.fonts.ready")
+                assert p.evaluate("""()=>{
+                  const el=s=>document.querySelector(s),r=s=>el(s).getBoundingClientRect();
+                  const rows=[...document.querySelectorAll('.hero h1 span')];
+                  return rows.length===2 && rows.every(e=>e.scrollWidth<=e.clientWidth+1)
+                    && document.documentElement.scrollWidth<=innerWidth
+                    && r('.heroSubtitle').bottom<r('#askInput').top
+                    && r('.quick').bottom<r('.heroFoot').top
+                    && r('#field').bottom<=innerHeight+1 && r('.heroFoot').bottom<=innerHeight+1;
+                }"""), (lang, width, theme)
+                if directory := os.getenv("OIP_HOME_SHOTS"):
+                    p.screenshot(
+                        path=str(Path(directory) / f"{width}-{lang}-{theme}.png")
+                    )
+        doc = dev.send("DOM.getDocument")
+        for selector in (
+            ".hero h1 span:first-child",
+            ".hero h1 span:last-child",
+            ".heroSubtitle",
+        ):
+            node = dev.send(
+                "DOM.querySelector",
+                {"nodeId": doc["root"]["nodeId"], "selector": selector},
+            )
+            fonts = dev.send("CSS.getPlatformFontsForNode", node)["fonts"]
+            assert fonts and all(f["isCustomFont"] for f in fonts), fonts
