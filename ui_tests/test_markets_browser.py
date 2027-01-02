@@ -658,10 +658,16 @@ def test_overview_tabs_group_keyboard_and_history(site, browser_page):
     p.go_back()
     f('.mo [data-key="AShareETF"]').click()
     expect(f(".moBin")).to_have_count(9)
+    p.set_viewport_size({"width": 1280, "height": 500})
+    old_y = f(".moTable .moLink").first.evaluate(
+        """el=>{el.scrollIntoView({block:'center',behavior:'instant'}); return scrollY}"""
+    )
+    assert old_y > 0
     f(".moTable .moLink").first.click()
     expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
     p.go_back()
     expect(f(".moBin")).to_have_count(9)
+    assert abs(p.evaluate("scrollY") - old_y) <= 1
     f("#moQuery").fill("600036")
     expect(f("#moOptions [role=option]").first).to_be_visible()
     f("#moQuery").press("ArrowDown")

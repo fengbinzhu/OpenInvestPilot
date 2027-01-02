@@ -133,7 +133,7 @@ function heat(data,state,open,remember){
     more.hidden=!phone.matches||data.groups.length<=14;
     more.textContent=state.all?tr('Show less','收起'):tr('View all','查看全部');
     more.setAttribute('aria-expanded',String(state.all));
-    grid.classList.toggle('all',!!state.all);
+    grid.classList.toggle('all',data.groups.length>14&&!!state.all);
     const visible=phone.matches&&!state.all?data.groups.slice(0,14):data.groups;
     const W=grid.clientWidth,H=grid.clientHeight;
     if(!visible.length){grid.append(node('p','','—'));return}
@@ -158,6 +158,7 @@ function heat(data,state,open,remember){
     },0,0,W,H);
   }
   bar.append(heading,more);box.append(bar,grid,note);
+  draw(); // Establish the final height before restoring the saved scroll position.
   const observer=new ResizeObserver(draw);observer.observe(grid);
   return {box,dispose:()=>observer.disconnect()};
 }
@@ -251,7 +252,7 @@ export function mountOverview(app,saved,first,finish,controller){
     remember();
     const opts={symbol,venue:state.venue,...extra};
     history.pushState({marketOptions:opts,viaOverview:true},'','#Markets/'+symbol);
-    readRoute();scrollTo(0,0);
+    readRoute();scrollTo({top:0,behavior:'instant'});
   }
   async function group(g){
     const id=++searchId;
@@ -339,7 +340,7 @@ export function mountOverview(app,saved,first,finish,controller){
       body.replaceChildren(indices(data.indices),top,bottom);
       if(restoring){
         restoring=false;
-        scrollTo(0,state.y||0);
+        scrollTo({top:state.y||0,behavior:'instant'});
       }
     }catch{
       await finish();
