@@ -264,12 +264,12 @@ def test_read_only_exact_day_and_twentieth_trading_session(tmp_path):
 async def test_overview_rechecks_public_weights_and_etags(release):
     async with Session.begin() as db:
         await db.merge(DailyState(id=1, asof=date.fromisoformat(DAY)))
-        await public(db, "official", 0.3, official=True, community=False)
-        await public(db, "community", 0.2)
-        await public(db, "private", 0.8, community=False)
-        await public(db, "hidden", 0.4, hidden=True)
-        await public(db, "withdrawn", 0.9, withdrawn=True)
-        await public(db, "deleted", 0.6, deleted=datetime(2026, 1, 1))
+        await public(db, "ov-official", 0.3, official=True, community=False)
+        await public(db, "ov-community", 0.2)
+        await public(db, "ov-private", 0.8, community=False)
+        await public(db, "ov-hidden", 0.4, hidden=True)
+        await public(db, "ov-withdrawn", 0.9, withdrawn=True)
+        await public(db, "ov-deleted", 0.6, deleted=datetime(2026, 1, 1))
     await related.refresh(release, DAY)
     url = "/api/markets/overview"
     async with client() as anon, client() as guest, client() as member:
@@ -298,12 +298,12 @@ async def test_overview_rechecks_public_weights_and_etags(release):
             assert (await viewer.get(url, headers=h)).status_code == 304
             headers.append(h)
         async with Session.begin() as db:
-            (await db.get(Project, "community")).withdrawn = True
+            (await db.get(Project, "ov-community")).withdrawn = True
         for viewer, h in zip(viewers, headers, strict=True):
             out = await viewer.get(url, headers=h)
             assert out.status_code == 200 and out.json()["holders"] == []
         async with Session.begin() as db:
-            await public(db, "replacement", 0.1)
+            await public(db, "ov-replacement", 0.1)
         await related.refresh(release, DAY)
         assert (await anon.get(url)).json()["holders"][0]["count"] == 2
         assert (await anon.get(url + "?market=invalid")).status_code == 400
