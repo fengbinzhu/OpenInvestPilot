@@ -62,7 +62,7 @@ function shell(){
       <div class="mkLegend"><div class="mkRead" id="mkMA"></div>
         <div id="mkMobile" aria-live="polite" hidden></div>
       </div>
-      <div id="mkFigure" tabindex="0" role="group" aria-label="${tr('Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.','蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。')}">
+      <div id="mkFigure" tabindex="0" role="group">
         <div id="mkCanvas"></div>
         <div id="mkVolumes" class="mkRead mkInside"></div>
         <div id="mkOsc" class="mkRead mkInside"></div>
@@ -99,7 +99,15 @@ export function mountMarkets(app,initial,previous){
   app.innerHTML=shell();
   const root=$('markets'),board=$('mkBoard'),finder=$('mkFinder'),input=$('marketQuery'),list=$('mkList');
   const status=$('mkNotice'),figure=$('mkFigure'),date=$('mkDate');
-  const candleLabel=figure.getAttribute('aria-label');
+  function candleLabel(){
+    const daily=['1d','1w','1M'].includes(interval);
+    return (daily?tr('Candlesticks. Drag left for earlier bars and right for newer bars.',
+      '蜡烛图。向左拖动查看更早行情，向右拖动查看较新行情。'):
+      tr('Candlesticks. Drag right for earlier bars and left for newer bars.',
+        '蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。'))+
+      tr(' Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.',
+        '方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。');
+  }
   let chartDay,listRevision,rows=new Map(),painting=false;
   const options=()=>({symbol,interval,venue,offset,industry,macd,macdChanged,q:input.value});
   const afterPaint=prefetch(root,options,signal);
@@ -255,7 +263,7 @@ export function mountMarkets(app,initial,previous){
     if(r.left<frame.left||r.right>frame.right)rail.scrollLeft+=r.left-frame.left+(r.width-frame.width)/2;
     const trend=lineView(interval);
     $('mkMACD').hidden=$('mkLatest').hidden=trend;
-    figure.setAttribute('aria-label',trend?tr('Price and average. Use arrow keys to inspect minutes.','分时价格与均价。方向键查看每分钟行情。'):candleLabel);
+    figure.setAttribute('aria-label',trend?tr('Price and average. Use arrow keys to inspect minutes.','分时价格与均价。方向键查看每分钟行情。'):candleLabel());
     root.classList.toggle('timeline',trend);
   }
   function display(L,data){

@@ -710,3 +710,76 @@ def test_overview_mobile_touch_and_missing_projection(site, browser_page):
     f("#moOptions a").first.click()
     expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+@pytest.mark.parametrize("browser_page", [{}, {"has_touch": True}], indirect=True)
+def test_long_daily_history_is_gesture_driven(site, browser_page):
+    p = browser_page
+    track_plot(p)
+    touch = p.evaluate("navigator.maxTouchPoints>0")
+    if touch:
+        p.set_viewport_size({"width": 390, "height": 860})
+    p.add_init_script("localStorage.setItem('oip-language','en')")
+    loads = []
+    p.on("request", lambda r: loads.append(r.url) if "before=" in r.url else None)
+    p.goto(site[0] + "/#Markets/SH.600036")
+    figure = p.locator("#mkFigure")
+    expect(figure).to_have_attribute("data-frame", "1d")
+    expect(figure).to_have_attribute("aria-label", re.compile("Drag left"))
+    p.evaluate("""async()=>{
+      await document.fonts.ready;
+      window.center=()=>{const s=stats.chart.timeScale();return s.coordinateToTime(s.width()/2)};
+      const get=window.fetch;
+      window.fetch=(url,options)=>{
+        const result=get(url,options);
+        return String(url).includes('before=') ?
+          new Promise(resolve=>{window.releaseDaily=()=>resolve(result)}):result;
+      }
+    }""")
+    assert not loads and p.evaluate("stats.price.data().length") == 3
+    box = figure.bounding_box()
+    width = p.evaluate("stats.chart.timeScale().width()")
+    y = box["y"] + 87
+    cdp = p.context.new_cdp_session(p) if touch else None
+
+    def point(kind, fraction):
+        x = box["x"] + width * fraction
+        if cdp:
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": kind,
+                    "touchPoints": []
+                    if kind == "touchEnd"
+                    else [{"id": 1, "x": x, "y": y}],
+                },
+            )
+        elif kind == "touchEnd":
+            p.mouse.up()
+        else:
+            p.mouse.move(x, y)
+            if kind == "touchStart":
+                p.mouse.down()
+
+    point("touchStart", 0.88)
+    point("touchMove", 0.61)
+    point("touchMove", 0.26)
+    p.wait_for_function("!!window.releaseDaily")
+    expect(p.locator("#mkPast")).to_be_visible()
+    center = p.evaluate("center()")
+    p.evaluate("releaseDaily()")
+    p.wait_for_function("stats.price.data().length>60")
+    expect(p.locator("#mkPast")).to_be_hidden()
+    assert p.evaluate("center()") == center
+    point("touchEnd", 0.26)
+    p.locator("#mkFigure").press("Home")
+    p.wait_for_function("range().from<1")
+    for _ in range(2):
+        point("touchStart", 0.8)
+        point("touchMove", 0.3)
+        point("touchEnd", 0.3)
+    p.evaluate(
+        "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))"
+    )
+    assert len(loads) == 1 and "before=2026-01-05" in loads[0]
+    assert p.evaluate("center()") < center

@@ -21,6 +21,9 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     return t.slice(5,10);
   };
   let colors,frame=0,disposed=false,hasMore=!!data.before;
+  // A full week/month page may already fit on screen. Wait for an explicit
+  // navigation gesture before downloading history behind its left edge.
+  let historyIntent=intraday;
   let bars=data.bars,times=[],selected=-1,shown,setting=false;
   function palette(){
     const css=getComputedStyle(box);
@@ -181,7 +184,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     volumes.style.right=osc.style.right=Math.max(0,box.clientWidth-w)+'px';
     volumes.style.top=h+3+'px';
     osc.style.top=h+chart.paneSize(1).height+4+'px';
-    if(hasMore&&range.from<18&&!setting&&!box.inert)requestPast();
+    if(hasMore&&historyIntent&&range.from<18&&!setting&&!box.inert)requestPast();
     const a=Math.max(0,Math.ceil(range.from)),z=Math.min(bars.length-1,Math.floor(range.to));
     if(selected!==-1||a>z){hi.hidden=lo.hidden=true;return}
     let high=a,low=a;
@@ -199,6 +202,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     return {from:Math.max(-.5,bars.length-desired-.5),to:bars.length+.9};
   }
   function latest(){
+    historyIntent=intraday;
     reader.cancel();resetRead();
     scale.setVisibleLogicalRange(lastRange());
     drawSoon();
@@ -232,9 +236,10 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       pan.dragging=true;box.setPointerCapture(pan.id);box.classList.add('panning');
       chart.clearCrosshairPosition();read(-1);
     }
-    // Move the visible time window opposite the pointer. Advance the
-    // anchor even when clamped at an edge, discarding any overscroll.
-    const shift=-dx*pan.unit;
+    // The history views navigate left into earlier dates. Minute views
+    // retain their original direct manipulation gesture.
+    const shift=(intraday?-dx:dx)*pan.unit;
+    if(shift<0){historyIntent=true;drawSoon()}
     // Keep the first bar fully visible at a page boundary. A negative
     // fractional index would turn into an extra candle on prepend.
     const delta=hasMore?Math.max(-pan.r.from,shift):shift;
@@ -260,6 +265,9 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     const r=scale.getVisibleLogicalRange();
     if(!r||box.inert||e.altKey||e.ctrlKey||e.metaKey)return;
     const key=e.key,span=r.to-r.from;
+    if(['Home','ArrowLeft','PageUp','-','ArrowDown'].includes(key)){
+      historyIntent=true;drawSoon();
+    }
     if(key==='End')latest();
     else if(key==='Home')inspect(0);
     else if(key==='ArrowLeft'||key==='ArrowRight'){
@@ -292,6 +300,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
   theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   const size=new ResizeObserver(drawSoon);size.observe(target);
   box.addEventListener('keydown',keyEvent);
+  box.addEventListener('wheel',()=>{historyIntent=true;drawSoon()},{passive:true,signal:gestures.signal});
   scale.subscribeVisibleLogicalRangeChange(drawSoon);
   chart.subscribeCrosshairMove(crosshair);
   setting=true;
@@ -303,7 +312,7 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
     setTrades(events){trades=events;paintTrades();drawSoon()},
     prepend(previous,more){
       if(disposed)return;
-      hasMore=more;
+      hasMore=more;historyIntent=intraday;
       const visible=scale.getVisibleLogicalRange(),first=bars[0].time;
       const prefix=previous.filter(b=>b.time<first);
       if(!prefix.length){hasMore=false;return}
