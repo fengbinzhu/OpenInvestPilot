@@ -115,7 +115,12 @@ async def needed(day, official, papers, stamp):
 
 def stable(day, markers, old):
     global _candidate
-    pair = revision(markers, day)
+    try:
+        pair = revision(markers, day)
+    except (KeyError, ValueError, OSError, TypeError):
+        # Legacy daily-only metadata and files being replaced cannot certify
+        # a weekly revision. Discard even a partially elapsed stability window.
+        pair = None
     if not pair:
         _candidate = None
         return None

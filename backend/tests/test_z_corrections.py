@@ -59,6 +59,12 @@ def test_wait_for_both_and_stability(sources, monkeypatch):
     sources("AShareETF", DAY.isoformat(), "2027-01-02T09:02:38")
     assert not poll() and not poll()
     sources("AShare", DAY.isoformat(), "2027-01-02T09:04:00")
+    first = feeds.manifest("AShare")
+    original = first.read_bytes()
+    first.write_text('{"last_date":"2026-12-31"}')
+    assert not poll() and c._candidate is None
+    first.write_bytes(original)
+    assert not poll()
     before = c._candidate
     assert not poll() and c._candidate != before
     monkeypatch.setattr(c, "monotonic", lambda: c._candidate[1] + 181)
