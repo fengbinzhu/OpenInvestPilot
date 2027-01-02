@@ -186,13 +186,13 @@ def database_settings(source=None):
         context.verify_flags &= ~ssl.VERIFY_X509_STRICT
         return url, {"ssl": context}
     if mode == "bundled" and not external and source is None:
-        # MySQL generates its own per-volume CA and a leaf without a Docker DNS SAN.
+        # The bundled leaf has DNS:mysql. Its auto-generated CA predates strict X.509.
         # Trust only that CA mounted by Compose. Never use this for remote hosts.
         ca = os.getenv("OIP_DB_CA")
         if not ca:
             raise ValueError("Missing bundled MySQL CA")
         context = ssl.create_default_context(cafile=ca)
-        context.check_hostname = False
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
         return url, {"ssl": context}
     if mode != "disabled" or (external and os.getenv("OIP_ENV") == "production"):
         raise ValueError(
