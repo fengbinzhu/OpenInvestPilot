@@ -729,6 +729,7 @@ def test_long_daily_history_is_gesture_driven(site, browser_page):
     p.evaluate("""async()=>{
       await document.fonts.ready;
       window.center=()=>{const s=stats.chart.timeScale();return s.coordinateToTime(s.width()/2)};
+      document.addEventListener('pointermove',e=>{window.lastDailyX=e.clientX});
       const get=window.fetch;
       window.fetch=(url,options)=>{
         const result=get(url,options);
@@ -764,7 +765,12 @@ def test_long_daily_history_is_gesture_driven(site, browser_page):
     point("touchStart", 0.88)
     point("touchMove", 0.61)
     point("touchMove", 0.26)
-    p.wait_for_function("!!window.releaseDaily")
+    # CDP may acknowledge touchMove while its pointer event is still queued.
+    # Compare the same stationary point on both sides of the prepend.
+    p.wait_for_function(
+        "x=>window.releaseDaily && Math.abs(window.lastDailyX-x)<1",
+        arg=box["x"] + width * 0.26,
+    )
     expect(p.locator("#mkPast")).to_be_visible()
     center = p.evaluate("center()")
     p.evaluate("releaseDaily()")
