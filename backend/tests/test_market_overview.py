@@ -271,3 +271,25 @@ def test_holders_sort_and_threshold():
         "z",
     ]
     assert not public_holders(weights, {"p": 1, "q": 1}, quotes)
+
+
+def test_overview_empty_primary_industry_and_resumed_security(release):
+    from oip.charts import breadth
+
+    root, out = release
+    cache = root / "AShare/data/cache"
+    ids = np.load(cache / "industry/SW_L1.npy", mmap_mode="r+")
+    ids[-3, :] = -1
+    ids.flush()
+    status = np.load(cache / "status/is_tradable.npy", mmap_mode="r+")
+    status[-4, 0] = 0  # Previously traded but suspended the preceding day.
+    status.flush()
+    build(out, DAY, refresh_overview=True)
+    doc = breadth.current(out, DAY)[2]
+    d = doc["breadth"]["AShare"]
+    assert d["groups"] == []
+    assert STOCK in d["ranks"]["amount"] and STOCK in d["ranks"]["turnover"]
+    assert STOCK not in d["ranks"]["down"] and STOCK not in d["ranks"]["up"]
+    assert d["items"][STOCK]["change"] is None
+    assert doc["quotes"][STOCK]["industry"]["id"] == 71
+    assert "group" not in doc["quotes"][STOCK]

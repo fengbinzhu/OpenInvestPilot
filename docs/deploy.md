@@ -249,3 +249,9 @@ docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.
 ```
 
 检查 `/api/health` 中的图表日期和 `/api/markets/overview?market=AShare`、`market=AShareETF`。指数文件按日期升序读取，缺少或未到发布日时不展示。补录指数后可重复以上命令。每日由 daily 在策略发布后更新，失败保留上一版。公开持仓统计每次响应均重新按公开权限筛选。总览属于可再生投影，无需新备份或表迁移。只有网页服务的预览环境需手动刷新投影。
+
+核验时在 daily 容器中运行以下只读命令，将日期替换为当前已发布交易日。工具检查指数挂载，按原始数据独立核对指数、分布、成交额、行业和各榜单。日期后可以再传入早于发布日的交易日逐日核对。缺少个别指数文件不会阻塞核验。
+
+```bash
+docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml exec -T daily python scripts/verify_market_overview.py /charts 2026-12-31
+```
