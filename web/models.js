@@ -35,7 +35,14 @@ export function reset(){
 }
 function display(data,who){
   if(!who||who!==latest())return false;
-  book=data;ownerId=who;paintButton();return true;
+  book=data;ownerId=who;paintButton();
+  if(ws.evolve){
+    const credit=book.selected?.provider===platform&&book.credits;
+    ws.evolve.billing=credit?{tokens_per_credit:credit.tokens_per_credit,remaining_tokens:credit.balance,free:false}
+      :{tokens_per_credit:null,remaining_tokens:null,free:true};
+    if(ws.evolve.on)paintEvolve();
+  }
+  return true;
 }
 export function refresh(){
   if(saving)return Promise.resolve(directory());

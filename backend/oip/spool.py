@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from filelock import FileLock, Timeout
 
+from oip import shutdown
 from oip.errors import clean
 from oip.isolation import environment
 from oip.runtime import beat, setup
@@ -40,6 +41,10 @@ def dispatch(args, timeout, cancelled=None):
     until = time.monotonic() + timeout + 5
 
     def check():
+        if shutdown.expired():
+            import asyncio
+
+            raise asyncio.CancelledError
         if (cancelled and cancelled.is_set()) or time.monotonic() > until:
             raise TimeoutError
 
@@ -138,6 +143,9 @@ def compute(job):
                 payload = json.dumps(args).encode()
                 try:
                     while True:
+                        if shutdown.expired():
+                            # Leave the immutable pending request for a restarted worker.
+                            return
                         left = deadline - time.monotonic()
                         if left <= 0 or not (IN / "request.json").is_file():
                             raise subprocess.TimeoutExpired(result.args, timeout)
@@ -172,15 +180,16 @@ def compute(job):
 
 
 def serve():
+    shutdown.install()
     setup("worker")
     busy = OUT / "busy"
     busy.unlink(missing_ok=True)
     previous = None
-    while True:
+    while not shutdown.requested():
         beat("worker")
         time.sleep(0.15)
         request = IN / "request.json"
-        if not request.is_file():
+        if shutdown.requested() or not request.is_file():
             continue
         busy.touch()
         try:

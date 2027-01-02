@@ -276,6 +276,10 @@ async def verify_refs(conn, root, *, selected=None):
                 # A failed model response may not have produced any code.
                 if not item["n"] or not item.get("error"):
                     required(f"evolve/{job}/{item['n']}/strategy.py")
+                if item.get("sampled"):
+                    required(f"evolve/{job}/{item['n']}/train.json")
+            if pending := state.get("pending_round"):
+                required(f"evolve/{job}/{pending['item']['n']}/strategy.py")
 
     backtests = closes = 0
     stmt = sa.select(Result.job_id, Result.metrics, Result.files)

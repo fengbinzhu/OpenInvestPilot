@@ -77,8 +77,9 @@ def test_internal_and_transfer_connections(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bundled", [False, True])
 async def test_database_tls_accepts_legacy_ca_but_checks_issuer_and_hostname(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, bundled
 ):
     import asyncio
     from datetime import UTC, datetime, timedelta
@@ -88,7 +89,7 @@ async def test_database_tls_accepts_legacy_ca_but_checks_issuer_and_hostname(
     from cryptography.hazmat.primitives.asymmetric import ec
 
     now = datetime.now(UTC)
-    domain = "db.example.invalid"
+    domain = "mysql" if bundled else "db.example.invalid"
 
     def issue(name, issuer=None):
         key = ec.generate_private_key(ec.SECP256R1())
@@ -143,7 +144,7 @@ async def test_database_tls_accepts_legacy_ca_but_checks_issuer_and_hostname(
 
     async def verify(path, hostname, source=False):
         prefix = "OIP_SOURCE_DB_" if source else "OIP_DB_"
-        monkeypatch.setenv(prefix + "TLS", "verify_identity")
+        monkeypatch.setenv(prefix + "TLS", "bundled" if bundled else "verify_identity")
         monkeypatch.setenv(prefix + "CA", str(path))
         _, args = database_settings(
             f"mysql+asyncmy://{domain}/test" if source else None
@@ -160,7 +161,7 @@ async def test_database_tls_accepts_legacy_ca_but_checks_issuer_and_hostname(
 
     original = ssl.create_default_context().verify_flags
     async with server:
-        for source in (False, True):
+        for source in (False,) if bundled else (False, True):
             await verify(ca[2], domain, source)
             with pytest.raises(ssl.SSLCertVerificationError):
                 await verify(other[2], domain, source)

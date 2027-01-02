@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from filelock import FileLock
 
+from oip import shutdown
 from oip.data import feeds
 from oip.engine.bundle import MARKETS
 
@@ -114,6 +115,8 @@ def append(directory, feed, old):
     rows = {q["symbol"]: q for q in summaries(feed, old, initial)}
     del initial
     for start in range(begin, len(feed.days), BLOCK_DAYS):
+        if shutdown.requested():
+            raise ChartError("Projection interrupted")
         end = min(len(feed.days), start + BLOCK_DAYS)
         session_days = feed.days[start:end]
         daily = feed.daily(start, end)
@@ -167,6 +170,8 @@ def build(directory, asof, *, rebuild=False, refresh_overview=False):
         data = {"format": store.FORMAT, "asof": asof, "markets": {}}
         counts = {}
         for market in MARKETS:
+            if shutdown.requested():
+                raise ChartError("Projection interrupted")
             if markers[market]["last_date"] < asof:
                 raise ChartError("Feed is behind publication")
             feed = Feed(market, asof)

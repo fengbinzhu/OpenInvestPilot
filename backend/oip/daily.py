@@ -7,9 +7,10 @@ import os
 from datetime import date, timedelta
 from time import perf_counter
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 from sqlalchemy import select, update
 
+from oip import corrections, shutdown
 from oip.alerts import RECENT, rebalanced
 from oip.api.handlers import visible
 from oip.calendar_clock import due, poll_delay
@@ -110,6 +111,8 @@ class Batch:
     async def project(self, plans, day, closes, links):
         async def get(k, v):
             async with self.limit:
+                if shutdown.requested():
+                    raise asyncio.CancelledError
                 try:
                     series = self.series.get(k)
                     if not series:
@@ -227,7 +230,15 @@ async def pending(day, seconds, reason):
 
 
 async def publish(
-    day, closes, links, logs, only_accounts, notify=False, *, replay=False
+    day,
+    closes,
+    links,
+    logs,
+    only_accounts,
+    notify=False,
+    *,
+    replay=False,
+    correction=None,
 ):
     async with Session.begin() as db:
         for close in closes.values():
@@ -243,6 +254,8 @@ async def publish(
             close_id = closes[k].id
             if account:
                 paper = await db.get(Paper, account, with_for_update=True)
+                if correction and (paper is None or paper.version_id != version):
+                    continue
                 if paper.frozen:
                     continue
                 if paper.pending_start:
@@ -252,7 +265,10 @@ async def publish(
                 paper.error = None
             else:
                 await db.merge(Shared(version_id=version, close_id=close_id))
-        if not only_accounts:
+        if correction:
+            await db.flush()
+            await corrections.guard(db, day, correction)
+        elif not only_accounts:
             await db.merge(DailyState(id=1, asof=day, pending=None))
             if notify:
                 await rebalanced(db, day, closes, links, replay=replay)
@@ -274,7 +290,16 @@ class Steps(list):
 
 
 async def run(
-    day, batch, official, papers, problem, check_time, only_accounts, *, replay=False
+    day,
+    batch,
+    official,
+    papers,
+    problem,
+    check_time,
+    only_accounts,
+    *,
+    replay=False,
+    baseline=None,
 ):
     logging.getLogger(__name__).info(
         "Processing trading day", extra={"job": day.isoformat()}
@@ -305,6 +330,8 @@ async def run(
             # Nothing worked, so the fault is in the service rather than a strategy.
             raise RuntimeError("Every strategy calculation failed")
         logs.finish(day)
+        if baseline and not only_accounts:
+            logs.append(log(day, baseline, 0))
         logs.start("publish")
         recent = (date.fromisoformat(batch.end) - day).days < RECENT
         await publish(day, closes, links, logs, only_accounts, recent, replay=replay)
@@ -335,7 +362,16 @@ async def process(
     directory = strategy_dir()
     directory.mkdir(exist_ok=True, parents=True)
     lock = FileLock(str(directory / ".daily.lock"), thread_local=False)
-    await asyncio.to_thread(lock.acquire)
+    # Waiting for the other scheduler must not strand a blocking executor
+    # thread during shutdown (for example queue waiting on daily).
+    while not shutdown.requested():
+        try:
+            lock.acquire(timeout=0)
+            break
+        except Timeout:
+            await shutdown.pause(0.2)
+    else:
+        return 0
     try:
         count = await replay(start, end, explicit, only_accounts, watch)
     finally:
@@ -343,7 +379,12 @@ async def process(
 
     # The DB commit, strategy lock and outbound notifications are independent of
     # the regenerable chart projection. Retry on quiet watch ticks as well.
-    if not only_accounts and (count or watch) and os.getenv("OIP_CHART_DIR"):
+    if (
+        not shutdown.requested()
+        and not only_accounts
+        and (count or watch)
+        and os.getenv("OIP_CHART_DIR")
+    ):
         await refresh_charts()
     return count
 
@@ -410,7 +451,7 @@ async def replay(start, end, explicit, only_accounts, watch):
             and not state.pending
             and not await behind(state.asof, official, papers)
         ):
-            return 0
+            return await corrections.correct(market, state.asof, official, papers)
         low = end
     if state.pending and not only_accounts:
         if end < state.pending.isoformat() and watch:
@@ -439,6 +480,8 @@ async def replay(start, end, explicit, only_accounts, watch):
     elapsed = (perf_counter() - before) / len(days)
     count = 0
     for d in days:
+        if shutdown.requested():
+            break
         if not await run(
             date.fromisoformat(d),
             batch,
@@ -448,6 +491,7 @@ async def replay(start, end, explicit, only_accounts, watch):
             elapsed,
             only_accounts,
             replay=start is not None,
+            baseline=corrections.baseline(market, date.fromisoformat(d)),
         ):
             print(f"{d} pending", flush=True)
             break
@@ -467,7 +511,7 @@ async def main():
     args = parser.parse_args()
     try:
         if args.action == "watch":
-            while True:
+            while not shutdown.requested():
                 beat("daily")
                 try:
                     await process(watch=True)
@@ -475,7 +519,7 @@ async def main():
                     logging.getLogger(__name__).error(
                         "Daily watch retry", exc_info=False
                     )
-                await asyncio.sleep(poll_delay())
+                await shutdown.pause(poll_delay())
         elif args.action == "run":
             print("Published days", await process(end=args.date, explicit=True))
         else:
@@ -485,4 +529,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    shutdown.run(main())

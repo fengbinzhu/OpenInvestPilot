@@ -54,6 +54,7 @@ async def sample(schema, tmp_path, monkeypatch):
     (source / "ignore.lock").touch()
     saved = source / "evolve/e/0"
     saved.mkdir(parents=True)
+    (saved / "train.json").write_text('[["2025-01-02",1.0]]')
     shutil.copyfile(code / "strategy.py", saved / "strategy.py")
     (source / "media").mkdir()
     picture = secrets.token_bytes(150000)
@@ -152,7 +153,9 @@ async def sample(schema, tmp_path, monkeypatch):
             version_id="a",
             status="succeeded",
             inputs={},
-            snapshot={"items": [{"n": 0}, {"n": 1, "error": "No code"}]},
+            snapshot={
+                "items": [{"n": 0, "sampled": True}, {"n": 1, "error": "No code"}]
+            },
         )
         (code / "metrics.json").write_text(json.dumps(metrics))
         await add(
@@ -240,6 +243,7 @@ async def test_migrate_and_verify(sample):
     await transfer.transfer()
     assert not (root / "target/ignore.lock").exists()
     assert (root / "target/evolve/e/0/strategy.py").is_file()
+    assert (root / "target/evolve/e/0/train.json").read_text() == '[["2025-01-02",1.0]]'
     async with transfer.engine.connect() as conn:
         assert (
             await conn.scalar(
