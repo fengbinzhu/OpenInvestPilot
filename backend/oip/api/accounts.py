@@ -20,8 +20,25 @@ from starlette.responses import HTMLResponse, JSONResponse
 
 from oip import mail
 from oip.api.handlers import digest, issue
-from oip.config import email_address, mail_enabled
-from oip.db import DeviceSession, MailCode, Session, TurnstileToken, User, now, uid
+from oip.config import allow_test_username_registration, email_address, mail_enabled
+from oip.db import (
+    DeviceSession,
+    Identity,
+    MailCode,
+    Session,
+    TurnstileToken,
+    User,
+    now,
+    uid,
+)
+from oip.people import (
+    ReservedNickname,
+    add_member,
+    automatic,
+    new_username,
+    nickname,
+    registration_open,
+)
 
 WIDGET = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
 VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
@@ -37,7 +54,12 @@ BAD_PASSWORD = {"detail": "Incorrect password", "field": "password"}, 400
 
 async def settings():
     site = os.getenv("OIP_TURNSTILE_SITE") or ""
-    return {"mail": mail_enabled(), "site": site, "script": WIDGET if site else ""}
+    return {
+        "mail": mail_enabled(),
+        "registration": registration_open(),
+        "site": site,
+        "script": WIDGET if site else "",
+    }
 
 
 async def challenge(body, action):
@@ -91,8 +113,8 @@ async def matches(stored, password):
 async def login(body, **kwargs):
     if error := await challenge(body, "login"):
         return error
-    name = body["username"].strip().lower()
-    by = User.email if "@" in name and mail_enabled() else User.username
+    name = (body.get("email") or body.get("username", "")).strip().lower()
+    by = User.email if "@" in name else User.username
     async with Session() as db:
         account = await db.scalar(select(User).where(by == name))
     if await matches(account.password_hash if account else "", body["password"]):
@@ -108,8 +130,9 @@ async def login(body, **kwargs):
                 .values(username=User.username)
             )
             if result.rowcount:
-                return await issue(db, account, 200)
-    return {"detail": "Invalid username or password", "field": "password"}, 401
+                # Use the role under the lock, not the one read before hashing.
+                return await issue(db, await db.get(User, account.id), 200)
+    return {"detail": "Incorrect email or password", "field": "password"}, 401
 
 
 def code_digest(row, code):
@@ -165,7 +188,16 @@ async def send_code(body, user=None):
             .where(MailCode.purpose == purpose, previous)
             .values(expires=stamp)
         )
-        owner = await db.scalar(select(User.id).where(User.email == email))
+        owner, google = (
+            await db.execute(
+                select(User.id, Identity.user_id)
+                .outerjoin(
+                    Identity,
+                    (Identity.user_id == User.id) & (Identity.provider == "google"),
+                )
+                .where(User.email == email)
+            )
+        ).one_or_none() or (None, None)
         row = MailCode(
             id=uid(),
             purpose=purpose,
@@ -179,7 +211,7 @@ async def send_code(body, user=None):
         if purpose == "reset" and not owner:
             kind = None
         elif purpose != "reset" and owner:
-            kind = "exists"
+            kind = "exists_google" if google and purpose == "register" else "exists"
         row.digest = code_digest(row, code) if kind == purpose else ""
         db.add(row)
     task = None
@@ -219,22 +251,43 @@ async def consume(db, body, purpose, user=None):
 
 
 async def register(body, **kwargs):
+    email_signup = registration_open()
+    if not email_signup and not allow_test_username_registration():
+        return {"detail": "Registration unavailable"}, 403
     if error := await challenge(body, "register"):
         return error
+    if not email_signup and not body.get("username"):
+        return {"detail": "Username required", "field": "username"}, 400
+    try:
+        name = nickname(body.get("nickname", ""), body.get("email"))
+    except ReservedNickname:
+        return {
+            "code": "reserved_nickname",
+            "field": "nickname",
+            "detail": "Reserved nickname",
+        }, 400
+    except ValueError:
+        return {"detail": "Invalid nickname", "field": "nickname"}, 400
     hashed = await asyncio.to_thread(hasher.hash, body["password"])
-    account = User(username=body["username"].lower(), password_hash=hashed)
+    account = User(
+        username=new_username() if email_signup else body["username"].lower(),
+        nickname=name,
+        password_hash=hashed,
+    )
     try:
         async with Session.begin() as db:
-            if mail_enabled():
+            if email_signup:
                 await mail.quota(db)
                 if not (row := await consume(db, body, "register")):
                     return INVALID
                 if await db.scalar(select(User.id).where(User.email == row.email)):
                     return INVALID
                 account.email, account.email_verified = row.email, now()
-            db.add(account)
+            await add_member(db, account)
             return await issue(db, account, 201)
     except IntegrityError:
+        if email_signup:
+            return INVALID
         return {"detail": "Username already taken", "field": "username"}, 409
 
 
@@ -313,6 +366,10 @@ async def change_email(user, body, token_info, *, remove=False):
         if remove:
             if not old:
                 return BAD_EMAIL
+            if automatic(account.username) and not await db.scalar(
+                select(Identity.user_id).where(Identity.user_id == user)
+            ):
+                return {"detail": "This is the only way to sign in"}, 409
             await invalidate(db, account)
             account.email = account.email_verified = None
             account.mail_subscription = account.mail_language = None
@@ -374,7 +431,14 @@ async def unsubscribe(request):
     async with Session.begin() as db:
         if confirm:
             await mail.quota(db)
-        account = await db.get(User, owner)
+        # New signed links use an independent subscription handle. Honor
+        # previously issued links, but never authorize an unsubscribe by UID.
+        if owner.startswith("s_"):
+            account = await db.scalar(
+                select(User).where(User.mail_subscription == owner[2:])
+            )
+        else:
+            account = await db.get(User, owner)
         if not (
             account
             and account.mail_subscription

@@ -7,9 +7,11 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import httpx
@@ -53,7 +55,7 @@ def register(client):
     api(client, "auth/register", body, 201)
     api(client, "auth/logout", {}, 204)
     api(client, "auth/login", body)
-    return body["username"]
+    return body
 
 
 def completed(client, path, seconds=150):
@@ -106,7 +108,7 @@ def forum(a, b):
     print("Forum post, reply, upload and attachment access passed", flush=True)
 
 
-def exercise(base, admin, advance, test_ai=False):
+def exercise(base, admin, advance, test_ai=False, *, require_all_rounds=False):
     opts = {
         "base_url": base,
         "headers": {"X-OIP": "browser"},
@@ -124,9 +126,11 @@ def exercise(base, admin, advance, test_ai=False):
         assert api(guest, "daily")["ai"] == test_ai
         assert api(guest, "version")["version"] == "1.0.0-rc1"
         wait(lambda: api(guest, "daily")["asof"] == FIRST)
-        name = register(a)
+        credentials = register(a)
         register(b)
-        admin(name)
+        admin(credentials["username"])
+        assert a.get("/api/me").status_code == 401
+        api(a, "auth/login", credentials)
         path = "strategies/trend"
         api(
             a, path + "/profile", {"hidden": False, "code_public": True}, method="PATCH"
@@ -141,12 +145,12 @@ def exercise(base, admin, advance, test_ai=False):
             url + "/edit",
             {
                 "note": "Synthetic sizing",
-                "code": src.replace("quantity=100", "quantity=200"),
+                "code": src.replace("weight=0.95", "weight=0.80"),
             },
             201,
         )
         version = "versions/" + saved["version_id"]
-        assert "quantity=200" in api(a, version + "/code")["diff"]
+        assert "weight=0.80" in api(a, version + "/code")["diff"]
         print("Accounts, shared results and version edit passed", flush=True)
 
         def submit(user, v):
@@ -248,6 +252,11 @@ def exercise(base, admin, advance, test_ai=False):
                 api(a, "strategies/" + draft["id"])["version_id"] == saved["version_id"]
             )
             evolved = finish_evolution(a, evolution(a, saved["version_id"]))
+            if require_all_rounds:
+                assert all(
+                    row["score"] is not None and not row["error"]
+                    for row in evolved["items"]
+                )
             print(
                 "Chat, evolution and notifications passed, rounds:",
                 evolved["rounds"],
@@ -310,7 +319,42 @@ def compose(file):
     ]
 
 
-def local(root, port):
+def mock_ai_service(stack):
+    """Loopback SSE responses from an independent public template. No request logs."""
+    template = (
+        Path(__file__).resolve().parents[1] / "backend/examples/trend/strategy.py"
+    ).read_text(encoding="utf-8")
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path != "/v1/chat/completions" or not data.get("stream"):
+                self.send_error(400)
+                return
+            self.server.calls += 1
+            weight = 0.90 - 0.01 * (self.server.calls % 60)
+            code = template.replace("weight=0.95", f"weight={weight:.2f}")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for text in ("Adjust the test size.\n", "```python\n", code, "\n```"):
+                result = {"choices": [{"delta": {"content": text}}]}
+                self.wfile.write(f"data: {json.dumps(result)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    server = stack.enter_context(HTTPServer(("127.0.0.1", 0), Handler))
+    server.calls = 0
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    stack.callback(thread.join)
+    stack.callback(server.shutdown)
+    return server
+
+
+def local(root, port, mock_ai=False):
     from oip.data.synthetic import generate
 
     root = root.resolve()
@@ -320,6 +364,7 @@ def local(root, port):
         os.environ,
         OIP_DB_HOST="",
         DATABASE_URL="sqlite+aiosqlite:///" + (root / "app.db").as_posix(),
+        OIP_ENGINE_DIR=os.environ["OIP_ENGINE_DIR"],
         OIP_DATA_DIR=str(root / "synthetic"),
         OIP_STRATEGY_DIR=str(root / "strategies"),
         OIP_CACHE_DIR=str(root / "cache"),
@@ -329,6 +374,7 @@ def local(root, port):
         OIP_TIME_START=START,
         OIP_ASOF=NEXT,
         OIP_ENV="test",
+        OIP_TEST_USERNAME_REGISTRATION="1",
         OIP_REPLAY="0",
         OIP_COOKIE_SECURE="0",
         OIP_GENERATOR_CMD="",
@@ -337,7 +383,6 @@ def local(root, port):
         OIP_AI_URL="",
         OIP_AI_KEY="",
         OIP_COLUMNS="{}",
-        OIP_BENCHMARK="sh.000300",
         OIP_SHA=subprocess.check_output(
             ["git", "-c", "safe.directory=*", "rev-parse", "HEAD"], text=True
         ).strip(),
@@ -347,17 +392,44 @@ def local(root, port):
         subprocess.run([PY, *args], env=env, check=True)
 
     run("-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head")
-    run("scripts/seed_official.py")
+    run("scripts/seed_official.py", "--fixtures")
     run("-m", "oip.daily", "run", "--date", FIRST)
     with ExitStack() as stack:
-        for module in [["oip.worker"], ["uvicorn", "oip.app:app", "--port", str(port)]]:
+        modules = [
+            ["oip.worker"],
+            [
+                "uvicorn",
+                "oip.app:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--no-access-log",
+            ],
+        ]
+        if mock_ai:
+            server = mock_ai_service(stack)
+            env.update(
+                OIP_AI_MODEL="synthetic",
+                OIP_AI_KEY=secrets.token_hex(32),
+                OIP_AI_URL=f"http://127.0.0.1:{server.server_port}/v1",
+                NO_PROXY="127.0.0.1",
+                no_proxy="127.0.0.1",
+            )
+            modules.append(["oip.evolve"])
+        for module in modules:
             proc = stack.enter_context(subprocess.Popen([PY, "-m", *module], env=env))
             stack.callback(proc.terminate)
         exercise(
             f"http://127.0.0.1:{port}",
             lambda name: run("-m", "oip.admin", name),
             lambda: run("-m", "oip.daily", "run", "--date", NEXT),
+            test_ai=mock_ai,
+            require_all_rounds=mock_ai,
         )
+        if mock_ai:
+            assert server.calls > 1
+            print("Loopback AI requests", server.calls, flush=True)
 
 
 def guest_ready(port):
@@ -375,9 +447,14 @@ def main():
     group.add_argument("--sqlite", type=Path)
     group.add_argument("--compose-env", type=Path)
     p.add_argument("--port", type=int, default=8785)
+    p.add_argument(
+        "--mock-ai", action="store_true", help="Test chat and evolution on loopback"
+    )
     args = p.parse_args()
     if args.sqlite:
-        return local(args.sqlite, args.port)
+        return local(args.sqlite, args.port, mock_ai=args.mock_ai)
+    if args.mock_ai:
+        p.error("--mock-ai requires --sqlite")
     env = dotenv_values(args.compose_env)
     if (
         not (Path(env["OIP_DATA_DIR"]) / "SYNTHETIC").is_file()
@@ -389,14 +466,18 @@ def main():
     def run(*args):
         subprocess.run([*dc, *args], check=True)
 
+    # The real wall clock may be outside the synthetic date range.
+    run("exec", "-T", "daily", "python", "-m", "oip.daily", "run", "--date", FIRST)
+
     def advance():
-        # Move the feed cap together for all readers and let watch pick up the session.
+        # Move the cap for all readers, then explicitly publish the synthetic day.
         subprocess.run(
             [*dc, "up", "-d", "--wait", "--no-deps", "api", "daily", "queue", "evolve"],
             env={**os.environ, "OIP_ASOF": NEXT},
             check=True,
         )
         run("restart", "nginx")
+        run("exec", "-T", "daily", "python", "-m", "oip.daily", "run", "--date", NEXT)
         wait(lambda: guest_ready(env["OIP_PORT"]))
 
     exercise(

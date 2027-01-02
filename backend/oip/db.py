@@ -1,4 +1,6 @@
 import json
+import os
+import secrets
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from time import time_ns
@@ -8,14 +10,18 @@ from uuid import uuid4
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     DateTime,
     Double,
     Float,
     ForeignKey,
+    Index,
+    Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    event,
 )
 from sqlalchemy.dialects.mysql import DATETIME, LONGTEXT
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -43,9 +49,31 @@ class Base(DeclarativeBase):
     }
 
 
+def new_public_id():
+    return 10_000_000 + secrets.randbelow(90_000_000)
+
+
+def initial_public_id(context):
+    # Direct ORM inserts in fixtures share the same domain rules.
+    if (context.get_current_parameters().get("id") or "").startswith("guest-"):
+        return None
+    return new_public_id()
+
+
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "(id LIKE 'guest-%' AND public_id IS NULL) OR "
+            "(id NOT LIKE 'guest-%' AND public_id IS NOT NULL "
+            "AND public_id BETWEEN 10000000 AND 99999999)",
+            name="valid_public_id",
+        ).ddl_if(dialect="mysql"),
+    )
     id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    public_id: Mapped[int | None] = mapped_column(
+        Integer, default=initial_public_id, index=True, unique=True
+    )
     is_admin: Mapped[bool] = mapped_column(default=False, server_default="0")
     username: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # Empty without a password
@@ -56,7 +84,26 @@ class User(Base):
     email_verified: Mapped[datetime | None]
     mail_language: Mapped[str | None] = mapped_column(String(2))
     # A fresh subscription on opt-in also invalidates links from older emails.
-    mail_subscription: Mapped[str | None]
+    mail_subscription: Mapped[str | None] = mapped_column(index=True)
+
+
+class IssuedUID(Base):
+    """A one-column reference pins the issued number without MySQL triggers."""
+
+    __tablename__ = "issued_uids"
+    public_id: Mapped[int] = mapped_column(
+        ForeignKey("users.public_id", onupdate="RESTRICT", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+
+
+@event.listens_for(User, "after_insert")
+def pin_uid(mapper, connection, account):
+    if account.public_id is not None:
+        connection.execute(
+            IssuedUID.__table__.insert().values(public_id=account.public_id)
+        )
 
 
 class MailCode(Base):
@@ -79,6 +126,7 @@ class MailQuota(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     day: Mapped[date]
     used: Mapped[int]
+    rebalance_used: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class TurnstileToken(Base):
@@ -115,6 +163,7 @@ class Identity(Base):
 
 class DeviceSession(Base):
     __tablename__ = "sessions"
+    admin_at_login: Mapped[bool] = mapped_column(default=False, server_default="0")
     token_hash: Mapped[str] = mapped_column(primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     expires: Mapped[datetime]
@@ -141,11 +190,19 @@ class Version(Base):
     revision: Mapped[int] = mapped_column(server_default="1", default=1)
     edit_regions: Mapped[list | None]  # Unused since whole files became editable
     kind: Mapped[str | None]
+    signal_type: Mapped[str | None] = mapped_column(String(16))
+    library_path: Mapped[str | None] = mapped_column(String(1024))
     code_ref: Mapped[str] = mapped_column(String(200))
     digest: Mapped[str]
     pool: Mapped[list]
     params: Mapped[dict]
     limits: Mapped[dict]
+    engine: Mapped[str] = mapped_column(default="aqtrader", server_default="akquant")
+    market: Mapped[str | None]
+    universe: Mapped[str | None]
+    benchmark: Mapped[str | None]
+    locked: Mapped[bool] = mapped_column(default=False, server_default="0")
+    source_released: Mapped[bool] = mapped_column(default=False, server_default="0")
     restricted: Mapped[bool] = mapped_column(default=False, server_default="0")
     placeholder: Mapped[bool] = mapped_column(default=False, server_default="0")
     note: Mapped[str | None] = mapped_column(Text)
@@ -166,13 +223,31 @@ def job_id():
     return f"{time_ns():016x}{uid()[:16]}"
 
 
+class BacktestUse(Base):
+    """An admission survives deletion of the strategy and its history."""
+
+    __tablename__ = "backtest_uses"
+    __table_args__ = (Index("ix_backtest_owner_created", "owner", "created"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created: Mapped[datetime] = mapped_column(default=now)
+    pending: Mapped[bool] = mapped_column(default=False)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     # NULL for queued/finished rows. Both databases enforce one active slot per user.
-    __table_args__ = (UniqueConstraint("owner", "slot", name="one_running_job"),)
+    __table_args__ = (
+        UniqueConstraint("owner", "slot", name="one_running_job"),
+        Index("ix_job_owner_started", "owner", "started"),
+        CheckConstraint(
+            "kind = 'generate' OR version_id IS NOT NULL",
+            name="version_required_for_execution",
+        ),
+    )
     id: Mapped[str] = mapped_column(primary_key=True, default=job_id)
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"))
-    version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    version_id: Mapped[str | None] = mapped_column(ForeignKey("strategy_versions.id"))
     kind: Mapped[str] = mapped_column(default="backtest")
     status: Mapped[str] = mapped_column(default="queued", index=True)
     favorite: Mapped[bool] = mapped_column(default=False, server_default="0")
@@ -369,6 +444,93 @@ class AICall(Base):
     created: Mapped[datetime] = mapped_column(default=now)
 
 
+class ModelAccount(Base):
+    """A removed connection stays selected but unusable until an explicit switch."""
+
+    __tablename__ = "model_accounts"
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str | None]
+    connection_id: Mapped[str | None]
+    model: Mapped[str | None] = mapped_column(String(160))
+    consented: Mapped[datetime | None]
+    # Null means the one-off grant has not been issued. Zero is a spent account.
+    tokens: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class ModelConnection(Base):
+    __tablename__ = "model_connections"
+    __table_args__ = (
+        UniqueConstraint("owner", "provider", name="provider_per_account"),
+    )
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[str]
+    endpoint: Mapped[str] = mapped_column(String(512))
+    sealed: Mapped[str] = mapped_column(Text)
+    suffix: Mapped[str] = mapped_column(String(4))
+    models: Mapped[list]
+    verified: Mapped[bool]
+    usable: Mapped[bool] = mapped_column(default=True)
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
+class ModelAuthorization(Base):
+    """Short-lived browser and session binding for OpenRouter S256."""
+
+    __tablename__ = "model_authorizations"
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    state_hash: Mapped[str] = mapped_column(unique=True)
+    browser_hash: Mapped[str]
+    session_hash: Mapped[str]
+    verifier: Mapped[str] = mapped_column(Text)
+    previous: Mapped[str | None]
+    expires: Mapped[datetime]
+
+
+class PlatformDay(Base):
+    __tablename__ = "ai_platform_days"
+    day: Mapped[date] = mapped_column(primary_key=True)
+    used: Mapped[int]
+
+
+class PlatformUse(Base):
+    """One upstream request, including a repair or evolution attempt."""
+
+    __tablename__ = "ai_platform_uses"
+    __table_args__ = (Index("ix_platform_status_created", "status", "created"),)
+    id: Mapped[str] = mapped_column(primary_key=True, default=uid)
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    model: Mapped[str] = mapped_column(String(160))
+    purpose: Mapped[str]
+    reserved: Mapped[int] = mapped_column(BigInteger)
+    charged: Mapped[int | None] = mapped_column(BigInteger)
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    estimated: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[str]
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
+class CreditEntry(Base):
+    __tablename__ = "ai_credit_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    actor: Mapped[str | None]
+    use_id: Mapped[str | None]
+    reason: Mapped[str]
+    delta: Mapped[int] = mapped_column(BigInteger)
+    balance: Mapped[int] = mapped_column(BigInteger)
+    created: Mapped[datetime] = mapped_column(default=now)
+
+
 class Alert(Base):
     """A notice on the site. `key` keeps a repeated daily run from sending it twice."""
 
@@ -404,6 +566,14 @@ class DailyLog(Base):
 
 url, options = database_settings()
 engine = create_async_engine(
-    url, pool_pre_ping=True, connect_args=options, hide_parameters=True
+    url,
+    pool_pre_ping=True,
+    connect_args=options,
+    hide_parameters=True,
+    **(
+        {"pool_size": 1, "max_overflow": 0}
+        if os.getenv("OIP_BACKUP_SERVICE") == "1" and str(url).startswith("mysql")
+        else {}
+    ),
 )
 Session = async_sessionmaker(engine, expire_on_commit=False)

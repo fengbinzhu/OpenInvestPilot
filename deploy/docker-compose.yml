@@ -4,10 +4,66 @@ x-market: &market
   OIP_CACHE_DIR: /cache
   OIP_LOG_DIR: /logs
   OIP_TIMEOUT: ${OIP_TIMEOUT:-900}
-  OIP_SLIPPAGE_BPS: ${OIP_SLIPPAGE_BPS:-5}
+  OIP_BACKTEST_ACTIVE: ${OIP_BACKTEST_ACTIVE:-3}
+  OIP_BACKTEST_DAILY: ${OIP_BACKTEST_DAILY:-50}
+  OIP_ENGINE_DIR: /engine/${OIP_ENGINE_HASH:?set OIP_ENGINE_HASH}
+  OIP_CHILD_MEMORY_MB: ${OIP_CHILD_MEMORY_MB:-4608}
+  TZ: Asia/Shanghai
   OIP_EQUITY_TOLERANCE: ${OIP_EQUITY_TOLERANCE:-0.01}
-  OIP_BENCHMARK: ${OIP_BENCHMARK:-sh.000300}
-  OIP_COLUMNS: ${OIP_COLUMNS:-}
+x-engine: &engine
+  type: bind
+  source: /pan1/web/engine/${OIP_ENGINE_HASH:?set OIP_ENGINE_HASH}
+  target: /engine/${OIP_ENGINE_HASH:?set OIP_ENGINE_HASH}
+  read_only: true
+  bind: {create_host_path: false}
+x-stock-data: &stock-data
+  type: bind
+  source: /pan1/AShare/data/cache
+  target: /market/AShare/data/cache
+  read_only: true
+  bind: {create_host_path: false}
+x-stock-dates: &stock-dates
+  type: bind
+  source: /pan1/AShare/data/raw/trade_calendar.csv
+  target: /market/AShare/data/raw/trade_calendar.csv
+  read_only: true
+  bind: {create_host_path: false}
+x-stock-names: &stock-names
+  type: bind
+  source: ${OIP_STOCK_BASIC_CSV:-/pan1/AShare/data/raw/stock_basic.csv}
+  target: /market/AShare/data/raw/stock_basic.csv
+  read_only: true
+  bind: {create_host_path: false}
+x-stock-factors: &stock-factors
+  type: bind
+  source: /pan1/AShare/data/raw/adjust_factor
+  target: /market/AShare/data/raw/adjust_factor
+  read_only: true
+  bind: {create_host_path: false}
+x-etf-factors: &etf-factors
+  type: bind
+  source: /pan1/AShareETF/data/raw/adjust_factor
+  target: /market/AShareETF/data/raw/adjust_factor
+  read_only: true
+  bind: {create_host_path: false}
+x-etf-data: &etf-data
+  type: bind
+  source: /pan1/AShareETF/data/cache
+  target: /market/AShareETF/data/cache
+  read_only: true
+  bind: {create_host_path: false}
+x-etf-dates: &etf-dates
+  type: bind
+  source: /pan1/AShareETF/data/raw/trade_calendar.csv
+  target: /market/AShareETF/data/raw/trade_calendar.csv
+  read_only: true
+  bind: {create_host_path: false}
+x-etf-names: &etf-names
+  type: bind
+  source: ${OIP_ETF_BASIC_CSV:-/pan1/AShareETF/data/raw/etf_basic.csv}
+  target: /market/AShareETF/data/raw/etf_basic.csv
+  read_only: true
+  bind: {create_host_path: false}
 # Expose only this database's generated public CA, never the rest of its volume.
 x-db-ca: &db-ca
   type: volume
@@ -28,9 +84,10 @@ x-env: &env
   OIP_STRATEGY_DIR: /strategies
   OIP_DISPATCH: offline
   OIP_ASOF: ${OIP_ASOF:-}
-  OIP_STANDARD_START: ${OIP_STANDARD_START:-2020-01-01}
+  OIP_STANDARD_START: ${OIP_STANDARD_START:-2021-01-01}
   OIP_TIME_START: ${OIP_TIME_START:-}
-  OIP_WATCH_SECONDS: ${OIP_WATCH_SECONDS:-60}
+  OIP_PUBLISH_TIME: "${OIP_PUBLISH_TIME:-19:30}"
+  OIP_WATCH_SECONDS: ${OIP_WATCH_SECONDS:-180}
   OIP_DAILY_WORKERS: "1"
   OIP_REPLAY: ${OIP_REPLAY:-0}
   OIP_USD_CNY: ${OIP_USD_CNY:-7}
@@ -48,17 +105,34 @@ x-mail: &mail
   OIP_MAIL_USER: ${OIP_MAIL_USER:-}
   OIP_MAIL_PASSWORD: ${OIP_MAIL_PASSWORD:-}
   OIP_MAIL_FROM: ${OIP_MAIL_FROM:-}
-  OIP_MAIL_DAILY: ${OIP_MAIL_DAILY:-500}
+  OIP_MAIL_DAILY: ${OIP_MAIL_DAILY:-400}
+# Only the API and evolution scheduler may contact model providers.
+x-ai: &ai
+  OIP_AI_URL: ${OIP_AI_URL:-}
+  OIP_AI_KEY: ${OIP_AI_KEY:-}
+  OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+  OIP_AI_MODELS: ${OIP_AI_MODELS:-}
+  OIP_AI_VAULT_KEY: ${OIP_AI_VAULT_KEY:-}
+  OIP_AI_CREDITS_ENABLED: "${OIP_AI_CREDITS_ENABLED:-0}"
+  OIP_AI_INITIAL_CREDITS: ${OIP_AI_INITIAL_CREDITS:-2000}
+  OIP_AI_TOKENS_PER_CREDIT: ${OIP_AI_TOKENS_PER_CREDIT:-10}
+  OIP_AI_SITE_DAILY: ${OIP_AI_SITE_DAILY:-0}
+
 x-probe: &probe
   interval: 5s
   timeout: 4s
   retries: 12
   start_period: 10s
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
 x-app: &app
+  logging: *logging
   image: ${OIP_IMAGE:-oip-release:rc1}
+  platform: linux/amd64
   user: "10001:10001"
   read_only: true
-  tmpfs: [/tmp]
+  tmpfs: ["/tmp:size=128m,mode=1777"]
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
   environment: *env
@@ -66,7 +140,13 @@ x-app: &app
     - *db-ca
     - strategies:/strategies
     - logs:/logs
-    - ${OIP_DATA_DIR:?set OIP_DATA_DIR}:/market:ro
+    - *engine
+    - *stock-data
+    - *stock-dates
+    - *stock-names
+    - *etf-data
+    - *etf-dates
+    - *etf-names
 x-scheduler: &scheduler
   networks: [private]
   <<: *app
@@ -80,10 +160,18 @@ x-scheduler: &scheduler
     - logs:/logs
     - inbox:/inbox
     - outbox:/outbox:ro
-    - ${OIP_DATA_DIR}:/market:ro
+    - *engine
+    - *stock-data
+    - *stock-dates
+    - *stock-names
+    - *etf-data
+    - *etf-dates
+    - *etf-names
 
 services:
   mysql:
+    logging: *logging
+    mem_limit: 1408m
     image: mysql:8.4
     user: mysql
     restart: unless-stopped
@@ -100,16 +188,53 @@ services:
       <<: *probe
       test: ["CMD-SHELL", 'MYSQL_PWD="$$OIP_APP_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u oip oip -e "SELECT 1"']
   migrate:
+    mem_limit: 896m
+    # Only the trusted one-shot import can see both strategy libraries.
+    volumes:
+      - *db-ca
+      - strategies:/strategies
+      - logs:/logs
+      - *engine
+      - *stock-data
+      - *stock-dates
+      - *stock-names
+      - *etf-data
+      - *etf-dates
+      - *etf-names
+      - type: bind
+        source: /pan1/AShare/strategy/library
+        target: /pan1/AShare/strategy/library
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /pan1/AShareETF/strategy/library
+        target: /pan1/AShareETF/strategy/library
+        read_only: true
+        bind: {create_host_path: false}
     networks: [private]
     <<: *app
     environment:
       <<: *env
+      OIP_LIBRARY_ROOT: /pan1
       OIP_DB_USER: oip_migrate
       OIP_DB_PASSWORD: ${MYSQL_MIGRATE_PASSWORD:?set MYSQL_MIGRATE_PASSWORD}
     depends_on:
       mysql: {condition: service_healthy}
     command: ["sh", "-ec", "python -m alembic -c backend/alembic.ini upgrade head && python scripts/seed_official.py"]
   api:
+    mem_limit: 1792m
+    volumes:
+      - *db-ca
+      - strategies:/strategies
+      - logs:/logs
+      - *engine
+      - *stock-data
+      - *stock-dates
+      - *stock-names
+      - *etf-data
+      - *etf-dates
+      - *etf-names
+      - charts:/charts:ro
     <<: *app
     command: ["python","-m","uvicorn","oip.app:app","--host","0.0.0.0","--port","8000","--forwarded-allow-ips=*"]
     build:
@@ -120,17 +245,17 @@ services:
     restart: unless-stopped
     networks: [private,front]
     environment:
-      <<: [*env, *mail]
+      <<: [*env, *mail, *ai]
       OIP_TURNSTILE_SITE: ${OIP_TURNSTILE_SITE:-}
       OIP_TURNSTILE_SECRET: ${OIP_TURNSTILE_SECRET:-}
+      OIP_CHART_DIR: /charts
+      OIP_TEST_USERNAME_REGISTRATION: "${OIP_TEST_USERNAME_REGISTRATION:-0}"
+      OIP_GUEST_ENABLED: "${OIP_GUEST_ENABLED:-0}"
       OIP_COOKIE_SECURE: ${OIP_COOKIE_SECURE:-0}
       OIP_AUTH_LIMIT: ${OIP_AUTH_LIMIT:-30}
       # Anonymous, disk-backed scratch files for offline transfer commands.
       OIP_TRANSFER_DIR: /logs
       OIP_MEDIA_TOTAL_MB: ${OIP_MEDIA_TOTAL_MB:-5120}
-      OIP_AI_URL: ${OIP_AI_URL:-}
-      OIP_AI_KEY: ${OIP_AI_KEY:-}
-      OIP_AI_MODEL: ${OIP_AI_MODEL:-}
       OIP_AI_DAILY: ${OIP_AI_DAILY:-100}
       OIP_EVOLVE_DAILY: ${OIP_EVOLVE_DAILY:-3}
       OIP_GOOGLE_ID: ${OIP_GOOGLE_ID:-}
@@ -144,13 +269,46 @@ services:
       OIP_APPLE_KEY_ID: ${OIP_APPLE_KEY_ID:-}
       OIP_APPLE_KEY: ${OIP_APPLE_KEY:-}
       # Read by uvicorn as its number of processes
-      WEB_CONCURRENCY: ${OIP_API_WORKERS:-4}
+      WEB_CONCURRENCY: ${OIP_API_WORKERS:-2}
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:
       <<: *probe
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health',timeout=3)"]
+  backup:
+    # Enabled by default in the production overlay only.
+    profiles: [backup]
+    <<: *app
+    command: ["python","-m","scripts.online_backup"]
+    mem_limit: 512m
+    cpus: 0.5
+    networks: [private]
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *connection
+      OIP_STRATEGY_DIR: /strategies
+      OIP_TRANSFER_DIR: /logs
+      OIP_BACKUP_SERVICE: "1"
+      OIP_BACKUP_STATUS: /logs/backup.json
+    volumes:
+      - *db-ca
+      - strategies:/strategies:ro
+      - backups:/backups
+      - logs:/logs
+      - type: bind
+        source: /pan1/web/keys/backup.key
+        target: /run/secrets/oip-backup.key
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      <<: *probe
+      test: ["CMD","python","-m","oip.backup_status"]
+      interval: 30s
+      retries: 3
   mail:
+    mem_limit: 256m
     <<: *app
     command: ["python","-m","oip.mail"]
     restart: unless-stopped
@@ -168,29 +326,47 @@ services:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","mail"]
   queue:
+    mem_limit: 768m
     <<: *scheduler
     command: ["python","-m","oip.worker"]
     healthcheck:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","queue"]
   evolve:
+    mem_limit: 640m
     <<: *scheduler
     # Needs a way out to the model service. Generated code still runs in `worker`.
     networks: [private, front]
     environment:
-      <<: *env
-      OIP_AI_URL: ${OIP_AI_URL:-}
-      OIP_AI_KEY: ${OIP_AI_KEY:-}
-      OIP_AI_MODEL: ${OIP_AI_MODEL:-}
+      <<: [*env, *ai]
+      OIP_PUBLIC_URL: ${OIP_PUBLIC_URL:-}
       OIP_EVOLVE_EFFORT: ${OIP_EVOLVE_EFFORT:-}
     command: ["python","-m","oip.evolve"]
     healthcheck:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","evolve"]
   daily:
+    mem_limit: 1536m
     <<: *scheduler
+    volumes:
+      - *db-ca
+      - strategies:/strategies
+      - logs:/logs
+      - inbox:/inbox
+      - outbox:/outbox:ro
+      - *engine
+      - *stock-data
+      - *stock-dates
+      - *stock-names
+      - *stock-factors
+      - *etf-data
+      - *etf-dates
+      - *etf-names
+      - *etf-factors
+      - charts:/charts
     environment:
       <<: *env
+      OIP_CHART_DIR: /charts
       # Only the on/off signal is needed to enqueue a digest.
       OIP_MAIL_HOST: ${OIP_MAIL_HOST:-}
     command: ["python","-m","oip.daily","watch"]
@@ -198,17 +374,18 @@ services:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","daily"]
   worker:
+    mem_limit: 5632m
     <<: *app
 
     network_mode: none
     restart: unless-stopped
-    mem_limit: 4g
     cpus: 2
     pids_limit: 96
     environment:
       <<: *market
       DATABASE_URL: "sqlite+aiosqlite:///:memory:"
       OIP_STRATEGY_DIR: /outbox
+      OIP_ENV: ${OIP_ENV:-development}
       OIP_OFFLINE: "1"
       OIP_CHILD: "1"
     volumes:
@@ -216,19 +393,27 @@ services:
       - outbox:/outbox
       - cache:/cache
       - workerlogs:/logs
-      - ${OIP_DATA_DIR}:/market:ro
+      - *engine
+      - *stock-data
+      - *stock-dates
+      - *stock-names
+      - *etf-data
+      - *etf-dates
+      - *etf-names
     command: ["python","-m","oip.spool"]
     healthcheck:
       <<: *probe
       test: ["CMD","python","-m","oip.runtime","worker"]
   nginx:
+    logging: *logging
+    mem_limit: 192m
     image: nginx:alpine
     user: nginx
     restart: unless-stopped
     networks: [front]
     entrypoint: ["nginx","-g","daemon off;"]
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=128m,mode=1777"]
     ports: ["127.0.0.1:${OIP_PORT:-8080}:8080"]
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
@@ -243,11 +428,59 @@ services:
 networks:
   private: {internal: true}
   front: {}
+# Each stack gets its own external data directory. Provision it before startup.
 volumes:
   database:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/database
   strategies:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/strategies
+  backups:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/backups
   logs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/logs
   workerlogs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/workerlogs
   inbox:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/inbox
   outbox:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/outbox
+  charts:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/charts
   cache:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /pan1/web/stacks/${COMPOSE_PROJECT_NAME}/cache

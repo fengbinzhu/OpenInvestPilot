@@ -24,8 +24,9 @@ def test_repeatable(example):
     result = run()
     assert result == run()
     assert result["metrics"]["trades"] > 0 and len(result["curve"]) == 20
-    assert "fill_policy" not in result["snapshot"]["engine"]
-    assert result["snapshot"]["engine"]["history_depth"] == 252
+    assert result["snapshot"]["engine"]["fill_policy"] == "next_open"
+    assert result["snapshot"]["engine"]["price_mode"] == "adjusted"
+    assert result["snapshot"]["engine"]["name"] == "aqtrader"
     assert result["snapshot"]["engine"]["t_plus_one"]
 
 
@@ -34,7 +35,7 @@ def test_invalid_strategy(tmp_path):
     code.write_text("class Pilot: pass")
     with pytest.raises(ValueError, match="inherit"):
         validate_strategy(tmp_path)
-    prefix = "from akquant import Strategy\nclass Pilot(Strategy):\n"
+    prefix = "from aqtrader import Strategy\nclass Pilot(Strategy):\n"
     code.write_text(prefix + " def on_start(self): pass")
     with pytest.raises(ValueError, match="on_bar"):
         validate_strategy(tmp_path)
@@ -120,3 +121,37 @@ def test_synthetic_source_staging(tmp_path, monkeypatch):
     assert list(source.parent.iterdir()) == [source]
     with pytest.raises(ValueError, match="trusted directory"):
         list(stage(tmp_path, temp))
+
+
+@pytest.mark.parametrize("example", ["trend", "rotation"])
+def test_weighted_examples(example, example_investable):
+    params = {"count": 3} if example == "rotation" else None
+    result = backtest(
+        EXAMPLES / example, "2025-03-03", "2025-03-28", params, daily=True
+    )[1]
+    signals = [day["signal"]["items"] for day in result["ledger"].values()]
+    first = next(
+        [r for r in items if r["target_weight"] > 0]
+        for items in signals
+        if any(r["target_weight"] > 0 for r in items)
+    )
+    if example == "rotation":
+        assert len(first) == 3
+    else:
+        assert len(first) == 1
+        assert any(
+            any(
+                r["side"] == "sell" and r["target_weight"] == pytest.approx(0)
+                for r in items
+            )
+            for items in signals
+        )
+    for row in first:
+        expected = example_investable * (0.95 / len(first)) / row["close"]
+        assert row["quantity_change"] == expected
+        assert row["target_weight"] == pytest.approx(
+            expected * row["close"] / 10_000_000
+        )
+    assert sum(r["target_weight"] for r in first) == pytest.approx(
+        0.95 * example_investable / 10_000_000, rel=1e-12
+    )

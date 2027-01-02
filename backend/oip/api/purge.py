@@ -34,7 +34,7 @@ VERSION = rf"{ID}/(?:v[1-9][0-9]*|{ID})"
 RUN = rf"runs/(?:{ID}|[0-9a-f]{{64}})"
 # Older copies can share the folder of a template. Only their own runs may go there.
 ALLOWED = re.compile(
-    rf"evolve/{ID}|{VERSION}(?:/{RUN})?|[a-z0-9][a-z0-9-]*/v[1-9][0-9]*/{RUN}"
+    rf"evolve/{ID}|{VERSION}(?:/{RUN})?|[a-z0-9][a-z0-9_-]*/v[1-9][0-9]*/{RUN}"
 )
 
 
@@ -86,6 +86,8 @@ async def leftovers(job, version):
     async with Session.begin() as db:
         if await db.scalar(select(Job.id).where(Job.id == job.id)):
             return
+        if job.kind == "generate":
+            return
         if job.kind == "evolve":
             path = f"evolve/{job.id}"
         elif await db.scalar(
@@ -131,7 +133,7 @@ async def erase(db, projects, user):
             continue
         try:
             detail = (
-                await asyncio.to_thread(extract, closes[p.close_id])
+                await asyncio.to_thread(extract, closes[p.close_id], p)
                 if p.close_id
                 else None
             )

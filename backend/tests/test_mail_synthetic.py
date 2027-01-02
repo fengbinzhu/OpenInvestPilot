@@ -1,10 +1,11 @@
 """Rebalance mail is opt-in, durable, idempotent per day and independent of the inbox."""
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 import pytest
+import test_account_synthetic as inbox
 from oip import mail
 from oip.alerts import rebalanced
 from oip.db import (
@@ -28,6 +29,7 @@ from test_api import client
 from scripts.account_preview import Loopback
 
 DAY = date(2025, 3, 27)
+fake = inbox.fake
 
 
 @pytest.fixture
@@ -71,6 +73,23 @@ async def get(row_id):
 async def due():
     async with Session.begin() as db:
         await db.execute(update(RebalanceMail).values(due=now()))
+
+
+async def test_instrument_labels_in_both_mail_formats(box):
+    row_id = await queue(box)
+    async with Session.begin() as db:
+        saved = await db.get(RebalanceMail, row_id)
+        saved.items = [
+            dict(
+                saved.items[0],
+                instruments={"buy": ["测试 <甲>"], "sell": ["sh.123456"]},
+            )
+        ]
+    assert await mail.send_one()
+    (delivered,) = messages(box)
+    assert "测试 <甲>" in body(delivered) and "sh.123456" in body(delivered)
+    html = delivered.get_body(("html",)).get_content()
+    assert "测试 &lt;甲&gt;" in html and "sh.123456" in html and "<甲>" not in html
 
 
 async def test_digests(box):
@@ -151,6 +170,11 @@ async def test_crash_resume_concurrent_workers_and_unsubscribe(box):
     assert delivered["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     link = delivered["List-Unsubscribe"].strip("<>")
     assert link in body(delivered)
+    assert user.id not in link and "token=s_" in link
+    assert "用户" + str(user.public_id)[-4:] in body(delivered)
+    user.mail_language = "en"
+    english = mail.digest_message(user, row)
+    assert "User " + str(user.public_id)[-4:] in body(english)
     raw = next(box.folder.glob("*.eml")).read_bytes()
     assert f"List-Unsubscribe: <{link}>\r\n".encode() in raw
     html = delivered.get_body(("html",)).get_content()
@@ -161,6 +185,14 @@ async def test_crash_resume_concurrent_workers_and_unsubscribe(box):
     form = {"List-Unsubscribe": "One-Click"}
     async with client() as c:
         c.headers.clear()
+        previous = link.replace("s_" + user.mail_subscription, user.id)
+        assert (await c.get(previous)).status_code == 200
+        assert (
+            await c.post(
+                link.replace("s_" + user.mail_subscription, str(user.public_id)),
+                data=form,
+            )
+        ).status_code == 400
         page = await c.get(link)
         assert "<form" in page.text and 'src="/web/unsubscribe.js"' in page.text
         assert (await c.post(link + "a", data=form)).status_code == 400
@@ -272,3 +304,89 @@ async def test_smtp_verifies_peer_and_uses_timeout(box, monkeypatch, mode):
         == "sent"
     )
     assert observed == ["verified", "login", "sent", "closed"]
+
+
+@pytest.mark.parametrize(("daily", "allowed"), [(1, 0), (3, 2), (9, 6), (400, 280)])
+async def test_rebalance_share_rounds_down_and_account_can_use_rest(
+    box, monkeypatch, daily, allowed
+):
+    monkeypatch.setenv("OIP_MAIL_DAILY", str(daily))
+    async with Session.begin() as db:
+        row = await mail.quota(db)
+        assert all(mail.reserve(row, rebalance=True) for _ in range(allowed))
+        assert not mail.reserve(row, rebalance=True)
+        assert row.used == row.rebalance_used == allowed
+        assert all(mail.reserve(row) for _ in range(daily - allowed))
+        assert not mail.reserve(row)
+        assert row.used == daily and row.rebalance_used == allowed
+        row.day -= timedelta(days=1)
+    async with Session.begin() as db:
+        row = await mail.quota(db)
+        assert row.used == row.rebalance_used == 0
+
+
+async def test_concurrent_digest_cap_defers_and_leaves_registration_available(
+    fake, monkeypatch
+):
+    monkeypatch.setenv("OIP_MAIL_DAILY", "10")
+    async with Session.begin() as db:
+        await db.execute(delete(RebalanceMail))
+        account = User(
+            username=uid(),
+            email=uid() + "@example.test",
+            email_verified=now(),
+            mail_subscription=uid(),
+            password_hash="",
+        )
+        db.add(account)
+        await db.flush()
+        for i in range(10):
+            db.add(
+                RebalanceMail(
+                    owner=account.id,
+                    day=DAY + timedelta(days=i),
+                    items=[{"id": "trend", "name": "Example", "buys": 1, "sells": 1}],
+                )
+            )
+    assert all(await asyncio.gather(*(mail.send_one() for _ in range(10))))
+    assert len(messages(fake)) == 7
+    async with Session() as db:
+        pending = (
+            await db.scalars(
+                select(RebalanceMail).where(RebalanceMail.status == "pending")
+            )
+        ).all()
+        assert len(pending) == 3
+        tomorrow = now().date() + timedelta(days=1)
+        assert all(
+            r.due.date() == tomorrow and not r.lease and r.attempts == 0
+            for r in pending
+        )
+    async with client() as c:
+        await inbox.signup(c, fake, uid() + "@example.test")
+    async with Session() as db:
+        row = await db.get(MailQuota, 1)
+        assert (row.rebalance_used, row.used) == (7, 8)
+    future = now() + timedelta(days=1)
+    monkeypatch.setattr(mail, "now", lambda: future)
+    assert await mail.send_one()
+    assert len(messages(fake)) == 9
+    async with Session() as db:
+        row = await db.get(MailQuota, 1)
+        assert (row.rebalance_used, row.used) == (1, 1)
+
+
+async def test_retry_is_counted_again_but_deferred_retry_costs_nothing(
+    box, monkeypatch
+):
+    monkeypatch.setenv("OIP_MAIL_DAILY", "2")
+    key = await queue(box)
+    box.responses.append(451)
+    assert await mail.send_one()
+    await due()
+    assert await mail.send_one()
+    saved = await get(key)
+    assert saved.attempts == 1 and saved.due.date() > now().date()
+    async with Session.begin() as db:
+        row = await mail.quota(db)
+        assert row.used == row.rebalance_used == 1 and mail.reserve(row)

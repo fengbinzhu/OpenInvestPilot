@@ -1,27 +1,27 @@
-"""Public example: rank names by distance from a trailing average."""
+"""Split about 95% of the portfolio equally among selected instruments."""
 
-import akquant as aq
+from aqtrader import Strategy
 
 
-class Rotation(aq.Strategy):
-    def on_start(self):
-        for code in self.all_symbols:
-            self.subscribe(code)
+class Rotation(Strategy):
+    count = 1
+    universe = "CSI300"
+    history_depth = 10
 
-    def on_cross_section(self, trading_date, timestamp):
-        # Target one lot of each selected name. Ties break by stock code.
-        ### EDIT START
+    def on_rebalance(self, dt):
         ranks = []
-        for code in sorted(self.date2symbols[trading_date]):
-            prices = self.get_history(symbol=code, field="close", count=4)
-            if len(prices) >= 3:
+        for code in self.current_universe:
+            prices = self.history(code, "close", 4)
+            if len(prices):
                 ranks.append((prices[-1] / prices.mean(), code))
-        chosen = {
-            code for _, code in sorted(ranks, reverse=True)[: self.params["count"]]
-        }
-        for code in self.all_symbols:
-            delta = (100 if code in chosen else 0) - self.get_position(code)
-            if delta:
-                order = self.buy if delta > 0 else self.sell
-                order(symbol=code, quantity=abs(delta))
-        ### EDIT END
+        selected = {code for _, code in sorted(ranks, reverse=True)[: self.count]}
+        weight = 0.95 / len(selected) if selected else 0.0
+        self.cancel_all_orders()
+        for code, shares in self.positions.items():
+            if code not in selected:
+                self.sell(code, shares)
+        self.rebalance_weights(
+            {code: weight for code in sorted(selected)},
+            liquidate_unmentioned=False,
+            cancel_open=False,
+        )

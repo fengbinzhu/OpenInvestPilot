@@ -9,22 +9,28 @@ import time
 from datetime import date
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from tempfile import gettempdir
 
+from oip.calendar_clock import publish_time
 from oip.config import (
     database_settings,
     generation_timeout,
     secret,
-    slippage,
     tolerance,
     validate_mail,
     validate_turnstile,
 )
-from oip.data import symbol
+from oip.engine.bundle import engine_hash
 
 
 def validate(role):
     if os.getenv("OIP_ENV", "development") not in {"production", "development", "test"}:
         raise ValueError("Invalid OIP_ENV")
+    test_signup = os.getenv("OIP_TEST_USERNAME_REGISTRATION", "0")
+    if test_signup not in {"0", "1"}:
+        raise ValueError("Invalid OIP_TEST_USERNAME_REGISTRATION")
+    if test_signup == "1" and os.getenv("OIP_ENV") != "test":
+        raise ValueError("OIP_TEST_USERNAME_REGISTRATION requires OIP_ENV=test")
     if role in {"api", "mail"}:
         validate_mail()
         if not os.getenv("OIP_SECRET_KEY"):
@@ -68,9 +74,10 @@ def validate(role):
         "OIP_MEDIA_TOTAL_MB",
         "OIP_AI_DAILY",
         "OIP_EVOLVE_DAILY",
+        "OIP_BACKTEST_ACTIVE",
+        "OIP_BACKTEST_DAILY",
         "OIP_CHILD_MEMORY_MB",
         "OIP_EQUITY_TOLERANCE",
-        "OIP_SLIPPAGE_BPS",
         "OIP_USD_CNY",
     ):
         try:
@@ -85,7 +92,6 @@ def validate(role):
                         "OIP_COST_THRESHOLD",
                         "OIP_SIGNAL_THRESHOLD",
                         "OIP_EQUITY_TOLERANCE",
-                        "OIP_SLIPPAGE_BPS",
                     }
                 )
             ):
@@ -97,25 +103,27 @@ def validate(role):
                 "OIP_MEDIA_TOTAL_MB",
                 "OIP_AI_DAILY",
                 "OIP_EVOLVE_DAILY",
+                "OIP_BACKTEST_ACTIVE",
+                "OIP_BACKTEST_DAILY",
             }:
                 int(os.getenv(key, "1"))
             if key == "OIP_SIGNAL_THRESHOLD" and value > 1:
                 raise ValueError
         except ValueError:
             raise ValueError(f"Invalid {key}") from None
-    ai = [os.getenv(k) or "" for k in ("OIP_AI_URL", "OIP_AI_KEY", "OIP_AI_MODEL")]
-    if any(ai) and not (all(ai) and ai[0].startswith(("https://", "http://"))):
-        raise ValueError("Set OIP_AI_URL, OIP_AI_KEY and OIP_AI_MODEL together")
+    from oip.ai.settings import validate as validate_models
+
+    validate_models()
     if role == "api":
         from oip.api.social import validate as providers
 
         providers()
     if os.getenv("OIP_EVOLVE_EFFORT") not in {None, "", "low", "medium", "high"}:
         raise ValueError("Invalid OIP_EVOLVE_EFFORT")
+    publish_time()
     tolerance()
-    slippage()
+    engine_hash()
     generation_timeout()
-    symbol(os.getenv("OIP_BENCHMARK", "sh.000300"))
     try:
         if not isinstance(json.loads(os.getenv("OIP_COLUMNS") or "{}"), dict):
             raise TypeError
@@ -178,18 +186,18 @@ def setup(role):
 
 def beat(role):
     if os.getenv("OIP_HEARTBEAT"):
-        Path("/tmp/oip-" + role).touch()
+        (Path(gettempdir()) / ("oip-" + role)).touch()
 
 
 if __name__ == "__main__":
-    path = Path("/tmp/oip-" + sys.argv[1])
+    path = Path(gettempdir()) / ("oip-" + sys.argv[1])
     sys.exit(
         int(
             not path.is_file()
             or time.time() - path.stat().st_mtime
             > max(
                 60,
-                float(os.getenv("OIP_WATCH_SECONDS", "60")) * 2 + 20,
+                float(os.getenv("OIP_WATCH_SECONDS", "180")) * 2 + 20,
                 float(os.getenv("OIP_TIMEOUT", "900")) + 30
                 if sys.argv[1] != "mail"
                 else 0,

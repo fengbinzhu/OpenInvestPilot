@@ -115,7 +115,7 @@ def downgrade():
     op.drop_column("users", "is_admin")
     op.drop_column("strategy_versions", "profile_draft")
     op.drop_table("shared_results")
-    op.drop_index(op.f("ix_paper_accounts_owner"), table_name="paper_accounts")
+    # Its foreign key still needs the owner index. DROP TABLE removes both.
     op.drop_table("paper_accounts")
     op.drop_table("portfolio_closes")
     op.drop_table("follows")

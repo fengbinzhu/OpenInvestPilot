@@ -10,6 +10,7 @@ async function copyPilot(id){
 function publication(v){
   if(!v.mine)return '';
   if(v.community)return `<button id="withdraw">${tr('Withdraw publication','撤回发布')}</button>`;
+  if(!v.runnable||(v.locked&&!v.readable))return '';
   return `<details class="panel editor" id="preview"><summary>${tr('Preview publication','预览发布到社区')}</summary>
     <form id="publish"><label>${tr('Name','名称')}<input name="name" required maxlength="128" value="${esc(v.name)}"></label>
     <label>${tr('Version','版本')}<select id="publishVersion">${v.history.map(r=>`<option value="${r.version_id}">v${r.revision} · ${esc(r.note||'')}</option>`).join('')}</select></label>
@@ -27,7 +28,7 @@ function bindPublication(v){
   const choose=$('publishVersion'),check=$('publish').elements.code_public;
   choose.onchange=()=>{
     const r=v.history.find(x=>x.version_id===choose.value);
-    check.checked=false;check.disabled=!r.readable;
+    check.checked=false;check.disabled=!!r.locked||!r.readable;
     $('previewBody').innerHTML=`<p>${tr('Source version','来源版本')} · ${esc(r.source_id||'—')}</p><p>${universe(r)}</p>
       <p>${esc(r.summary||'—')}</p><p>${esc(r.how_it_works||'—')}</p><p>${esc(r.highlights||'—')}</p>
       ${r.metrics?periodTable(r.metrics):tr('No completed backtest','暂无已完成回测')}`;
@@ -62,20 +63,30 @@ function bindPublication(v){
 
 const exampleText={
   "Follow the trend of a single stock and hold cash when the trend weakens.": "根据一只股票的趋势决定持股或持有现金。",
-  "At each close, compare the stock price with its recent average. Hold one lot above the average and exit otherwise.": "每天收盘比较股价和近期均价。高于均价时持有一手，否则清仓。",
+  "At each close, compare the price with its recent average. Target 95% above the average and hold cash otherwise.": "每天收盘比较价格和近期均价。高于均价时投入约 95% 的资金，否则持有现金。",
   "Cash can reduce exposure in a decline, but the rule may miss a rebound and frequent trades add costs.": "持有现金可能减少下跌时的损失，也可能错过反弹，频繁交易会增加成本。",
   "Rank current index members by price relative to their recent average.": "按股价相对近期均价的强弱，对当日指数成分股排序。",
-  "Each day, compare the latest close with a four-day average and hold one lot per selected stock.": "每天比较收盘价与四日均价，选择前 count 只股票，每只持有一手。",
+  "Compare each close with its four-day average. Split about 95% equally among the selected stocks.": "每天比较收盘价与四日均价，选出排名靠前的股票，合计投入约 95% 的资金，等权持有。",
   "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.": "持仓可随领涨股票变化。与指数相比，集中持仓和频繁换仓可能增加风险。"
 };
 function instrument(code,names={}){
-  return esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
+  if(!code)return '—';
+  if(code.startsWith('index/'))return esc(indexLabel(code.slice(6)));
+  const label=esc([code.split('.').pop(),names[code]||(code==='sh.000300'?tr('CSI 300','沪深 300'):'')].filter(Boolean).join(' '));
+  if(!validMarketCode(code))return label;
+  const symbol=code.toUpperCase();
+  return `<a class="instrumentLink" data-instrument="${symbol}" href="#Markets/${symbol}">${label}</a>`;
+}
+function indexLabel(code){
+  return ({CSI300:tr('CSI 300','沪深300'),CSI500:tr('CSI 500','中证500'),CSI1000:tr('CSI 1000','中证1000'),CHINEXT:tr('ChiNext','创业板'),CSI_ALL:tr('CSI All Share','中证全指'),standard:tr('Broad market','全市场'),CSI_AI:tr('AI','人工智能'),CSI_CONS:tr('Consumer','消费'),CSI_IT:tr('Information technology','信息技术'),CSI_MED:tr('Healthcare','医药'),CSI_SEMI:tr('Semiconductors','半导体'),liquid:tr('Liquid ETFs','流动性 ETF'),tradable:tr('Tradable ETFs','可交易 ETF'),equity_sector:tr('Sector ETFs','行业 ETF'),equity_broad:tr('Broad ETFs','宽基 ETF'),equity_style:tr('Style ETFs','风格 ETF')})[code]||code;
 }
 function universe(v){
   const snap=(v.shared||v.latest)?.snapshot;
-  if(v.pool.length)return v.pool.map(code=>instrument(code,snap?.names)).join(' / ');
-  if(v.kind==='cross')return tr('CSI 300 · daily membership','沪深 300 · 当日成分股');
-  return instrument(snap?.benchmark||v.benchmark||'sh.000300');
+  if(v.locked)return esc(marketLabel(v.market)+' · '+(v.universe?indexLabel(v.universe):v.tags?.[1]||tr('Portfolio','组合')));
+  if(v.pool?.length)return (v.market==='AShareETF'?marketLabel(v.market)+' · ':'')+v.pool.slice(0,3).map(code=>instrument(code,snap?.names)).join(' / ')+(v.pool.length>3?tr(' and '+(v.pool.length-3)+' more',' 等 '+v.pool.length+' 只'):'');
+  if(v.universe)return esc(indexLabel(v.universe));
+  if(v.kind==='cross')return tr('Index constituents','指数成分股');
+  return instrument(snap?.benchmark||v.benchmark||'—');
 }
 function symbolList(names){
   const codes=Object.keys(names||{});
@@ -83,15 +94,15 @@ function symbolList(names){
 }
 function plainProfile(v){
   const fields={summary:tr('Summary','策略概述'),how_it_works:tr('How it works','运作原理'),highlights:tr('Highlights & risks','亮点与风险')};
-  const frequency={daily:tr('Daily','每日'),hs300:tr('CSI 300 review dates','沪深 300 调仓日')}[v.rebalance_frequency]||v.rebalance_frequency;
   const text=k=>tr(v[k],exampleText[v[k]]||v[k])||'',brief=s=>s.length>160?s.slice(0,160)+'…':s;
   const more=(k,icon)=>text(k)?`<button type="button" class="chip sb" aria-expanded="false" data-text="${esc(text(k))}" data-tip="${esc(brief(text(k)))}" onclick="toggleAbout(this)">${ic(icon)}${fields[k]}</button>`:'';
   return `<div class="about"><p class="lead">${esc(text('summary')||tr('No description yet','暂无说明'))}</p>
+    ${cadenceHint(v)?`<p class="muted rebalanceNote">${esc(cadenceHint(v))}</p>`:''}
     <div class="chips">${more('how_it_works','layers')}${more('highlights','shield')}
-     ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.join(' · '))):''}
-     ${frequency?tip('loop',tr('Rebalance frequency','调仓频率')+(v.rebalance_threshold==null?'':' · '+tr('threshold ','再平衡阈值 ')+percent(v.rebalance_threshold)),'chip',esc(frequency)):''}
+     ${v.tags.length?tip('flag',tr('Tags','标签'),'chip',esc(v.tags.map(tagLabel).join(' · '))):''}
      ${v.oos_start?tip('clock',metricHint('oos'),'chip',esc(v.oos_start)):''}</div>
-    <p class="aboutText" hidden></p></div>
+    <p class="aboutText" hidden></p>
+    ${feed.admin&&v.official&&v.library_path?`<p class="libraryPath muted">${tr('Strategy folder','策略目录')} <code>${esc(v.library_path)}</code></p>`:''}</div>
   ${isPublic(v)?'':`<details class="editor"><summary>${tr('Edit description','编辑策略说明')}</summary><form onsubmit="saveProfile(event,'${v.id}')">
     ${Object.entries(fields).map(([k,label],i)=>`<label>${label}<textarea rows="2" maxlength="${[500,3000,1500][i]}" name="${k}">${esc(v[k])}</textarea></label>`).join('')}
     <button class="dark">${tr('Save','保存')}</button></form></details>`}`;
@@ -109,11 +120,11 @@ async function saveProfile(event,id){
   }catch(e){toast(e.message)}
 }
 function periodTable(m){
-  const legacy=m.accounting_version==='akquant-legacy'?'<p class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</p>':'';
-  if(!m.full)return legacy+'<p>'+tr('Legacy run. Run again for the new metrics.','旧版结果，请重新回测以查看新增指标。')+'</p>';
+  const legacy=m.accounting_version!=='aqtrader-v1'?'<p class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</p>':'';
+  if(!m.full)return legacy+'<p>'+tr('Historical results.','历史结果。')+'</p>';
   const fields=performanceFields();
   return legacy+`<div class="panel periodTable"><table><thead><tr><th>${tr('Performance','指标')}</th><th>${tr('Full period','全区间')} · ${m.full.observations}${tr(' days',' 日')}</th>
-    <th>${metricLabel('oos',tr('Out of sample','样本外'))} · ${m.oos?.observations??0}${tr(' days',' 日')}</th></tr></thead>
+    <th>${metricLabel('oos',tr('Out of sample','样本外'))} · ${m.oos?m.oos.observations+tr(' days',' 日'):'—'}</th></tr></thead>
     <tbody>${Object.entries(fields).map(([key,label])=>`<tr><td>${metricLabel(key,label,m.oos?[m.full[key],m.oos[key]]:m.full[key])}</td><td>${metricText(key,m.full[key])}</td><td>${metricText(key,m.oos?.[key])}</td></tr>`).join('')}</tbody></table>
     <p class="muted">${tr('Returns after the boundary only. A dash means insufficient data or an undefined statistic.','样本外只计算分界日之后的收益。数据不足或指标无定义时显示短横线。')}</p></div>`;
 }
@@ -132,18 +143,19 @@ function windowStart(end,period){
 function liveDetail(v){
   return `<section class="live detail">
     <div class="detailTop">${iconButton('back',tr('Explore strategies','返回策略广场'),'browseMarket()')}<div class="sid">${tile(glyph(v))}
-     <div><h2 class="strategyName">${esc(v.name)}</h2>
+     <div><h2 class="strategyName">${esc(v.name)}</h2>${strategyBadges(v)}
      <small>${sourceName(v)} · v${v.revision} · ${universe(v)} ${v.profile_draft?tip('doc',tr('Draft profile, pending review','草稿资料，待组内确认')):''}</small>${v.placeholder?placeholderTag():''}</div></div>
      <div class="row actions">
-       ${iconButton('copy',tr('Make private copy','复制为私有策略'),`backendAction(()=>copyPilot('${v.id}'))`)}
+       ${v.can_copy?iconButton('copy',tr('Make private copy','复制为私有策略'),`backendAction(()=>copyPilot('${v.id}'))`):''}
        ${pickFor(v)}
-       ${iconButton('work',tr('Open in Studio','在工作台打开'),`backendAction(()=>showPilot('${v.id}',true))`)}
+       ${v.runnable?iconButton('work',v.locked&&!v.readable?tr('Run backtest','运行回测'):tr('Open in Studio','在工作台打开'),`trialAction(()=>showPilot('${v.id}',true))`):''}
        ${toolsFor(v)}
      </div></div>
+    ${!v.runnable?`<p class="warning">${tr('Legacy engine. This version is read-only.','旧引擎，不能再运行')}</p>`:''}
     ${paperForm(v)}${plainProfile(v)}${signalPanel(v.shared?.signal)}
     <p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runOutput"></div>
     ${publication(v)}${adminForm(v)}
-    ${isPublic(v)&&account?'<div id="strategyPosts" class="panel"></div>':''}
+    ${isPublic(v)&&account&&!account.guest?'<div id="strategyPosts" class="panel"></div>':''}
   </section>`;
 }
 let tracking=new AbortController(),runStarted=null,runClock;
@@ -198,6 +210,25 @@ async function submitJob(body,signal,notice){
   if(!found)throw Error(tr('Backtest not submitted. Please try again.','回测未提交成功，请重试。'));
   return found;
 }
+// Comparisons can contain five entries. Wait for our own batch before
+// admitting more, including on sites configured with fewer than three slots.
+async function runBatch(bodies,signal,notice,progress){
+  const jobs=[];
+  let batch=3;
+  while(jobs.length<bodies.length){
+    const first=jobs.length;
+    for(const body of bodies.slice(first,first+batch)){
+      try{jobs.push(await submitJob(body,signal,notice))}
+      catch(error){
+        if(error.data?.code!=='backtest_active'||jobs.length===first)throw error;
+        batch=jobs.length-first;
+        break;
+      }
+    }
+    await pollJobs(jobs.slice(first),signal,notice,progress&&(n=>progress(first+n)));
+  }
+  return jobs;
+}
 async function pollJobs(jobs,signal,notice,progress){
   for(;;){
     const states=await retryRead(()=>Promise.all(jobs.map(job=>api('/backtests/'+job.id))),signal,notice);
@@ -238,7 +269,9 @@ function resultUnavailable(box,reload){
 async function loadShared(id,serial,signal=tracking.signal){
   const path='/strategies/'+id+'/shared';
   let result;
-  try{result=await api(path)}
+  const output=$('runOutput');
+  const finish=output&&!output.childElementCount?loadingState(output,'detail'):null;
+  try{result=await api(path).finally(finish)}
   catch(error){
     if(signal.aborted)return;
     if(interrupted(error))resultUnavailable($('jobState'),()=>loadShared(id,serial,signal));
@@ -261,7 +294,7 @@ function runProgress(job){
   const label=job.status==='reconnecting'?reconnectText():stateLabel(job.status);
   const time=runStarted===null?'':`<small>${busy?'':tr('Took','用时')+' '+Math.round((Date.now()-runStarted)/1000)+'s'}</small>`;
   box.hidden=false;box.className='runProgress '+job.status;
-  box.innerHTML=busy?`<div class="bar"><strong>${label}</strong>${time}</div><progress></progress>${job.status==='reconnecting'?'':`<small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running AKQuant backtest…','AKQuant 回测计算中…')}</small>`}`
+  box.innerHTML=busy?`<div class="bar"><strong>${label}</strong>${time}</div><progress></progress>${job.status==='reconnecting'?'':`<small>${job.status==='queued'?tr('Waiting for a worker…','等待计算资源…'):tr('Running aqtrader backtest…','aqtrader 回测计算中…')}</small>`}`
    :job.status==='succeeded'?`<div class="bar"><strong>${ic('check')}${tr('Done','已完成')}</strong>${time}</div><button type="button" class="link" onclick="studioActions.panel('test')">${tr('View result','查看结果')} ${ic('arrow')}</button>`
    :`<div class="bar"><strong>${label}</strong></div><small>${esc(job.error||'')}</small>`;
   if(busy&&runStarted!==null)showElapsed(box.querySelector('.bar small'));
@@ -279,7 +312,11 @@ async function runForm(form,version,serial,compare=false){
   ws.forms.set(version.id,Object.fromEntries(fields));
   const choice=await chooseRunVersion(version);
   if(!choice||serial!==viewSerial||form.querySelector('button.dark').disabled)return;
-  if(choice==='save')return saveVersion(compare?'compare':true);
+  if(choice==='save'){
+    if(!ws.src){studioActions.panel('code');if(!await openSource())return}
+    if(serial===viewSerial)return saveVersion(compare?'compare':true);
+    return;
+  }
   const params=Object.fromEntries(Object.keys(version.limits).map(key=>[key,Number(fields.get(key))]));
   const body={params,start:fields.get('start'),end:fields.get('end'),version_id:version.version_id};
   const signal=stopTracking();
@@ -377,18 +414,18 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
   const x=i=>72+i*708/Math.max(1,curve.length-1), y=n=>24+H-(n-lo)*H/(hi-lo||1);
   const line=k=>curve.map((p,i)=>x(i)+','+y(p[k])).join(' ');
   const costs=[['trades',tr('Trades','成交笔数'),m.trades],['total_fees',tr('Fees','累计费用'),whole(m.total_fees)],['total_slippage',tr('Slippage','累计滑点')+' · '+(m.slippage_bps??0)+' bp',whole(m.total_slippage)],['initial_cash',tr('Initial cash','初始资金'),whole(m.initial_cash)],['final_value',tr('Final value','期末价值'),whole(m.final_value)],['nav',tr('Final NAV','期末净值'),m.nav.toFixed(4)]];
-  if(m.accounting_version==='fills-v1')costs.unshift(['annual_turnover',tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],['annual_trades',tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],['total_cost',tr('Total cost','成本合计'),whole(m.total_cost)],['cost_initial',tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],['cost_average',tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
+  if(['fills-v1','aqtrader-v1'].includes(m.accounting_version))costs.unshift(['annual_turnover',tr('Annual turnover','年化换手率'),percentPlain(m.annual_turnover)],['annual_trades',tr('Trades / year','年均成交笔数'),m.annual_trades?.toFixed(1)??'—'],['total_cost',tr('Total cost','成本合计'),whole(m.total_cost)],['cost_initial',tr('Cost / capital','成本占初始资金'),percentPlain(m.cost_initial)],['cost_average',tr('Cost / avg. equity','成本占平均权益'),percentPlain(m.cost_average)]);
   const kind=id.startsWith('/papers')?tr('Paper trading','模拟交易'):id.startsWith('/')?tr('Shared backtest','共享历史回测'):tr('Personal backtest','个人历史回测');
   const facts=[kind,(s.synthetic?tr('Synthetic data','合成数据'):tr('Historical daily bars','历史日线行情'))+' · '+tr('Benchmark ','基准 ')+instrument(s.benchmark),m.oos_start?tr('OOS boundary ','样本外分界 ')+m.oos_start:''].filter(Boolean).join('\n');
   const labels=performanceFields();
   if(range!=='All')Object.assign(labels,{cumulative:tr('Period return','区间收益'),benchmark_return:tr('Benchmark return','基准收益')});
   const keys=['cumulative',range==='All'?'annualized':'benchmark_return','excess','max_drawdown','sharpe'];
-  const benchmark=s.benchmark==='sh.000300'?tr('CSI 300','沪深 300'):s.names?.[s.benchmark]||s.benchmark;
+  const benchmark=s.benchmark?.startsWith('index/')?indexLabel(s.benchmark.slice(6)):s.benchmark==='sh.000300'?tr('CSI 300','沪深 300'):s.names?.[s.benchmark]||s.benchmark;
   const top=selected?`<div class="topMetrics">${keys.map(key=>`<div><small>${metricLabel(key,labels[key],selected[key],benchmark)}</small><b class="${['max_drawdown','sharpe'].includes(key)?'':signed(selected[key])}">${metricShort(key,selected[key])}</b></div>`).join('')}</div>`:'';
   $('runOutput').innerHTML=`
     <div class="report"><div class="panel chartPanel">
     <div class="factLine"><span>${kind}</span><span>${first} — ${last}</span>${s.synthetic?'<b class="warning">'+tr('Synthetic data','合成数据')+'</b>':''}${tip('info',facts)}${costTag(m)}${id.startsWith('/papers/')?'':downloadButton('run')}</div>
-    ${m.accounting_version?'':'<b class="warning">'+tr('Accounting changed. Rerun recommended.','口径已更新，建议重新运行')+'</b>'}
+    ${m.accounting_version==='aqtrader-v1'&&result.runnable!==false?'':'<b class="warning">'+tr('Legacy engine. This result is read-only.','旧引擎，不能再运行')+'</b>'}
     ${top}
     <div class="bar">
       <div class="row legend"><span><i></i>${tr('Strategy','策略')}</span><span class="base"><i></i>${instrument(s.benchmark)}</span><small id="hoverRead"></small></div>
@@ -396,7 +433,7 @@ function paintResult(id,result,range=chartRange.id===id?chartRange.range:'All'){
     </div>
     <svg id="navPlot" role="img" aria-label="${tr('Strategy and benchmark NAV','策略与基准净值')}"  viewBox="0 ${-headroom} 800 ${65+H+headroom}" style="width:100%;cursor:crosshair;display:block">
     ${[0,.25,.5,.75,1].map(r=>`<path stroke="var(--line)" d="M72 ${24+H-H*r}H780"/><text fill="currentColor" x="0" y="${24+H-H*r}" dy=".35em">${(lo+(hi-lo)*r).toFixed(2)}</text>`).join('')}
-    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${x(boundary-.5)}" text-anchor="${boundary>curve.length/2?'end':'start'}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
+    ${spans?`<rect x="${x(boundary-0.5)}" y="24" width="${780-x(boundary-0.5)}" height="${H}" fill="var(--teal)" opacity=".08"/><path class="oosMark" stroke="#cd8538" stroke-width="2" stroke-dasharray="6 4" d="M${x(boundary-0.5)} 24V${24+H}"/><text x="${x(boundary-.5)}" text-anchor="${boundary>curve.length/2?'end':'start'}" y="18" fill="currentColor">OOS · ${m.oos_start}</text>`:''}
     ${curve.length===1?`<circle cx="72" cy="${y(curve[0].nav)}" r="4" fill="var(--teal)"/><circle cx="72" cy="${y(curve[0].benchmark)}" r="4" fill="#a277e3"/>`:''}
     <defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".16"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient></defs>
     <polygon fill="url(#area)" points="72,${24+H} ${line('nav')} ${x(curve.length-1)},${24+H}"/>
@@ -501,18 +538,19 @@ async function selectDay(i){
     if(serial!==requestDay)return;
     const d=run.days.get(point.date);
     panel.classList.remove('waiting');
-    const names=run.result.snapshot.names;
+    const names={...run.result.snapshot.names,...d.names};
     const label=s=>s==='sh.000300'?tr('CSI 300 Index','沪深300指数')+' '+tip('info',tr('Simulated instrument','模拟标的，不是可交易的股票')):instrument(s,names);
-    const adjusted=tip('info',tr('Back-adjusted price','后复权价格'));
+    const proportional=run.result.snapshot.participation!=null;
+    const priceInfo=tip('info',run.result.snapshot.engine?.name==='aqtrader'?quoteHint():tr('Historical engine price in yuan','旧引擎价格，人民币'));
     const ledger=(icon,title,head,rows,empty)=>`<section><h3>${ic(icon)}${title}<span class="label">${rows.length}</span></h3>${rows.length?
       `<div class="scroll"><table><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:`<p class="none">${empty}</p>`}</section>`;
-    const symbol=tr('Instrument','标的'),quantity=tr('Quantity','数量');
+    const symbol=tr('Instrument','标的'),quantity=tr('Quantity','数量')+(proportional?' '+tip('info',proportionalHint()):'');
     const held=[...d.positions].sort((a,b)=>b.weight-a.weight),most=Math.max(.0001,...held.map(p=>p.weight));
-    panel.innerHTML=`<div class="dayGrid">${ledger('layers',tr('Holdings','持仓'),[symbol,tr('Weight','权重'),quantity,tr('Close','收盘价')+adjusted],
-      held.map(p=>[label(p.symbol),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`,Number(p.quantity).toLocaleString('en-US')+' '+(p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')),Number(p.close).toFixed(2)]),tr('No positions','空仓'))}
-      ${ledger('diff',tr('Trades','成交'),[symbol,tr('Side','方向'),quantity,tr('Price','价格')+adjusted,tr('Cost','成本')],
+    panel.innerHTML=`<div class="dayGrid">${ledger('layers',tr('Holdings','持仓'),[symbol,tr('Weight','权重'),quantity,tr('Close','收盘价')+priceInfo],
+      held.map(p=>[label(p.symbol),`<span class="weight" style="--w:${(p.weight/most*100).toFixed(1)}%">${percentPlain(p.weight)}</span>`,displayQuantity(p.quantity)+' '+(p.symbol==='sh.000300'?tr('units','份'):tr('shares','股')),Number(p.close).toFixed(2)]),tr('No positions','空仓'))}
+      ${ledger('diff',tr('Trades','成交'),[symbol,tr('Side','方向'),quantity,tr('Price','价格')+priceInfo,tr('Cost','成本')],
       d.trades.map(t=>[label(t.symbol),t.side==='buy'?'<span class="pos">'+tr('Buy','买入')+'</span>':'<span class="neg">'+tr('Sell','卖出')+'</span>',
-        t.symbol==='sh.000300'?esc(t.quantity)+tr(' units',' 份'):esc(t.lots)+tr(' lots',' 手'),Number(t.price).toFixed(2),
+        t.symbol==='sh.000300'?displayQuantity(t.quantity)+tr(' units',' 份'):displayQuantity(t.lots)+tr(' lots',' 手'),Number(t.price).toFixed(2),
         `<span data-tip="${tr('Fees','费用')} ${t.fee.toFixed(2)}\n${tr('Slippage','滑点')} ${t.slippage?.toFixed(2)??'—'}">${(t.fee+(t.slippage||0)).toFixed(2)}</span>`]),tr('No trades','无成交'))}</div>`;
     if(d.cash!=null)$('dayFacts').insertAdjacentHTML('beforeend',`<span><small>${tr('Cash','现金')}</small><b>${whole(d.cash)}</b></span>`);
   }catch(e){if(serial===requestDay){panel.classList.remove('waiting');panel.textContent=e.message}}

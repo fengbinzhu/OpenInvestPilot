@@ -1,4 +1,4 @@
-"""Validate trusted AKQuant source without executing it in the API process."""
+"""Validate aqtrader source without executing it in the API process."""
 
 import ast
 import hashlib
@@ -8,12 +8,25 @@ from pathlib import Path
 
 from oip.data import symbol
 from oip.editing import check_code
+from oip.engine.identity import identity
 
 
 def check_params(limits, params):
     if not isinstance(params, dict) or set(params) != set(limits):
         raise ValueError(f"Expected parameters: {', '.join(limits)}")
     for key, (lo, hi) in limits.items():
+        if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]{0,63}", key) or key in {
+            "symbols",
+            "universe",
+            "required_fields",
+            "factors",
+            "freq",
+            "rebalance",
+            "get_field",
+            "history_depth",
+            "warmup_bars",
+        }:
+            raise ValueError("Invalid parameter name")
         if type(params[key]) is not int or not lo <= params[key] <= hi:
             raise ValueError(f"{key} must be an integer in [{lo}, {hi}]")
 
@@ -38,6 +51,10 @@ def heading(code):
         "\n"
     )
     lines = [" ".join(line.split()) for line in lines if line.strip()]
+    market = {}
+    if "market: AShareETF" in lines[1:]:
+        market["market"] = "AShareETF"
+        lines.remove("market: AShareETF")
     stock = None
     for line in lines[1:]:
         if found := re.fullmatch(r"symbol: ?((?:[Ss][Hh]|[Ss][Zz])\.\d{6})", line):
@@ -48,6 +65,7 @@ def heading(code):
         "name": lines[0].rstrip("。.")[:60] if lines else "",
         "summary": " ".join(lines[1:])[:500],
         "symbol": stock,
+        **market,
     }
 
 
@@ -55,8 +73,7 @@ def validate_strategy(path, *, version_file=None, params_file=None):
     path = Path(path)
     code = path if path.is_file() else path / "strategy.py"
     try:
-        kind, _ = check_code(code.read_bytes().decode("utf-8"))
-        cross = kind == "cross"
+        text = code.read_bytes().decode("utf-8")
         meta = {}
         if path.is_dir():
             version_file = path / "version.json"
@@ -65,6 +82,9 @@ def validate_strategy(path, *, version_file=None, params_file=None):
             meta = json.loads(version_file.read_text("utf-8"))
             if not isinstance(meta, dict):
                 raise ValueError("Expected a version object")
+        kind, _ = check_code(text, market=meta.get("market", "AShare"))
+        meta.update(identity(text, meta))
+        cross = kind == "cross"
         if meta.get("kind", kind) != kind:
             raise ValueError("Strategy callback and kind disagree")
         pool = meta.get("pool", [])

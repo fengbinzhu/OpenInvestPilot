@@ -5,7 +5,7 @@ notes on editable markers are replaced by the rules every strategy on this site 
 
 ANALYST = "You are an expert in optimizing trading strategies. Your goal is to maximize the `combined_score` (0-100, above 50 is good)."
 
-HISTORY = "- Use the history methods the current strategy already uses. Available fields are open, high, low, close and volume."
+HISTORY = "- Use aqtrader only. Keep the current market, pool and benchmark. Use self.history for daily bars and only declared registered fields and factors. Never suggest external data, paths or future values."
 
 LARGE = f"""# Task
 Analyze the following strategies and their performance, and generate directions to aggressively EXPLOIT the successful patterns by taking a LARGE optimization step on the best strategy.

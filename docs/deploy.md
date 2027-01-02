@@ -1,23 +1,27 @@
-# Linux 部署指南 · 1.0.0-rc1
+# Linux 部署准备
 
-先完成[服务器清单](server-checklist.md)，阅读[已知限制](known-issues.md)和[验收记录](acceptance.md)。适用范围是受控试用。正式域名、证书、外部数据授权与开放范围由负责人确认。
+本次仅维护文件，未在服务器启动 Docker 或正式部署。先完成[服务器检查表](server-checklist.md)。Windows 可作为浏览器客户端，不能直接运行当前的 Linux 原生回测。旧引擎的部署配置不再适用。
 
-本地用 Docker Desktop 的 Linux 容器验证了下述 Compose 组合、升级、服务和转储流程。**本页 Bash 函数、`/srv` 路径、正式 80/443、密码生成、管理员交互、旧卷改权和定时任务是服务器示例，未在目标主机执行**。实际本地命令见验收记录。不要将 `deploy/acceptance.yml` 用于生产。
+## 平台、文件和挂载
 
-## 准备
+计算镜像包含 libseccomp2，宿主内核须支持 Landlock 和 seccomp 线程同步。若系统调用隔离失败，计算任务会终止。镜像基于 `python:3.13-slim-trixie`，目标 `linux/amd64`。两份原生库的 ELF 版本依赖上限分别为 GLIBC 2.30 和 2.34，镜像显式安装 `libgcc-s1` 与时区数据。必须在目标主机验证原生导入、文件权限和 Landlock。不要把引擎、行情或策略私有材料放入镜像构建上下文。
 
-使用 Docker Engine 和 Compose v2，需支持卷的 `subpath`、`!reset` 和 `!override`。本地验证版本为 28.3.3 和 2.39.2。检查镜像源、时钟、磁盘、网络和 Docker 权限，只向获准访问者开放 80/443。为 4 GiB、2 核的 worker 另留数据库、应用和系统资源。
-
-| 位置 | 内容和权限 |
+| 路径 | 用途 |
 | --- | --- |
-| `/srv/oip/app` | 审核后的代码，在此执行命令 |
-| `/srv/oip/service.env` | 仅部署人可读。配置项、默认值及来源见[清单](server-checklist.md) |
-| `/srv/oip/market` | 完整行情，UID 10001 只读，见[数据接口](strategy-interface.md) |
-| `/srv/oip/private` | 经审核的外部策略及资料，仅导入时只读挂载 |
-| `/srv/oip/certs` | fullchain.pem 和 privkey.pem，私钥仅部署人及 nginx 用户可读 |
-| `/srv/oip/backup`、`/srv/oip/keys` | UID 10001 可写的备份暂存区和单独保管的只读密钥。不要将两者一起归档 |
+| `/pan1/web/OpenInvestPilot` | 公开仓库，构建上下文由白名单限制 |
+| `/pan1/web/service.env` | 受限服务配置，权限 600，不写入版本库 |
+| `/pan1/web/engine/<内容哈希>` | 挂载选定版本到同名哈希目录。只读，缺少或损坏时拒绝启动 |
+| `/pan1/{AShare,AShareETF}/data/cache`、两份 `data/raw/trade_calendar.csv`、`AShare/data/raw/stock_basic.csv` 和 `AShareETF/data/raw/etf_basic.csv` | 六个独立的只读挂载。缺少名称文件时，可在 `/pan1/web` 内准备只有 `symbol,name` 表头的 CSV，按需用 `OIP_STOCK_BASIC_CSV` 或 `OIP_ETF_BASIC_CSV` 指定主机路径。不要在行情目录创建文件。禁止把整个数据根或采集代码交给计算进程 |
+| `/pan1/{AShare,AShareETF}/strategy/library` | 只有一次性 `migrate` 服务以只读方式取得。其他服务没有原始库挂载 |
+| `/pan1/web/stacks/<项目名>/database` | 自带 MySQL 的专用数据目录 |
+| 同项目下 `strategies` | 版本文件、各版本 `runs` 结果、`media` 上传和自我进化中间文件，须与数据库一起备份 |
+| 同项目下 `backups` | 定时备份进程写入 `automatic/`，恢复时按需只读挂载，密钥分开保存 |
+| 同项目下 `logs`、`workerlogs`、`cache`、`charts` | 服务日志、计算日志和可再生的缓存。临时目录为各服务私有内存盘 |
+| 同项目下 `inbox`、`outbox` | 独占交接槽，调度端只写入本次版本，交回结果或取消时清除输入，下次计算前清除上一份输出 |
 
-自带 MySQL 使用 database 卷。strategies 卷含源码、运行结果、论坛附件和自进化文件，须与数据库同时备份。cache 可重建，logs、workerlogs 保存日志，inbox、outbox 只做任务交接。离线工具在 logs 卷暂存数据，空间要求见[运维手册](operations.md)。固定项目名并记录对应卷。
+先在主机上准备上述空目录并分配最小权限。应用使用 UID/GID 10001，数据库目录由镜像的 mysql 用户独占。静态文件须对 nginx 用户可读，行情、预组装引擎和相应日历对计算服务只读。不要递归改变原始目录的权限。计算服务无网、无数据库凭据、无完整策略卷。管理 API 与调度进程为受信组件，不在这些进程运行用户策略。
+
+`/pan1/web` 应在数据盘上。若将来使用 Docker，还应提前确认 Docker 的镜像、构建缓存和容器日志存储位置，避免系统盘写满。不要在行情更新时间段启动全量计算。
 
 ## 两种数据库方式
 
@@ -25,12 +29,14 @@
 
 | 使用者 | 默认账号 | 专用库权限 |
 | --- | --- | --- |
-| migrate（Alembic 升级、初始模板） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
+| migrate（Alembic 升级、官方目录登记） | oip_migrate | SELECT、INSERT、UPDATE、DELETE、CREATE、ALTER、DROP、INDEX、REFERENCES |
 | API、queue、daily、evolve、mail 及逻辑导入导出 | oip | SELECT、INSERT、UPDATE、DELETE |
 
-自带服务只挂在 internal 网络。六个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
+自带服务只挂在 internal 网络。七个客户端只读挂载数据库卷的 `ca.pem` 单个文件，TLS 仅信任本卷生成的 CA。[MySQL 自动证书](https://dev.mysql.com/doc/refman/8.4/en/creating-ssl-rsa-files-using-mysql.html)没有 Compose 服务名，故此模式只校验该专用 CA。老卷缺少该文件时请先由 DBA 修复证书配置。不要向应用挂载整个数据库卷。
 
-**独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，六个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
+**独立 MySQL**。叠加 `deploy/external-mysql.yml`，自带 mysql 服务及其启动依赖被移除，七个数据库客户端接入 db_out 网络，worker 保持 `network_mode: none`。由 DBA 准备专用库、账号和可验证的服务端证书，启动前等数据库就绪。填写 `OIP_DB_HOST`、端口、库名、两个用户名和对应的 `MYSQL_PASSWORD`、`MYSQL_MIGRATE_PASSWORD`。外部模式不需要 root 密码。密码原样放入 Compose 环境文件，含 `$`、`#` 或空格时使用单引号，按 Compose 语法转义其中的单引号。连接由 SQLAlchemy 分字段构造，无需 URL 编码。
+
+生产叠加文件默认启动 `backup`，使用应用库权限和独立的单连接池。常驻客户端上限为 API 两进程、queue、daily、evolve 和 mail 六个常规池各 15，加备份 1，共 91。与迁移进程重叠时上限 106，未计其他业务与人工工具。首次启动前按[备份与恢复](operations.md#备份与恢复)准备只读密钥 `/pan1/web/keys/backup.key` 和可写备份目录。策略卷只读挂载，密钥只挂给备份进程。开发和隔离验收默认不启动该进程。
 
 默认 `OIP_DB_TLS=verify_identity`，同时验证证书链与主机名。系统信任的证书可留空 `OIP_DB_CA_FILE`，私有 CA 填主机上可读的 PEM 文件绝对路径，容器内只读。生产模式拒绝未验证的外部连接，包括 migrate。仅在隔离开发环境可显式设为 `disabled`。外部 MySQL 也应强制加密并限制客户端来源。
 
@@ -59,65 +65,64 @@ SHOW GRANTS FOR 'oip_migrate'@'%';
 
 ## 构建和首启
 
-以下为自带库首次配置示例。已有环境不能重新生成数据库密码。保持受限环境文件在仓库外。发布新版本时换用新镜像标签并更新提交号，保留旧标签供回退。
+先在受控环境执行[组装与核验](dev-setup.md)。在独立配置中设置 `OIP_ENGINE_HASH` 为引擎路径最后的 64 位目录名。不要把 `OIP_ENGINE_DIR` 当作主机整棵引擎仓库来挂载。迁移程序会完成 Alembic 升级和官方库的幂等登记。升级已有项目务必先停写、备份、核实权限及迁移版本。
+
+在服务配置中单独注入业务、迁移、数据库初始化和会话所需的不同凭据。启用 HTTPS 时设置 `OIP_COOKIE_SECURE=1` 与 `OIP_CERT_DIR`。AI、邮箱、验证及登录服务可保持关闭。禁止把带有实际值的 Compose 渲染结果保存或贴到工单。
+
+访客免注册体验由 API 环境变量 `OIP_GUEST_ENABLED` 控制。默认为 `0`，仅专用预览环境设为 `1`。变更后重启 API，检查 `GET /api/daily` 的 `guest_enabled`。关闭时 `POST /api/auth/guest` 返回 404，已有访客身份也不能用于受限操作。浏览公开策略不需要登录，模拟投资和运行回测先弹出登录框。开启后可在当前浏览器体验 30 天。
+
+以下是以后经批准部署时使用的命令示例。自带库需支持卷内单文件 subpath。外部库在基础配置之后叠加 `-f deploy/external-mysql.yml`。生产覆盖文件的主机端口也仅绑定到回环地址。
 
 ```bash
-cd /srv/oip/app
-umask 077
-test ! -e /srv/oip/service.env && cat > /srv/oip/service.env <<EOF
-MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)
-MYSQL_PASSWORD=$(openssl rand -hex 32)
-MYSQL_MIGRATE_PASSWORD=$(openssl rand -hex 32)
-OIP_SECRET_KEY=$(openssl rand -hex 32)
-OIP_ENV=production
-OIP_COOKIE_SECURE=1
-OIP_SHA=$(git rev-parse HEAD)
-OIP_IMAGE=oip-release:$(git rev-parse --short HEAD)
-OIP_DATA_DIR=/srv/oip/market
-OIP_CERT_DIR=/srv/oip/certs
-EOF
-dc() { docker compose -p oip --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
-# 使用外部库时，改用下面的函数并配置外部库字段。
-# dc() { docker compose -p oip --env-file /srv/oip/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml "$@"; }
-dc config -q
+cd /pan1/web/OpenInvestPilot
+dc() { docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/production.yml "$@"; }
+dc config --quiet
 dc build api
-dc up -d --wait mysql  # 外部库跳过
-dc run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini upgrade head
-dc run --rm --no-deps -T migrate python -m alembic -c backend/alembic.ini check
-```
-
-**迁移或恢复时在此停下**，按[运维手册](operations.md)使用未 seed 的空库和空策略卷。新安装或核对通过后再执行下述操作。不要打印完整 Compose 配置或容器环境。
-
-```bash
+dc up -d --wait mysql
+dc run --rm --no-deps -T migrate python scripts/seed_official.py --check
 dc up -d --wait
-dc ps -a
-dc run --rm --no-deps api python -m oip.admin local_operator --create
 dc exec -T daily python -m oip.daily run
+dc ps -a
 ```
 
-migrate 自动升级并登记内置模板，正常退出码为 0。自带库有八个常驻服务，外部库有七个，均应 healthy。已有用户授权去掉 `--create`，撤销用 `--revoke`。核对 `/api/health`、`/api/daily` 和 `/api/version` 的有效日、待补日期和提交号，检查 HTTPS 跳转与 Cookie。对照[账号和登录](sign-in.md)及 [AI 对话](ai-chat.md)按需启用服务。
+自带 MySQL 的 CA 由数据库首次启动生成，首次使用前须执行 `dc up -d --wait mysql`，再启动依赖它的检查或迁移。若要导入旧库，按[运维手册](operations.md)单独建表并导入，完成核对前不能 seed。验收覆盖文件 `deploy/acceptance.yml` 仅用于独立测试项目，替换全部真实市场与原始库挂载，使用显式的合成样例登记。
 
 ### 邮件和人机验证
 
-未设置 `OIP_MAIL_HOST` 时保留用户名注册。开通前在发信服务商验证发件域名，按服务商提供的记录配置 SPF、DKIM 和 DMARC，检查发件域对齐。先用受控邮箱验证收件、垃圾邮件分类和邮件原文中的认证结果，确认服务商会给[一键退订的两个邮件头](https://www.rfc-editor.org/rfc/rfc8058.html)签 DKIM。参考[邮件发件人指南](https://support.google.com/a/answer/81126?hl=zh-Hans)。
+所有环境未配置邮件时均显示“注册暂未开放”，已有用户仍能登录。生产环境不得开启 `OIP_TEST_USERNAME_REGISTRATION`，否则服务拒绝启动。该开关只供隔离的合成测试建号。开通前在发信服务商验证发件域名，按服务商提供的记录配置 SPF、DKIM 和 DMARC，检查发件域对齐。先用受控邮箱验证收件、垃圾邮件分类和邮件原文中的认证结果，确认服务商会给[一键退订的两个邮件头](https://www.rfc-editor.org/rfc/rfc8058.html)签 DKIM。参考[邮件发件人指南](https://support.google.com/a/answer/81126?hl=zh-Hans)。
+
+#### Gmail 发信
+
+- **Google Workspace**　使用组织域下已开通 Gmail 的完整发件地址。先确认管理员允许两步验证和应用专用密码。域名的邮件记录不能替代账号授权。请管理员核对自有域的 SPF、DKIM 和 DMARC，发信后检查邮件原文的认证结果。
+- **个人 Gmail**　使用实际的个人 Gmail 完整地址。请在该账号启用两步验证并创建应用专用密码。个人 Gmail 不需要配置网站域名的邮件记录。
+
+两种方式使用相同的 [Gmail SMTP 服务器](https://support.google.com/a/answer/176600?hl=en) 和 [应用专用密码](https://support.google.com/accounts/answer/185833?hl=zh-Hans)。在 `/pan1/web/service.env` 填写下列七项，`OIP_MAIL_FROM` 和 `OIP_MAIL_USER` 必须为同一个完整地址。应用内每日限额先用 400，提供商还可能另设额度。
 
 ```dotenv
-OIP_PUBLIC_URL=https://openinvestpilot.ai
-OIP_MAIL_HOST=smtp.example.net
+OIP_MAIL_HOST=smtp.gmail.com
 OIP_MAIL_PORT=587
 OIP_MAIL_SECURITY=starttls
-OIP_MAIL_FROM=no-reply@openinvestpilot.ai
-OIP_MAIL_DAILY=500
+OIP_MAIL_USER=
+OIP_MAIL_FROM=
+OIP_MAIL_PASSWORD=
+OIP_MAIL_DAILY=400
 ```
 
-另在受限配置里同时填写 `OIP_MAIL_USER`、`OIP_MAIL_PASSWORD`，无认证中继可同时留空。API 和 mail 要能出站访问服务商的 SMTP 端口，通常为 587（`starttls`）或 465（`ssl`），两种方式都验证证书和主机名。生产仅允许本机回环地址用 `none`。日限额按 UTC 统计。调整发信配置后重新创建 api、mail 和 daily，再重启 nginx。
+换仓邮件包含重试，每日最多使用 `OIP_MAIL_DAILY` 的 70%，例如总额 400 时上限为 280。达到上限自动顺延，验证码和安全邮件仍按总剩余额度发送。
+
+两个配置文件应为文件所有者私有的普通文件，权限 `600`。含空格、`$`、`#` 等字符的值使用单引号包围，值内的单引号写成 `\'`。不要用 shell 加载配置。工具使用 `check-env.py` 的解析器，只选取需要的字段。试发脚本通过终端隐藏输入收件人，凭据和收件人不会出现在命令行中，不访问数据库，也不消耗应用内配额。
 
 ```bash
-dc up -d --no-deps --force-recreate api mail daily
-dc restart nginx
-read -r -p '测试收件地址 ' recipient
-dc exec -T mail python -m oip.mail --test "${recipient:?必须填写收件人}" --lang zh
+cd /pan1/web
+tools/test-mail.sh
+# 确认收信后，由配置文件所有者执行
+tools/sync-preview-mail.sh
+tools/test-mail.sh preview-mail.env
+./preview-stop.sh
+./preview-start.sh
 ```
+
+预览 API 启动时，`ai_tools.py preview-api` 先加载预览模型配置，再调用 `/pan1/web/venv/bin/python -IB /pan1/web/tools/mail_tools.py preview-api`。邮件工具只读取可选的 `/pan1/web/preview-mail.env` 中的 `OIP_MAIL_*` 与 `OIP_TURNSTILE_*`。文件缺失或模板为空时不启用邮件。主机工具由仓库 `deploy/host/` 安装到 `/pan1/web/tools/`，空模板为 `/pan1/web/preview-mail.env.example`。同步只覆盖七个邮件项，保留预览专用的 Turnstile 配置。没有从正式配置复制数据库、会话、Turnstile 或其他字段。任一邮件项缺失时原预览文件保持不变。重启后在预览登录框中点“注册”，收取验证码，设置密码和可选昵称，再用邮箱登录。
 
 试发命令只确认 SMTP 接收，还需检查实际送达。收件服务商的一键退订要能访问公开 HTTPS 的 `/api/mail/unsubscribe`。仅此 POST 可省略 `X-OIP`。人机验证另在 Cloudflare 登记站点主机名，按[登录设置](sign-in.md)同时填写两项密钥，允许 API 和浏览器出站访问 HTTPS 443。
 
@@ -127,27 +132,99 @@ dc exec -T mail python -m oip.mail --test "${recipient:?必须填写收件人}" 
 
 本地服务和两份 nginx 配置均以 `font/woff2` 提供字体。带内容哈希的 WOFF2 使用 `Cache-Control: public, max-age=31536000, immutable`。`fonts.css`、其他网页文件和首页使用 `no-cache`，每次访问都要校验。检查 HTTP 或 HTTPS 响应时确认 `X-Content-Type-Options: nosniff` 仍在。
 
-## 先检查再导入
+## 资源和隔离
 
-默认发现方式沿用 `time/*.py`、`cross/*.py`、根目录 Python 文件、一级子目录的 `strategy.py` 和父目录 `strategy_*.py`。父目录也要受信任。可用 `OIP_PROFILE_DIR` 另给同名 JSON 资料。`--check` 只读静态校验，不连接数据库，不安装、不执行策略。逐项列出 OK、SKIP 及原因、ERROR 与行号。没有有效策略或存在错误时返回非零。
+实测全市场单个计算进程的 RSS 约 3.6 GiB，双任务合计峰值约 6.9 GiB。旧的 4 GiB 服务上限只为解释器、文件映射、输出和监控留下很少余量。Linux 子进程默认 RSS 4,608 MiB，另设 6,912 MiB 虚拟地址空间上限。服务设置按 14 GiB 无交换空间的主机估算，实际容器仍需压测。
 
-服务器布局不同时把 JSON 清单放在仓库外，例如 `/srv/oip/private/import.json`。文件、资料和可选参数路径都相对 `--source`，只处理列出的文件。拒绝绝对路径、上级路径、越界链接和重复 id 或代码文件。
+| 服务 | 内存上限 MiB |
+| --- | ---: |
+| 单槽禁网 worker | 5,632 |
+| API，默认两个进程 | 1,792 |
+| daily | 1,536 |
+| MySQL | 1,408 |
+| queue | 768 |
+| evolve | 640 |
+| mail | 256 |
+| backup | 512 |
+| nginx | 192 |
+| 一次性 migrate | 896 |
 
-```json
-[{"id":"stable-key","file":"team/a/main.py","profile":"notes/a.json","version":"meta/a.json","params":"inputs/a.json"}]
+生产常驻合计 12,736 MiB（含自带数据库）。不要水平扩容同一个交接槽。daily 持续轮询双市场清单，每个交易日上海时间 19:30 起允许发布当天结果，跨午夜、休市日继续补齐漏日，详见[盘后更新](daily.md)。首次初始化手动发布最新可用日。队列、每日发布和进化都经 `OIP_DISPATCH=offline` 交给同一个受限计算服务。
+
+交接期间调度端持有文件锁。超时或取消时移除请求文件，计算服务检查到请求消失就终止子进程。上一进程退出前不可复用输入目录。锁定策略的结果文件不记录参数值。
+
+验收只在一次性环境进行。正式开放前应在目标容器和内核上完成隔离测试，包括只读挂载、禁止访问相邻版本、清除遗留输入、拒绝联网、超时、取消与资源限制。Landlock 缺失时应拒绝计算，不能通过移除限制来绕过。仍须评审容器边界、系统调用限制、备份恢复与对外访问政策。
+
+
+### 官方策略目录
+
+迁移容器按宿主机原路径只读挂载两份策略库。初始化与
+`python scripts/seed_official.py --refresh-oos` 通过校验后的真实目录自动记录官方版本的来源文件夹。
+更新已有部署时先执行数据库迁移，再在迁移容器中执行该命令，刷新目录、默认说明及样本外指标。
+管理员可在详情页查看目录。普通用户、访客和未登录请求均不返回该字段。私有副本不继承目录。
+
+
+### 行情图表
+
+- 仅 `daily` 读取 A 股与 A股ETF 的 `raw/adjust_factor`，只读挂载。缓存、交易日历和证券名称表仍为只读。为每个项目准备 `/pan1/web/stacks/<项目名>/charts`，目录归容器 UID/GID 10001 所有，权限 700。新建环境的主机准备脚本会创建该目录。已有环境在升级前补齐。
+- `OIP_CHART_DIR=/charts` 是独立的可再生目录，`daily` 可写，`api` 只读。计算工作进程和备份不挂载。不要将该目录加入数据库、策略或上传内容的备份。合成验收环境关闭真实行情目录。
+- 先完成当日策略发布，按数据库已发布日期建图表。自动构建会避开北京时间 18:20–19:25，在下次轮询时补齐。手动构建也请避开该时段。使用当前环境的 Compose 命令前缀 `dc`，在正常发布后可运行 `dc run --rm --no-deps daily python -m oip.charts.build`。后续由 19:30 的发布流程在策略事务完成并释放锁后增量追加。失败保持旧版，下一轮 watch 重试。
+- 首次构建和增量文件按标的索引。新文件逐块做 SHA-256 校验，旧文件的文件号或时间戳有变化时重新核对摘要。双市场全部写完并校验后原子切换 `CURRENT`，前一版本保留。`dc run --rm --no-deps daily python -m oip.charts.build --verify` 核对全部文件摘要。修复上游历史、变更列顺序或恢复数据库后，可用 `--rebuild` 重建。预留空间同时容纳新旧数据。
+- `GET /api/health` 中 `charts.status` 为 `ready`、`behind` 或 `unavailable`，`charts.asof` 是可读快照日期。图表单独降级，基础站点与策略仍可用。未完成发布的日期不会返回。网络接入仅有本站的 `/api/markets` 与 `/api/markets/{symbol}/bars`。页面按需加载本地 Lightweight Charts 5.4.0，许可与校验值位于 `web/vendor/lightweight-charts-5.4.0/`。
+
+
+#### 行情概览和相关策略
+
+- 两份 `data/cache` 只读挂载已包含日线估值、股本、基金、量比、分钟成交额和申万行业。跟踪指数取自原有只读 `etf_basic.csv`。无需添加数据卷。`daily` 在行情卷的 `overview/` 与 `related/` 内写入校验过的快照，`api` 仍然只读。两处都能重建，无需备份。
+- 已有图表的环境在首次更新后运行下列命令。使用和本站相同的 `daily` 环境，避开北京时间 18:20–19:25。默认只为数据库已发布的交易日补齐缺少的文件。相同交易日不会重新生成已有 K 线。例行更新由 `daily watch` 在策略发布并释放任务锁后执行。数据源在同一天更正估值或行业时，可给第一条命令加 `--refresh-overview`。
+
+```sh
+python -m oip.charts.build
+python -m oip.charts.build --verify
 ```
 
-仅 `id`、`file` 必填。稳定 id 用来生成项目编号。切换旧布局时用原文件相对于源目录父级的路径作为 id，分隔符用 `/`。同一项目相同输入重复导入复用版本，代码和参数等输入变化创建新版本。确定名称可写入版本文件的 name。确认资料公开范围、样本外起点和代码可见性后再导入。以下 Linux 挂载示例未在目标主机执行，使用默认布局时去掉 `--manifest`。
+- `overview/` 以交易日和行情版本为准。分钟成交额保留最近五个交易日，并为上一版保留回退数据。价格、成交量与成交额的口径不同，均价在各交易日独立累计，再按当日与已发布日的复权因子换算。停牌时概览保留最近一次成交日的数据。
+- `related/` 按公开结果版本建立证券索引，只保留仓位、成交日期和方向。新增社区发布由守护进程在下一轮检查补齐，日内已有结果无需重新读成交文件。撤回、删除和隐藏立即通过数据库权限检查生效，命中缓存同样检查。相关策略加载失败时 K 线仍可用。下一次检查会重试失败的生成步骤。
 
-```bash
-official() { dc run --rm --no-deps -T -v /srv/oip/private:/import:ro -e OIP_OFFICIAL_DIR=/import/source api python scripts/seed_official.py --source /import/source --manifest /import/import.json "$@"; }
-official --check
-official
-dc exec -T daily python -m oip.daily run
+### 公开审核页面
+
+首页 `/` 的用途和隐私链接、隐私说明 `/privacy` 及使用条款 `/terms` 无需登录，关闭脚本也能阅读。两份正文维护在 `web/privacy.html` 和 `web/terms.html`，每份都有中英文。站内旧链接 `/#Privacy` 与 `/#Terms` 读取同一份 HTML。修改正文后请按 `web/fonts/README.md` 更新中文字体。
+
+正式站启用后，可在 Google 登录审核中分别填写 `https://openinvestpilot.ai/`、`https://openinvestpilot.ai/privacy` 和 `https://openinvestpilot.ai/terms`。请用未登录浏览器关闭 JavaScript 检查页面，并核对反向代理返回 HTML 正文和 HTTP 200。Google 登录请求 `openid email`，不申请 `profile` 或 Gmail 邮件访问权限。配置审核时核对[邮箱关联规则](sign-in.md#google-邮箱与已有账号)。
+
+
+## 模型服务与预览
+
+平台服务使用 `OIP_AI_URL`、`OIP_AI_KEY` 和 `OIP_AI_MODEL`。三项一起留空可关闭平台服务。生产配置只接受 HTTPS。默认模型需在可选列表中，旧配置不加 `OIP_AI_MODELS` 仍只提供原默认模型。配置两个平台模型时，保留已有平台地址和密钥，在受限配置中设置以下非敏感字段。
+
+```dotenv
+OIP_AI_MODEL=glm-5.3-flash
+OIP_AI_MODELS=glm-5.3-flash,qwen4:35b
+OIP_AI_CREDITS_ENABLED=0
+OIP_AI_INITIAL_CREDITS=2000
+OIP_AI_TOKENS_PER_CREDIT=10
+OIP_AI_SITE_DAILY=0
 ```
 
-## 盘后与隔离
+额度保持关闭，待数值确认后再启用。关闭时 `OIP_AI_DAILY` 和 `OIP_EVOLVE_DAILY` 分别控制每人 24 小时消息和进化次数。全站每日上限与额度开关相互独立，`0` 表示不限。API 和进化服务需使用相同的模型配置。Compose 只向这两项服务提供模型凭据。策略计算进程不接收这些变量。服务切换前在备份副本检查迁移，详见[备份与恢复](operations.md#备份与恢复)。
 
-daily 默认 watch，行情完整交付后自动处理，生产留空 OIP_ASOF。若改用主机定时任务，停用 watch，按服务器时区执行 `dc run --rm --no-deps daily python -m oip.daily run`，确保 queue 和 worker 在线。
+个人模型需要独立的 `OIP_AI_VAULT_KEY`，使用随机生成的 32 字节主密钥，按 Base64URL 或 64 位十六进制编码保存。此项留空时仅关闭个人连接。不可复用会话或平台密钥。主密钥与数据库、备份包分开托管，丢失后用户必须重新填写个人密钥或重新授权。不要把配置文件加入策略备份，不要打印 Compose 的完整解析结果。
 
-queue、daily、evolve 通过 inbox 交给单槽 worker。worker 以 UID 10001 运行，禁网、只读根目录，只读挂载行情与 inbox，可写缓存、独立日志和 outbox。它不挂载密钥、数据库、策略总目录或 Docker 套接字。不要扩容共用同一交接卷的 worker。API 和 evolve 需要访问获准使用的模型服务。mail 连接 private 和 front，只读挂载自带库 CA 并写独立日志文件。daily 不直接发信。生产出口按主机防火墙策略限制。
+开放个人连接需允许 API 和进化服务出站 HTTPS 443。固定服务商包括 OpenAI、OpenRouter、Anthropic 和 Kimi 的两个独立站点。自定义接口只允许已验证的公网 HTTPS 地址。应在出站防火墙继续禁止访问本机、内网和云元数据服务。OpenRouter 授权使用 `OIP_PUBLIC_URL` 拼接 `/api/ai/openrouter/callback`，入口域名必须与外部访问域名一致。回调只处理模型授权，不能登录网站。保持访问日志只记录路径，不记录查询串、请求体或授权头。
+
+### 主机工具
+
+从审查过的版本安装 `deploy/host/check-env.py`、`deploy/host/ai_tools.py`、`deploy/host/generate-ai-vault.sh`、`deploy/host/sync-preview-ai.sh` 和 `deploy/host/preview-service.sh` 到 `/pan1/web/tools/`。同时将 `backend/oip/ai/settings.py` 复制为 `/pan1/web/tools/ai_settings.py`，使主机检查器与运行时使用同一套规则。现有的邮件工具仍需保留。
+
+以下命令由配置持有人在停止编辑正式配置后按需执行。两份配置文件必须归当前用户所有且权限为 `600`。检查器和工具不执行配置文本，含 `$`、`#` 或单引号的值按邮件配置章节所述规则引用。生成工具只补空缺的主密钥，已有非空值绝不覆盖。同步工具只读取允许的模型项，首次生成预览专用的独立主密钥，后续保留。平台三项不完整、已有文件权限错误或主密钥相同时停止同步。
+
+```sh
+cd /pan1/web
+./tools/generate-ai-vault.sh
+./tools/check-env.py
+./tools/sync-preview-ai.sh
+./preview-stop.sh
+./preview-start.sh
+```
+
+预览 API 和本地进化工作进程分别运行 `ai_tools.py preview-api` 与 `ai_tools.py preview-worker`。两者只读取 `/pan1/web/preview-ai.env`，文件不存在时清空继承的模型变量，正常启动并关闭 AI。同步后，平台调用会使用同一上游服务的配额，预览的数据库计数独立。重启后使用注册账号在账户的“模型”页确认选择，参见[模型配置与计费](ai-chat.md#配置)。

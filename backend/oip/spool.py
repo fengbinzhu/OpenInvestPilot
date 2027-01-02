@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 from oip.errors import clean
 from oip.isolation import environment
@@ -32,68 +32,86 @@ RESULTS = (
 log = logging.getLogger(__name__)
 
 
-def dispatch(args, timeout):
+def dispatch(args, timeout, cancelled=None):
     """Stage just one immutable version. Hold the lock until its result is consumed."""
     token = uuid4().hex
     source = Path(args["path"])
     request = IN / "request.json"
-    with FileLock(str(IN / ".lock"), timeout=timeout + 30):
+    until = time.monotonic() + timeout + 5
+
+    def check():
+        if (cancelled and cancelled.is_set()) or time.monotonic() > until:
+            raise TimeoutError
+
+    lock = FileLock(str(IN / ".lock"))
+    while True:
+        check()
+        try:
+            lock.acquire(timeout=0.1)
+            break
+        except Timeout:
+            continue
+    tmp = IN / "request.tmp"
+    try:
+        # Do not let a new job reuse the slot until the old process has exited.
         request.unlink(missing_ok=True)
-        # Wait until an interrupted request is no longer using the slot.
-        until = time.monotonic() + timeout + 10
         while (OUT / "busy").exists():
-            if time.monotonic() > until:
-                raise TimeoutError
+            check()
             time.sleep(0.1)
+        check()
         for name in INPUTS:
             (IN / name).unlink(missing_ok=True)
             if (source / name).is_file():
+                if (source / name).is_symlink():
+                    raise ValueError("Strategy version changed")
                 shutil.copyfile(source / name, IN / name)
         data = dict(args, path=str(IN), job_id=token)
-        tmp = IN / "request.tmp"
         tmp.write_text(
             json.dumps({"args": data, "timeout": timeout, "id": args["job_id"]})
         )
         tmp.replace(request)
-        try:
-            while time.monotonic() <= until:
-                try:
-                    response = json.loads((OUT / "status").read_text())
-                except FileNotFoundError:
-                    time.sleep(0.1)
-                    continue
-                if response["token"] != token:
-                    time.sleep(0.1)
-                    continue
-                if response["error"]:
-                    if response["error"] == "timeout":
-                        raise TimeoutError
-                    raise ValueError(clean(response["error"]))
-                folder = source / "runs" / args["job_id"]
-                # The strategy may have been erased during the run. Leave it that way.
-                try:
-                    folder.parent.mkdir(exist_ok=True)
-                except FileNotFoundError:
-                    raise ValueError("Strategy removed") from None
-                folder.mkdir()
-                for name in (
-                    *RESULTS,
-                    *(("ledger.json",) if args.get("daily") else ()),
+        while True:
+            check()
+            try:
+                response = json.loads((OUT / "status").read_text())
+            except FileNotFoundError:
+                time.sleep(0.1)
+                continue
+            if response["token"] != token:
+                time.sleep(0.1)
+                continue
+            if response["error"]:
+                if response["error"] == "timeout":
+                    raise TimeoutError
+                raise ValueError(clean(response["error"]))
+            folder = source / "runs" / args["job_id"]
+            # The strategy may have been erased during the run. Leave it that way.
+            try:
+                folder.parent.mkdir(exist_ok=True)
+            except FileNotFoundError:
+                raise ValueError("Strategy removed") from None
+            folder.mkdir()
+            for name in (
+                *RESULTS,
+                *(("ledger.json",) if args.get("daily") else ()),
+            ):
+                path = OUT / "runs" / token / name
+                if (
+                    not path.resolve().is_relative_to(OUT.resolve())
+                    or not path.is_file()
+                    or path.is_symlink()
                 ):
-                    path = OUT / "runs" / token / name
-                    if (
-                        not path.resolve().is_relative_to(OUT.resolve())
-                        or not path.is_file()
-                        or path.is_symlink()
-                    ):
-                        raise ValueError("EngineError")
-                    shutil.copyfile(path, folder / name)
-                return
-            raise TimeoutError
-        finally:
+                    raise ValueError("EngineError")
+                shutil.copyfile(path, folder / name)
+            return
+    finally:
+        try:
             request.unlink(missing_ok=True)
+            tmp.unlink(missing_ok=True)
             for name in INPUTS:
                 (IN / name).unlink(missing_ok=True)
+        finally:
+            lock.release()
 
 
 def compute(job):
@@ -105,24 +123,43 @@ def compute(job):
     error = None
     try:
         with TemporaryDirectory(prefix="oip-job-") as cwd:
-            result = subprocess.run(
+            # The scheduler removes the request upon cancellation. The busy
+            # marker prevents a different request from replacing it meanwhile.
+            timeout = min(job["timeout"], float(os.environ["OIP_TIMEOUT"]))
+            deadline = time.monotonic() + timeout
+            with subprocess.Popen(
                 [sys.executable, "-m", "oip.worker", "--child"],
-                input=json.dumps(args).encode(),
+                stdin=subprocess.PIPE,
                 env=environment(),
                 cwd=cwd,
-                timeout=min(job["timeout"], float(os.environ["OIP_TIMEOUT"])),
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
-                check=False,
-            )
+            ) as result:
+                payload = json.dumps(args).encode()
+                try:
+                    while True:
+                        left = deadline - time.monotonic()
+                        if left <= 0 or not (IN / "request.json").is_file():
+                            raise subprocess.TimeoutExpired(result.args, timeout)
+                        try:
+                            result.communicate(payload, timeout=min(0.2, left))
+                            break
+                        except subprocess.TimeoutExpired:
+                            payload = None  # communicate resumes the original write
+                finally:
+                    if result.poll() is None:
+                        result.kill()
+                        result.wait()
         if result.returncode:
             log.error(
-                "%s",
-                result.stderr.decode(errors="replace")[-12000:],
+                "Calculation exited with status %d",
+                result.returncode,
                 extra={"job": job["id"]},
             )
             path = output / token / "error.txt"
             error = clean(path.read_text()) if path.is_file() else "EngineError"
+            if result.returncode == 86:
+                error = "Backtest memory limit exceeded"
     except subprocess.TimeoutExpired:
         error = "timeout"
     except Exception:

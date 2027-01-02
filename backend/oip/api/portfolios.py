@@ -5,16 +5,21 @@ import hashlib
 import json
 import os
 from collections import OrderedDict
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from connexion import request
 from sqlalchemy import delete, select
 from starlette.responses import Response
 
+from oip import participation
 from oip.api.chat import configured
-from oip.api.handlers import describe, missing, visible
+from oip.api.handlers import describe, execution, missing, visible
+from oip.api.previews import conditional, miniature
 from oip.api.wallet import MINIMUM, local, opened, pay, returns, worth
+from oip.calendar_clock import next_investment, next_rebalance, periodic, publish_time
+from oip.config import guest_enabled
+from oip.data.securities import names_stamp
 from oip.db import (
     Close,
     DailyState,
@@ -26,26 +31,39 @@ from oip.db import (
     User,
     Version,
 )
-from oip.market import current_market
+from oip.engine.bundle import LEGACY
+from oip.market import current_market, publication_status
 from oip.metrics import present
-from oip.series import Series, payload
+from oip.permissions import protected
+from oip.series import payload, republish_boundary
 
 
 def iso(value):
     return value.isoformat() if value else None
 
 
+async def daily_response(user=None):
+    return conditional(await daily_status(user), user)
+
+
 async def daily_status(user=None):
     async with Session() as db:
         state = await db.get(DailyState, 1) or DailyState()
         admin = bool(user and (await db.get(User, user)).is_admin)
-    market = await asyncio.to_thread(current_market)
+    market = await asyncio.to_thread(publication_status)
     return {
         "asof": iso(state.asof),
         "pending": iso(state.pending),
+        "publish_time": publish_time().strftime("%H:%M"),
+        "timezone": "Asia/Shanghai",
+        "data_dates": {
+            name: item["last_date"]
+            for name, item in getattr(market, "markers", {}).items()
+        },
         "first": market.first,
         "available": market.last,
         "admin": admin,
+        "guest_enabled": guest_enabled(),
         "can_replay": admin and os.getenv("OIP_REPLAY") == "1",
         "cost_threshold": float(os.getenv("OIP_COST_THRESHOLD", "0.05")),
         "signal_threshold": float(os.getenv("OIP_SIGNAL_THRESHOLD", "0.01")),
@@ -54,22 +72,26 @@ async def daily_status(user=None):
     }
 
 
-async def result(close, day, start=None):
+async def result(close, day, start=None, paper=None):
     if not close:
         return missing
     try:
-        return (await asyncio.to_thread(payload, close, day, start)) or missing
+        doc = await asyncio.to_thread(payload, close, day, start)
+        if doc and paper:
+            doc = participation.project(doc, paper, close)
+        return doc or missing
     except OSError:
         return {"detail": "Portfolio files unavailable"}, 503
 
 
-# Published results by close id, already encoded. The id covers the series, day and
-# boundary, so an entry never goes stale. Access is still checked on every request.
+# Immutable closes can acquire new labels as basic files arrive or are corrected.
+# Keep the ETag tied to the response bytes and recheck access on every request.
 encoded = OrderedDict()
 
 
 async def published(db, id):
-    if id not in encoded:
+    key = id, names_stamp()
+    if key not in encoded:
         found = await result(await db.get(Close, id), None)
         if isinstance(found, tuple):
             return found
@@ -78,11 +100,11 @@ async def published(db, id):
                 found, ensure_ascii=False, allow_nan=False, separators=(",", ":")
             ).encode()
         )
-        encoded[id] = body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+        encoded[key] = body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
         while len(encoded) > 64:
             encoded.popitem(last=False)
-    encoded.move_to_end(id)
-    body, tag = encoded[id]
+    encoded.move_to_end(key)
+    body, tag = encoded[key]
     headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
     # nginx marks the tag as weak when it compresses the reply.
     if tag in request.headers.get("if-none-match", ""):
@@ -122,6 +144,29 @@ async def follow(id, user, body, **kwargs):
         return body
 
 
+async def release_source(id, user, body, **kwargs):
+    """Release only the explicitly confirmed version, never a later revision."""
+    async with Session.begin() as db:
+        if not (await db.get(User, user)).is_admin:
+            return {"detail": "Administrator required"}, 403
+        if body.get("confirm") is not True:
+            return {"detail": "Confirmation required"}, 400
+        pair = (
+            await db.execute(
+                visible(None)
+                .where(Project.id == id, Project.official, Project.owner.is_(None))
+                .with_for_update()
+            )
+        ).first()
+        if not pair or not pair[1].locked:
+            return missing
+        _, version = pair
+        if version.id != body["version_id"]:
+            return {"detail": "Strategy version changed"}, 409
+        version.source_released = True
+        return {"version_id": version.id, "code_public": True}
+
+
 async def profile(id, user, body, **kwargs):
     async with Session.begin() as db:
         if not (await db.get(User, user)).is_admin:
@@ -132,6 +177,10 @@ async def profile(id, user, body, **kwargs):
         project, version = pair
         if not project.official:
             return missing
+        if version.locked and "code_public" in body:
+            return {"detail": "Source code is restricted"}, 403
+        if await protected(db, json.dumps(body, ensure_ascii=False)):
+            return {"detail": "Restricted content"}, 403
         previous = version.oos_start
         old_range = version.standard_start, version.standard_end
         start = body.get("standard_start", iso(version.standard_start))
@@ -152,22 +201,13 @@ async def profile(id, user, body, **kwargs):
         if old_range != (version.standard_start, version.standard_end):
             await db.execute(delete(Shared).where(Shared.version_id == version.id))
         elif previous != version.oos_start:
-            pointer = await db.get(Shared, version.id)
-            if pointer:
-                current = await db.get(Close, pointer.close_id)
-
-                def refresh():
-                    return Series(current.series_ref).close(version, current.day)
-
-                updated = await asyncio.to_thread(refresh)
-                await db.merge(updated)
-                await db.flush()
-                pointer.close_id = updated.id
+            await republish_boundary(db, version)
         return await describe(db, user, project, version)
 
 
-def summary(p, project, version, close, fx):
+def summary(p, project, version, close, fx, market=None):
     item = {
+        **execution(version),
         "id": p.id,
         "name": project.name,
         "version_id": p.version_id,
@@ -185,11 +225,31 @@ def summary(p, project, version, close, fx):
         "closed": iso(p.closed),
     }
     if close:
+        factor = participation.fraction(p, close)
         item.update(
             asof=iso(close.day),
-            cash=close.cash,
-            metrics=close.metrics,
-            signal=present(close.signal),
+            cash=close.cash * factor,
+            metrics=participation.metrics(close.metrics, factor)
+            if participation.proportional(close)
+            else close.metrics,
+            signal=present(
+                participation.signal(close.signal, factor), close.snapshot.get("market")
+            ),
+        )
+    item["next_rebalance"] = None
+    if (
+        market
+        and version.engine == "aqtrader"
+        and not p.pending_start
+        and not (p.closed or p.frozen or p.error)
+        and (not close or not any(i["current_weight"] for i in close.signal["items"]))
+    ):
+        item["next_rebalance"] = next_rebalance(
+            market,
+            version.rebalance_frequency,
+            p.start,
+            venue=version.market,
+            after=close.day if close else None,
         )
     return item
 
@@ -206,7 +266,24 @@ async def accounts(user):
             .where(Paper.owner == user)
             .order_by(Paper.start, Paper.id)
         )
-        return [summary(*row, wallet.rate) for row in (await db.execute(query)).all()]
+        rows = (await db.execute(query)).all()
+        market = None
+        if any(periodic(row[2].rebalance_frequency) for row in rows):
+            market = await asyncio.to_thread(publication_status)
+        items = [summary(*row, wallet.rate, market) for row in rows]
+
+    def add_charts():
+        for item, (_, _, _, close) in zip(items, rows):
+            if close:
+                item["curve"] = miniature(
+                    f"{close.series_ref}/curve.json",
+                    close.id,
+                    close.metrics,
+                    item["asof"],
+                )
+        return items
+
+    return await asyncio.to_thread(add_charts)
 
 
 async def create_account(user, body, **kwargs):
@@ -223,6 +300,8 @@ async def create_account(user, body, **kwargs):
         ).first()
         if not pair:
             return missing
+        if pair[1].engine != "aqtrader":
+            return {"detail": LEGACY}, 409
         # A concurrent withdrawal either wins here or freezes this new account.
         project = await db.scalar(
             select(Project)
@@ -254,12 +333,14 @@ async def create_account(user, body, **kwargs):
                 <= (iso(state.asof) if state and state.asof else market.last)
             ):
                 return {"detail": "Start outside available data"}, 400
+            limit = iso(state.asof) if state and state.asof else market.last
+            start = min((d for d in market.dates if start <= d <= limit), default=None)
+            if not start:
+                return {"detail": "No trading session in requested range"}, 400
         else:
             if not state or not state.asof:
                 return {"detail": "Wait for the first published close"}, 409
-            start = min((d for d in market.dates if d > iso(state.asof)), default=None)
-            pending = not start
-            start = start or iso(state.asof + timedelta(days=1))
+            start, pending = next_investment(market, state.asof)
         account = Paper(
             owner=user,
             version_id=pair[1].id,
@@ -273,7 +354,7 @@ async def create_account(user, body, **kwargs):
             return {"detail": "Not enough available cash"}, 409
         db.add(account)
         await db.flush()
-        return summary(account, *pair, None, wallet.rate), 201
+        return summary(account, *pair, None, wallet.rate, market), 201
 
 
 async def account(id, user, day=None, start=None):
@@ -284,4 +365,4 @@ async def account(id, user, day=None, start=None):
         if not p.close_id:
             return {"detail": p.error or "queued"}, 409
         close = await db.get(Close, p.close_id)
-    return await result(close, day, start)
+    return await result(close, day, start, p)

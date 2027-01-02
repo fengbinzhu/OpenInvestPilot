@@ -6,25 +6,42 @@ from connexion import AsyncApp
 from connexion.exceptions import BadRequestProblem
 from connexion.validators import VALIDATOR_MAP, JSONRequestBodyValidator
 from starlette.exceptions import HTTPException
-from starlette.responses import FileResponse, JSONResponse
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
 
-from oip.api import accounts, chat, media, social
+from oip.api import accounts, chat, media, model_settings, social
+from oip.api.handlers import renewal
 from oip.config import ROOT
+from oip.permissions import GUEST_ROUTE, guest_scope
 from oip.runtime import setup
 
 setup("api")
 mimetypes.add_type("text/javascript", ".js")  # The Windows registry may disagree
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("image/x-icon", ".ico")
 HASHED_FONT = re.compile(r"/web/fonts/[a-z0-9-]+-[0-9a-f]{12}\.woff2")
 # Every way in shares the limit on attempts, each path with its own count.
 AUTH = re.compile(
-    r"POST/api/(auth/(register|login|code|reset|\w+/start)|me/email(/code|/remove)?)"
+    r"POST/api/(auth/(guest|register|login|code|reset|\w+/start)|me/email(/code|/remove)?)"
     r"|GET/api/auth/\w+/callback"
+    r"|POST/api/ai/(connections|openrouter/start)"
 )
 UNSUBSCRIBE = "/api/mail/unsubscribe"
 assets = StaticFiles(directory=ROOT / "web")
+PUBLIC_FILES = {
+    "/privacy": "/privacy.html",
+    "/terms": "/terms.html",
+    "/favicon.ico": "/favicon.ico",
+    "/apple-touch-icon.png": "/apple-touch-icon.png",
+    "/robots.txt": "/robots.txt",
+}
+NOT_FOUND = HTMLResponse(
+    (ROOT / "web/404.html").read_bytes(),
+    status_code=404,
+    headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+)
 
 
 class AccountValidator(JSONRequestBodyValidator):
@@ -51,7 +68,9 @@ api.add_url_rule("/api/chat", "chat", chat.chat, methods=["POST"])
 api.add_url_rule(
     "/api/auth/{provider}/callback", "callback", social.callback, methods=["GET"]
 )
+model_settings.install(api)
 api.add_api("api/openapi.yaml", strict_validation=True)
+compressed = GZipMiddleware(api, minimum_size=1024, compresslevel=5)
 
 
 async def index(request):
@@ -65,9 +84,25 @@ api.add_url_rule("/", endpoint="home", view_func=index, methods=["GET"])
 
 
 async def app(scope, receive, send):
+    if scope["type"] == "lifespan":
+        from oip.ai.credits import backfill, recovery
+
+        await backfill()
+        async with recovery():
+            return await api(scope, receive, send)
     if scope["type"] == "http":
         headers = dict(scope["headers"])
-        if scope["path"].startswith("/web/"):
+        path = scope["path"]
+        if scope["method"] in {"GET", "HEAD"} and (
+            path == "/web/404.html"
+            or (
+                path not in PUBLIC_FILES
+                and path != "/"
+                and not path.startswith(("/api/", "/web/"))
+            )
+        ):
+            return await NOT_FOUND(scope, receive, send)
+        if path.startswith("/web/") or path in PUBLIC_FILES:
 
             async def fresh(message):
                 if message["type"] == "http.response.start":
@@ -80,7 +115,7 @@ async def app(scope, receive, send):
                     message["headers"].append((b"x-content-type-options", b"nosniff"))
                 await send(message)
 
-            path = scope["path"].removeprefix("/web")
+            path = PUBLIC_FILES.get(path, path.removeprefix("/web"))
             try:
                 return await assets(
                     dict(scope, path=path, root_path=""), receive, fresh
@@ -108,4 +143,55 @@ async def app(scope, receive, send):
             return await JSONResponse({"detail": "Invalid request origin"}, 403)(
                 scope, receive, send
             )
+        path = scope["path"].rstrip("/")
+
+        conditional = scope["method"] == "GET" and (
+            path in {"/api/strategies", "/api/daily", "/api/markets"}
+            or path.endswith("/shared")
+            or (
+                path.startswith("/api/markets/")
+                and path.endswith(("/bars", "/related"))
+            )
+        )
+
+        cookies = []
+        active = renewal.set(cookies)
+
+        async def private(message):
+            if (
+                cookies
+                and message["type"] == "http.response.start"
+                and 200 <= message["status"] < 400
+                and not any(
+                    k.lower() == b"set-cookie" and v.lower().startswith(b"oip=")
+                    for k, v in message.get("headers", [])
+                )
+            ):
+                message.setdefault("headers", []).append((b"set-cookie", cookies[-1]))
+            if message["type"] == "http.response.start" and not (
+                conditional and message["status"] in {200, 304}
+            ):
+                message["headers"] = [
+                    (k, v)
+                    for k, v in message.get("headers", [])
+                    if k.lower() != b"cache-control"
+                ]
+                message["headers"].append((b"cache-control", b"private, no-store"))
+            await send(message)
+
+        token = guest_scope.set(
+            bool(GUEST_ROUTE.fullmatch(scope["method"] + " " + path))
+        )
+        try:
+            handler = compressed if conditional else api
+            return await handler(
+                scope,
+                receive,
+                private
+                if path.startswith("/api/") and not path.startswith("/api/media/")
+                else send,
+            )
+        finally:
+            guest_scope.reset(token)
+            renewal.reset(active)
     await api(scope, receive, send)

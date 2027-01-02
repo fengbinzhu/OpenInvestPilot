@@ -6,8 +6,9 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 
 from oip.api.handlers import digest
+from oip.backup_status import backup_health
 from oip.db import AuthAttempt, DailyState, Session, now
-from oip.market import current_market
+from oip.market import publication_status
 
 
 async def limited(route, client):
@@ -34,16 +35,39 @@ async def limited(route, client):
         return True
 
 
+def chart_status(asof):
+    try:
+        from oip.charts import chart_dir, overview, projections, store
+
+        directory = chart_dir()
+        current = store.current(directory, asof, probe=True)
+        day = current["asof"]
+        _, doc = projections.find(directory / "overview", current)
+        if day == asof and (
+            not doc or not overview.ready(directory / "overview", doc, current)
+        ):
+            return {"status": "behind", "asof": day}
+        return {"status": "ready" if day == asof else "behind", "asof": day}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "unavailable", "asof": None}
+
+
 async def health():
     try:
         async with Session() as db:
             state = await db.get(DailyState, 1)
-        market = await asyncio.to_thread(current_market)
+        market = await asyncio.to_thread(publication_status)
         asof = state.asof.isoformat() if state and state.asof else None
         ok = bool(
             market.last and (not asof or (asof in market.dates and asof <= market.last))
         )
+        charts = {}
+        if os.getenv("OIP_BACKUP_STATUS"):
+            charts["backup"] = await asyncio.to_thread(backup_health)
+        if os.getenv("OIP_CHART_DIR"):
+            charts["charts"] = await asyncio.to_thread(chart_status, asof)
         return {
+            **charts,
             "status": "ok" if ok else "unavailable",
             "database": True,
             "market": bool(market.last),

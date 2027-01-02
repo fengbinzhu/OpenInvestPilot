@@ -1,9 +1,46 @@
 // AI chat in the Studio. The model proposes a whole file, the page shows it as unsaved changes,
 // and only the user can save it.
 'use strict';
-const aiOn=()=>!!feed?.ai;
+const aiOn=()=>!!feed?.ai&&!account?.guest&&(!ws.v||ws.v.ai_allowed);
 const talkOf=id=>{if(!ws.talks.has(id))ws.talks.set(id,{messages:[],code:null});return ws.talks.get(id)};
-const chatProblem=reason=>({
+// Public pages never need to fetch an account's private directory.
+let modelViews;
+function loadModelViews(){
+  return modelViews??=import('/web/models.js').catch(error=>{modelViews=null;throw error});
+}
+const modelLabel=name=>name==='glm-5.3-flash'?'GLM-5.3 Flash':name==='qwen4:35b'?'Qwen4 35B':name;
+const modelProblem=reason=>({
+  credits:tr('Your remaining credits are insufficient for this conversation.','剩余额度不足以完成这次对话。'),
+  site_limit:tr('The platform has reached its daily limit.','今天的平台调用次数已用完。'),
+  model:tr('Check the model name or select another model.','请检查模型名或选择其他模型。'),
+  model_missing:tr('This model is unavailable. Choose another.','此模型不可用，请重新选择。'),
+  connection:tr('Reconnect or choose another model.','请重新连接或选择其他模型。'),
+  vault_off:tr('Personal models are unavailable.','暂未开放个人模型。'),
+  consent:tr('Confirm sharing in Models first.','请先到模型设置确认授权。'),
+  disabled:tr('The platform model is unavailable.','平台模型暂不可用。'),
+  unauthorized:tr('Authentication failed. Check your API key.','认证失败，请检查密钥。'),
+  unreachable:tr('Could not connect to the provider.','无法连接服务商。'),
+  certificate:tr('The provider certificate is invalid.','服务商证书校验失败。'),
+  redirect:tr('Redirects are blocked. Check the API address.','不接受重定向，请检查接口地址。'),
+  dns:tr('Cannot resolve the API address.','接口地址无法解析。'),
+  unsafe_address:tr('Use a public HTTPS address on port 443.','请使用公网 HTTPS 地址，端口为 443。'),
+  interrupted:tr('The reply was interrupted.','回复中断了。'),
+  restricted:tr('Protected code cannot be sent to AI.','受保护的代码不能发送给模型。'),
+  changed:tr('The selected model changed. Check it before retrying.','模型选择已变化，请核对后重试。'),
+  encoding:tr('The provider returned an unsupported response.','服务商响应格式不受支持。')
+})[reason];
+function openModels(options={}){
+  loadModelViews().then(view=>view.manage(options)).catch(()=>toast(tr('Could not open Models.','模型设置加载失败。')));
+}
+studioActions.personalModels=()=>openModels({personal:true});
+const creditAction=reason=>reason==='credits'?sb('personalModels',tr('Use your own model','改用自己的模型')):'';
+function clearModels(){modelViews?.then(view=>view.reset()).catch(()=>{})}
+function refreshModels(){modelViews?.then(view=>view.refresh()).catch(()=>{})}
+async function modelRevision(){
+  try{return await (await loadModelViews()).revision()}
+  catch(e){throw Object.assign(new Error(e.reason||'connection'),{reason:e.reason||'connection'})}
+}
+const chatProblem=reason=>modelProblem(reason)||({
   service:tr('The AI service did not answer. Try again later.','AI 服务暂时没有响应，请稍后再试。'),
   busy:tr('The AI service is busy. Try again in a moment.','AI 服务繁忙，请稍后再试。'),
   timeout:tr('The AI took too long to answer.','AI 回答超时了。'),
@@ -15,7 +52,7 @@ const chatProblem=reason=>({
   off:tr('AI chat is not configured on this server.','服务器还没有配置 AI 对话。'),
   gone:tr('This version is no longer available. Reload the page.','这个版本已不可用，请刷新页面。'),
   size:tr('The code or the message is too long.','代码或消息太长。')
-})[reason];
+})[reason]||tr('Could not get a reply.','未能取得回复。');
 
 // A small subset of Markdown. Everything is escaped first.
 function prose(text){
@@ -57,7 +94,7 @@ function changeCard(r){
   if(!state)return '';
   const act=(name,label,cls)=>sb('ai:'+name+'.'+r.n,label,cls);
   if(!r.version){
-    const about=r.kind==='cross'?tr('Stock selection, CSI 300 members','选股，沪深 300 成分股'):tr('Timing, ','择时，')+instrument(r.symbol||feed.benchmark||'sh.000300');
+    const about=marketLabel(r.market)+(r.symbol?' · '+instrument(r.symbol):'');
     return `<div class="s-chip s-change"><div>${ic('file')}<b class="strategyName">${esc(r.name||tr('New strategy','新策略'))}</b><span class="s-gap"></span><span class="muted">${about}</span></div>
       <details><summary>${tr('View code','查看代码')} · ${r.code.split('\n').length-1} ${tr('lines','行')}</summary><pre>${highlightPy(r.code)}</pre></details>
       ${state==='new'?`<div class="s-acts">${act('make',tr('Save as my strategy','保存为我的策略'))}${ws.evolve.on?act('makeEvolve',tr('Save and evolve','保存并开始自进化'),'s-btn main'):act('makeRun',tr('Save and backtest','保存并回测'),'s-btn main')}</div>`:state==='made'?`<div class="muted">${tr('Saved to my strategies','已保存到我的策略')}</div>`:''}</div>`;
@@ -79,7 +116,11 @@ function replyBody(r){
   let html=prose(r.text);
   if(busy&&note)html+=`<p class="s-busy" role="status"><i></i>${note}</p>`;
   if(r.state==='stopped')html+=`<p class="muted">${tr('Stopped','已停止')}</p>`;
-  if(r.state==='error')html+=`<p class="bad">${chatProblem(r.reason)}</p>${ws.reply||r!==ws.lastReply.get(r.id)?'':`<div class="s-acts">${sb('ai:retry.'+r.n,tr('Try again','重试'))}</div>`}`;
+  if(r.state==='error'){
+    const retry=ws.reply||r!==ws.lastReply.get(r.id)?'':sb('ai:retry.'+r.n,tr('Try again','重试'));
+    const actions=creditAction(r.reason)+retry;
+    html+=`<p class="bad">${chatProblem(r.reason)}</p>`+(actions?`<div class="s-acts">${actions}</div>`:'');
+  }
   if(r.fault)html+=`<p class="bad">${tr('The proposed code failed the platform check and was not applied. ','这份代码没有通过平台检查，未采用。')}${esc(faultLine(r.fault))}</p>`;
   if(r.same)html+=`<p class="muted">${tr('The proposed code is the same as yours.','给出的代码与当前代码相同。')}</p>`;
   return html+changeCard(r);
@@ -105,6 +146,7 @@ function paintProposal(){
 function paintSend(){
   const b=$('chatForm')?.querySelector('.s-send');
   if(!b)return;
+  b.disabled=!!(ws.v?.locked||account?.guest)&&!ws.reply;
   $('studio').classList.toggle('busy',!!ws.reply);
   const label=ws.reply?tr('Stop','停止'):tr('Send','发送');
   b.innerHTML=ic(ws.reply?'stop':'up');b.title=label;b.setAttribute('aria-label',label);
@@ -125,6 +167,11 @@ function applyProposal(r){
   studioLayout();
 }
 async function sendChat(text){
+  if(!aiOn()||ws.v&&!ws.v.ai_allowed)return;
+  if(ws.v&&!ws.src){
+    studioActions.panel('code');
+    if(!await openSource())return;
+  }
   const state=ws,id=ws.v?.id||'',talk=talkOf(id),prior=ws.lastReply.get(id);
   const r={n:++ws.replies,id,version:ws.v?.version_id||null,kind:null,base:ws.draft,ask:text,text:'',lines:null,state:'busy',at:Date.now()};
   // Kept until the answer is complete, so a failed message is not repeated to the model.
@@ -140,11 +187,12 @@ async function sendChat(text){
   const show=()=>{if(!queued&&state===ws){queued=true;setTimeout(()=>{queued=false;if(state===ws)paintReply(r)},60)}};
   const clock=setInterval(show,1000);
   try{
+    body.selection=await modelRevision();
     const reply=await fetch('/api/chat',{method:'POST',signal:abort.signal,headers:{'X-OIP':'browser','Content-Type':'application/json'},body:JSON.stringify(body)});
     if(reply.status===401)sessionLost();
     if(!reply.ok){
       const {detail}=await reply.json().catch(()=>({}));
-      throw {reason:{400:'size',401:'login',404:'gone',413:'size',503:'off'}[reply.status]||(reply.status===429?detail==='Daily limit'?'daily':'minute':'service')};
+      throw {reason:modelProblem(detail)?detail:{400:'size',401:'login',404:'gone',413:'size',503:'off'}[reply.status]||(reply.status===429?detail==='Daily limit'?'daily':'minute':'service')};
     }
     const reader=reply.body.pipeThrough(new TextDecoderStream()).getReader();
     let rest='',done=false;
@@ -158,7 +206,7 @@ async function sendChat(text){
         if(e.type==='text'){r.text+=e.text;r.lines=null}
         else if(e.type==='writing')r.lines=e.lines;
         else if(e.type==='fixing'){r.fixing=true;r.lines=null}
-        else if(e.type==='code')Object.assign(r,{code:e.code?.replace(/\r\n/g,'\n'),fault:e.fault,kind:e.kind,name:e.name,summary:e.summary,symbol:e.symbol});
+        else if(e.type==='code')Object.assign(r,{code:e.code?.replace(/\r\n/g,'\n'),fault:e.fault,kind:e.kind,market:e.market,name:e.name,summary:e.summary,symbol:e.symbol});
         else if(e.type==='error')throw {reason:e.reason};
         else if(e.type==='done')done=true;
       }
@@ -168,6 +216,7 @@ async function sendChat(text){
   }catch(e){
     r.state=e.name==='AbortError'?'stopped':'error';
     r.reason=e.reason||'network';
+    if(modelProblem(r.reason))refreshModels();
     r.code=null;r.fault=null;
   }finally{clearInterval(clock)}
   state.reply=null;
@@ -207,7 +256,7 @@ async function makeStrategy(r,run){
   ws.making=true;
   const state=ws;
   try{
-    const v=await api('/strategies',{code:r.code,name:r.name||tr('New strategy','新策略'),...(r.symbol?{symbol:r.symbol}:{})});
+    const v=await api('/strategies',{code:r.code,market:r.market||'AShare',name:r.name||tr('New strategy','新策略'),...(r.symbol?{symbol:r.symbol}:{})});
     if(state!==ws)return;
     r.made=true;
     moveChat('',v.id);

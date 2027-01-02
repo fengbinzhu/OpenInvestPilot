@@ -8,7 +8,7 @@ from oip.daily import process
 from oip.data.synthetic import generate
 from oip.db import Paper, Session, User, Wallet
 from sqlalchemy import select, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 def day(d):
@@ -27,11 +27,12 @@ def market(tmp_path, monkeypatch):
     monkeypatch.setenv("OIP_USD_CNY", "7")
 
 
-async def promote(creds):
+async def promote(browser, creds):
     async with Session.begin() as db:
         await db.execute(
             update(User).where(User.username == creds["username"]).values(is_admin=True)
         )
+    await relogin(browser, creds)
 
 
 async def versions(c):
@@ -54,7 +55,7 @@ async def invest(c, version, amount, **extra):
 
 async def test_account_lifecycle(market):
     async with client() as a, client() as b, client() as guest:
-        await promote(await register(a))
+        await promote(a, await register(a))
         await register(b)
         assert (await guest.get("/api/portfolio")).status_code == 401
         new = await account(a)
@@ -254,7 +255,7 @@ async def test_sold_receipt_survives_purge(market):
     from oip.db import Project, now
 
     async with client() as a:
-        await promote(await register(a))
+        await promote(a, await register(a))
         v = (await a.post("/api/strategies/rotation/copy")).json()
         url = "/api/strategies/" + v["id"]
         await process(end=day(14))

@@ -9,13 +9,17 @@ from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
 
-from oip.api.handlers import describe, missing, readable, versions, visible
+from oip import backtests
+from oip.api.handlers import describe, missing, versions, visible
 from oip.api.tasks import ACTIVE, place
 from oip.config import generation_timeout, strategy_dir
-from oip.db import Job, Paper, Project, Session, Version, now
+from oip.db import Job, Paper, Project, Session, User, Version, now
 from oip.editing import check_code
+from oip.engine.bundle import LEGACY, MARKETS, rules
+from oip.engine.identity import identity
 from oip.generate import placeholder
-from oip.market import current_market
+from oip.market import current_market, publication_status
+from oip.permissions import protected, readable
 from oip.projects import create, revision
 from oip.strategy import heading
 
@@ -31,16 +35,17 @@ async def lookup(db, user, id):
 async def code(id, user=None):
     async with Session() as db:
         pair = await lookup(db, user, id)
-        if not pair or not readable(*pair):
+        viewer = await db.get(User, user) if user else None
+        if not pair or not readable(*pair, viewer):
             return missing
         p, v = pair
         body = await asyncio.to_thread(source, v)
         result = {
             "code": body,
-            "editable": not (p.official or p.community),
+            "editable": v.engine == "aqtrader" and not (p.official or p.community),
         }
         parent = await lookup(db, user, v.source_id) if v.source_id else None
-        if parent and readable(*parent):
+        if parent and readable(*parent, viewer):
             previous = await asyncio.to_thread(source, parent[1])
 
             def diff():
@@ -76,12 +81,17 @@ async def edit(id, user, body, **kwargs):
         if not lock.rowcount:
             return missing
         pair = await lookup(db, user, id)
-        if not pair or not readable(*pair):
+        viewer = await db.get(User, user) if user else None
+        if not pair or not readable(*pair, viewer):
             return missing
         p, v = pair
         latest = (await db.execute(visible(user).where(Project.id == p.id))).first()
         if latest[1].id != id:
             return {"detail": "Version changed. Reload before saving."}, 409
+        if v.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
+        if await protected(db, body["note"], None if v.locked else body["code"]):
+            return {"detail": "Restricted content"}, 403
         if not body["note"].strip():
             return {"detail": "Change summary required"}, 400
         try:
@@ -97,14 +107,39 @@ async def draft(user, body, **kwargs):
     """Create a private strategy from a whole file, for example one written by the AI."""
     code, name = body["code"], " ".join(body["name"].split())
     stock = body.get("symbol")
+    name_market = body.get("market", "AShare")
     try:
-        kind, _ = await asyncio.to_thread(check_code, code)
+        kind, _ = await asyncio.to_thread(check_code, code, market=name_market)
     except ValueError as e:
         return {"detail": str(e)}, 400
     market = await asyncio.to_thread(current_market)
-    if not name or (stock and (kind == "cross" or stock not in market.pool)):
+    if not name or (
+        stock and (kind == "cross" or stock not in market.pools[name_market])
+    ):
         return {"detail": "Check the name and the stock"}, 400
-    meta = {"name": name, "kind": kind, "pool": [stock] if stock else []}
+    meta = {
+        "name": name,
+        "market": name_market,
+        "kind": kind,
+        "pool": [stock] if stock else [],
+    }
+    try:
+        resolved = await asyncio.to_thread(identity, code, meta)
+    except ValueError:
+        return {"detail": "Invalid symbols, market or schedule"}, 400
+    if (
+        (kind == "time" and len(resolved["pool"]) > 1)
+        or len(set(resolved["pool"])) != len(resolved["pool"])
+        or not set(resolved["pool"]) <= market.pools[name_market]
+    ):
+        return {"detail": "Unknown instrument"}, 400
+    if kind == "time" and not resolved["pool"]:
+        default = (
+            "sh.510300"
+            if name_market == "AShareETF" and not market.synthetic
+            else "sz.000001"
+        )
+        meta["pool"] = [default]
     meta |= {"params": {}, "limits": {}}
     with TemporaryDirectory() as temp:
         folder = Path(temp)
@@ -112,6 +147,8 @@ async def draft(user, body, **kwargs):
         (folder / "version.json").write_text(json.dumps(meta), "utf8")
         (folder / "params.json").write_text("{}", "utf8")
         async with Session.begin() as db:
+            if await protected(db, code, name):
+                return {"detail": "Restricted content"}, 403
             project, version = await create(
                 db, folder, name, meta["pool"], {}, {}, user
             )
@@ -126,7 +163,13 @@ async def publish(id, user, body, **kwargs):
         if not pair or pair[0].owner != user or pair[0].community:
             return missing
         p, v = pair
-        if body["code_public"] and not readable(p, v):
+        if v.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
+        if v.locked and not (await db.get(User, user)).is_admin:
+            return missing
+        if await protected(db, body["name"]):
+            return {"detail": "Restricted content"}, 403
+        if body["code_public"] and (v.locked or not readable(p, v)):
             return {"detail": "Source code is restricted"}, 403
         if not body["name"].strip():
             return {"detail": "Name required"}, 400
@@ -243,7 +286,7 @@ async def progress(db, job):
 
 
 async def studio(user):
-    market = await asyncio.to_thread(current_market)
+    market = await asyncio.to_thread(publication_status)
     async with Session() as db:
         jobs = await db.scalars(
             select(Job)
@@ -253,6 +296,13 @@ async def studio(user):
         )
         return {
             "pool": sorted(market.pool),
+            "markets": {
+                name: {
+                    "pool": sorted(market.pools[name]),
+                    "universes": sorted(rules(name)["universe_benchmarks"]),
+                }
+                for name in MARKETS
+            },
             "placeholder": placeholder(),
             "jobs": [await progress(db, j) for j in jobs],
         }
@@ -260,28 +310,31 @@ async def studio(user):
 
 async def generate(user, body, **kwargs):
     market = await asyncio.to_thread(current_market)
+    name = body.get("market", "AShare")
+    group = body.get("universe")
     if (
         not body["constraints"].strip()
-        or not set(body["pool"]) <= market.pool
+        or not set(body["pool"]) <= market.pools[name]
+        or (not group and not body["pool"])
+        or (group and (group not in rules(name)["universe_benchmarks"] or body["pool"]))
         or (body["kind"] == "time" and len(body["pool"]) != 1)
     ):
         return {
-            "detail": "Choose historical CSI300 constituents (one for timing) and enter constraints"
+            "detail": "Choose one instrument for timing, or a pool or universe for rotation"
         }, 400
     async with Session.begin() as db:
-        template = "trend" if body["kind"] == "time" else "rotation"
-        pair = (await db.execute(visible(None).where(Project.id == template))).first()
-        if not pair:
-            return {"detail": "Seed the built-in examples first"}, 409
+        await backtests.lock(db, user)
+        if await protected(db, body["constraints"]):
+            return {"detail": "Restricted content"}, 403
         job = Job(
             owner=user,
             kind="generate",
-            version_id=pair[1].id,
+            version_id=None,
             inputs=body,
-            snapshot={"placeholder": placeholder()},
+            snapshot={"placeholder": placeholder() or body.get("template_only", False)},
         )
-        db.add(job)
-        await db.flush()
+        if error := await backtests.admit(db, job):
+            return error
         return await progress(db, job), 202
 
 

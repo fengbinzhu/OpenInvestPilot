@@ -5,7 +5,7 @@
     "Rotation"
   ],
   "summary": "Rank current index members by price relative to their recent average.",
-  "how_it_works": "Each day, compare the latest close with a four-day average and hold one lot per selected stock.",
+  "how_it_works": "Compare each close with its four-day average. Split about 95% equally among the selected stocks.",
   "highlights": "The holdings can change as leaders change. Concentration and turnover can increase risk relative to the index.",
   "rebalance_frequency": "daily",
   "rebalance_threshold": 0

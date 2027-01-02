@@ -1,207 +1,199 @@
-# Run the installed source unchanged and export the engine's own tables.
-import math
+"""Single aqtrader path for backtests, published series and paper portfolios."""
 
-import akquant as aq
+import gc
+from hashlib import sha256
+from math import isclose
 
 from oip.config import tolerance
+from oip.data import feeds
+from oip.data.securities import resolve
+from oip.engine.bundle import STANDARD_CASH, configure, engine_hash, load, options
+from oip.engine.capture import Capture, settle
 from oip.metrics import summarize
+
+__all__ = ["run", "settle"]
+
+
+def fees(options):
+    return {
+        k: options[k]
+        for k in (
+            "commission_rate",
+            "stamp_tax_rate",
+            "min_commission",
+            "transfer_fee_rate",
+        )
+    }
 
 
 def run(
     source,
+    meta,
     params,
-    frames,
-    benchmark,
-    context,
-    options,
-    oos_start,
-    folder,
-    pool,
+    start,
+    end,
+    *,
+    cash=STANDARD_CASH,
+    oos_start=None,
     daily=False,
+    slippage_bps=None,
+    expected_benchmark=None,
+    observer=None,
 ):
-    context["params"] = params
-    result = aq.run_backtest(
-        data=frames, strategy_source=str(source), context=context, **options
-    )
-    result.metrics_df.to_csv(folder / "metrics_df.csv")
-    cash = options["initial_cash"]
-    lot = options["lot_size"]
+    from oip.editing import check_code
+    from oip.expressions import validate_runtime
 
-    def code(key):
-        return pool[0] if key == "target_symbol" else key
+    aq = load()
+    from aqtrader.strategy.loader import load_strategy_class
 
-    nav = {
-        t.date().isoformat(): float(value) / cash
-        for t, value in result.equity_curve.items()
-    }
+    market = meta.get("market", "AShare")
+    fixture = feeds.synthetic()
+    if slippage_bps is not None and not fixture:
+        raise ValueError("Market execution rules are fixed")
+    check_code(source.read_text("utf-8"), market=market)
+    for attempt in range(3):
+        if attempt:
+            # The process-local expression cache is keyed by end date. A
+            # same-day correction must not retain matrices from the first run.
+            from aqtrader.strategy.factors import _FACTOR_MATRIX_CACHE
+
+            _FACTOR_MATRIX_CACHE.clear()
+            # Release the previous native dataset and captured daily portfolios.
+            result = capture = strategy = instance = kwargs = trades = None
+            gc.collect()
+        markers = {} if fixture else feeds.read_feeds()
+        try:
+            strategy = load_strategy_class(source)
+            cfg = configure(
+                market,
+                None if fixture else feeds.cache(market),
+                {} if fixture else feeds.aliases(market),
+            )
+            settings = options(market, start, end, cash)
+            if fixture:
+                from oip.engine.fixture import dataset
+
+                kwargs, dates, snap = dataset(meta, start, end, daily, strategy, market)
+                capture = Capture(lambda day, symbol: 1.0, daily)
+                if slippage_bps is not None:
+                    from oip.config import slippage
+
+                    value = slippage(slippage_bps) / 10000
+                    cfg.profile = cfg.profile.with_overrides(slippage_pct=value)
+                    settings["slippage"]["value"] = value
+            else:
+                kwargs = {}
+                if meta.get("pool"):
+                    kwargs["symbols"] = [s.upper() for s in meta["pool"]]
+                elif meta.get("universe"):
+                    kwargs["universe"] = meta["universe"]
+                dates = feeds.calendar(market)
+                feeds.check_end(market, end, markers, dates)
+                capture = Capture(feeds.Adjustments(market), daily)
+                stamp = feeds.stamp(markers)
+                snap = {
+                    "synthetic": False,
+                    "market_sha256": stamp,
+                    "sha256": stamp,
+                    "missing_symbols": [],
+                    "empty_symbols": [],
+                }
+            instance = capture.observe(strategy, dates)(**params)
+            validate_runtime(instance, market)
+            result = aq.backtest(
+                instance,
+                market=cfg,
+                start=start,
+                end=end,
+                cash=cash,
+                price_mode="adjusted",
+                save_html=False,
+                strict_fields=True,
+                **kwargs,
+            )
+            if result.benchmark_returns is None or (
+                expected_benchmark and result.benchmark_name != expected_benchmark
+            ):
+                raise ValueError("Strategy benchmark unavailable or changed")
+            if len(result.equity_curve) < (1 if daily else 2):
+                raise ValueError("Insufficient instrument history in requested period")
+            trades = capture.trades(result, settings)
+        except Exception:
+            if not fixture and markers != feeds.read_feeds() and attempt < 2:
+                continue
+            raise
+        if fixture or markers == feeds.read_feeds():
+            break
+    else:
+        raise ValueError("Market data changed during backtest. Retry later.")
+    base = (
+        1 + result.benchmark_returns.reindex(result.equity_curve.index).fillna(0.0)
+    ).cumprod()
     curve = []
     high = 1.0
-    for day, base in benchmark.items():
-        if day not in nav:
-            continue
-        value = nav[day]
-        high = max(high, value)
+    for (ts, equity), benchmark in zip(result.equity_curve.items(), base, strict=True):
+        day = ts.date().isoformat()
+        nav = float(equity) / cash
+        high = max(high, nav)
         curve.append(
             {
                 "date": day,
-                "nav": value,
-                "benchmark": base,
-                "excess": value - base,
-                "drawdown": value / high - 1,
+                "nav": nav,
+                "benchmark": float(benchmark),
+                "excess": nav - benchmark,
+                "drawdown": nav / high - 1,
             }
         )
-    if not curve or (len(curve) < 2 and not daily):
-        raise ValueError("Insufficient instrument history in requested period")
-    trades = []
-    for t in result.executions_df.itertuples():
-        trades.append(
-            {
-                "date": t.timestamp.date().isoformat(),
-                "symbol": code(t.symbol),
-                "side": t.side,
-                "quantity": t.quantity,
-                "lots": t.quantity / lot,
-                "price": t.price,
-                "fee": t.commission,
-                "raw_price": t.raw_price,
-                "slippage": (t.price - t.raw_price)
-                * t.quantity
-                * (1 if t.side == "buy" else -1),
-            }
+    if not fixture:
+        symbols = {t["symbol"] for t in trades}
+        symbols.update(s.lower() for s in meta.get("pool") or ())
+        symbols.update(p["symbol"] for rows in capture.positions.values() for p in rows)
+        symbols.update(
+            s.lower() for orders in capture.pending.values() for s, _, _ in orders
         )
-    positions = {day: [] for day in benchmark}
-    for p in result.positions_df.itertuples():
-        day = p.date.date().isoformat()
-        if p.long_shares:
-            positions[day].append(
-                {
-                    "symbol": code(p.symbol),
-                    "quantity": p.long_shares,
-                    "close": p.close,
-                    "weight": p.long_shares * p.close / (nav[day] * cash),
-                }
+        snap["names"] = resolve(market, symbols)
+        # aqtrader includes the first session's benchmark return against the prior close.
+        curve[0]["opening_nav"] = 1.0
+    audit = [point.copy() for point in curve]
+    balances = settle(audit, capture.positions, trades, cash, {})
+    for point, (ts, eq), bal in zip(
+        audit, result.equity_curve.items(), result.cash_curve, strict=True
+    ):
+        if not (
+            isclose(point["nav"] * cash, eq, abs_tol=tolerance(), rel_tol=1e-11)
+            and isclose(
+                balances[point["date"]], bal, abs_tol=tolerance(), rel_tol=1e-11
             )
-    for items in positions.values():
-        items.sort(key=lambda item: item["symbol"])
-    balances = settle(curve, positions, trades, cash, nav)
-    final = float(result.equity_curve.iloc[-1])
-    if not math.isclose(curve[-1]["nav"] * cash, final, rel_tol=0, abs_tol=tolerance()):
-        raise ValueError(
-            "Settled terminal equity differs from AKQuant beyond OIP_EQUITY_TOLERANCE"
-        )
-    fees = {k: options[k] for k in ("commission_rate", "stamp_tax_rate")}
+        ):
+            raise ValueError(
+                "Settled equity differs from aqtrader beyond OIP_EQUITY_TOLERANCE"
+            )
+    if observer:
+        observer(capture, result)
     metrics = summarize(
-        curve, trades, cash, fees, options["slippage"]["value"] * 10000, oos_start
+        curve,
+        trades,
+        cash,
+        fees(settings),
+        settings["slippage"]["value"] * 10000,
+        oos_start,
+    )
+    metrics["benchmark"] = result.benchmark_name
+    snap.update(
+        market=market,
+        start=curve[0]["date"],
+        end=curve[-1]["date"],
+        benchmark=result.benchmark_name,
+        engine_hash=engine_hash(),
+        engine=settings,
+        strategy_hash=sha256(source.read_bytes()).hexdigest(),
+        data_dates={name: info["last_date"] for name, info in markers.items()},
     )
     return {
-        **(
-            {
-                "ledger": close_ledger(
-                    result, frames, positions, nav, cash, code, balances
-                )
-            }
-            if daily
-            else {}
-        ),
         "metrics": metrics,
         "curve": curve,
         "trades": trades,
-        "positions": positions,
+        "positions": capture.positions,
+        "snapshot": snap,
+        **({"ledger": capture.ledger} if daily else {}),
     }
-
-
-def settle(curve, positions, trades, initial, nav):
-    """Settle all fills before marking positions. A multi-symbol AKQuant
-    cash_curve sample can precede later executions with the same timestamp.
-    """
-    from collections import defaultdict
-    from math import fsum
-
-    flows = defaultdict(list)
-    for trade in trades:
-        value = trade["quantity"] * trade["price"]
-        flows[trade["date"]].extend(
-            [value if trade["side"] == "sell" else -value, -trade["fee"]]
-        )
-    balances = {}
-    cash = initial
-    high = 1.0
-    for point in curve:
-        day = point["date"]
-        cash = fsum([cash, *flows[day]])
-        balances[day] = cash
-        held = positions[day]
-        equity = fsum([cash, *(p["quantity"] * p["close"] for p in held)])
-        for p in held:
-            p["weight"] = p["quantity"] * p["close"] / equity
-        value = nav[day] = equity / initial
-        high = max(high, value)
-        point.update(
-            nav=value, excess=value - point["benchmark"], drawdown=value / high - 1
-        )
-    return balances
-
-
-def close_ledger(result, frames, positions, nav, initial, code, cash):
-    """Reconstruct the close from T orders, never T+1 fills or prices."""
-    from collections import defaultdict
-
-    changes = defaultdict(lambda: defaultdict(float))
-    for order in result.orders_df.itertuples():
-        day = order.created_at.date().isoformat()
-        if day not in positions:
-            continue
-        # orders_df is a final-state table. Ignore later updates when replaying T.
-        quantity = order.quantity
-        if order.updated_at.date().isoformat() == day:
-            if order.status.lower() in {
-                "rejected",
-                "cancelled",
-                "canceled",
-                "expired",
-                "filled",
-            }:
-                continue
-            quantity -= order.filled_quantity
-        changes[day][code(order.symbol)] += (
-            quantity if order.side == "buy" else -quantity
-        )
-
-    prices = {}
-    for alias, frame in frames.items():
-        prices[code(alias)] = frame.set_index("date")["close"]
-    ledger = {}
-    for day, held in positions.items():
-        if day not in nav:
-            continue
-        equity = nav[day] * initial
-        current = {p["symbol"]: p for p in held}
-        rows = []
-        for symbol in sorted(current.keys() | changes[day].keys()):
-            delta = changes[day].get(symbol, 0)
-            item = current.get(symbol, {})
-            price = item.get("close")
-            if price is None:
-                price = float(prices[symbol].asof(day))
-            change = delta * price / equity
-            weight = item.get("weight", 0)
-            rows.append(
-                {
-                    "symbol": symbol,
-                    "side": "buy" if delta > 0 else "sell" if delta < 0 else "hold",
-                    "quantity_change": delta,
-                    "current_weight": weight,
-                    "target_weight": weight + change,
-                    "weight_change": change,
-                    "close": price,
-                }
-            )
-        ledger[day] = {
-            "cash": cash[day],
-            "signal": {
-                "asof": day,
-                "rebalance": any(r["quantity_change"] for r in rows),
-                "items": rows,
-            },
-        }
-    return ledger

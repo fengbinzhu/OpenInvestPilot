@@ -6,17 +6,49 @@ async function openGenerator(){
   try{data=await api('/studio')}catch(e){return toast(e.message)}
   if(serial!==viewSerial)return;
   d.innerHTML=`<div class="bar"><h2>${tr('Generate a private strategy','生成私有策略')}</h2><button class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>${data.placeholder?placeholderTag():''}
-    <form id="generateForm" class="editor"><label>${tr('Strategy type','策略类型')}<select name="kind"><option value="time">${tr('Timing · one stock','择时 · 单只股票')}</option><option value="cross">${tr('Cross section','截面')}</option></select></label>
-    <label>${tr('Historical CSI 300 members · Ctrl to select multiple','沪深 300 历史成分股 · 按 Ctrl 多选')}<select multiple size="5" name="pool" required>${data.pool.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
-    <label>${tr('Constraints','约束说明')}<textarea required name="constraints" maxlength="3000"></textarea></label>
-    <button class="dark">${ic("play")}${tr('Submit generation','提交生成任务')}</button></form><div id="jobs" aria-live="polite"></div>`;
+    <form id="generateForm" class="editor">
+    <label>${tr('Market','市场')}<select name="market"><option value="AShare">${marketLabel('AShare')}</option><option value="AShareETF">${marketLabel('AShareETF')}</option></select></label>
+    <label>${tr('Starter template','入门模板')}<select name="kind"><option value="time">${tr('Single instrument trend','单标的趋势')}</option><option value="cross">${tr('Constituent or A-share ETF rotation','成分股或A股ETF 轮动')}</option></select></label>
+    <label id="groupPicker" hidden>${tr('Universe','股票池')}<select name="universe"></select></label>
+    <div id="instrumentPicker">
+    <label>${tr('Find by trading code','按交易代码筛选')}<input type="search" name="filter" placeholder="SH. / SZ." autocomplete="off"></label>
+    <label><span id="poolHint"></span><select size="5" name="pool" required></select></label></div>
+    ${data.placeholder?'':`<label>${tr('Constraints','约束说明')}<textarea name="constraints" maxlength="3000" placeholder="${tr('Leave empty to use the template','留空直接使用模板')}"></textarea></label>`}
+    <button class="dark">${ic("play")}${tr('Create strategy','创建策略')}</button></form><div id="jobs" aria-live="polite"></div>`;
   if(!d.open)d.showModal();
+  const fields=$('generateForm').elements;
+  function instruments(){
+    const group=fields.universe.value;
+    $('instrumentPicker').hidden=!!group;
+    fields.pool.disabled=!!group;
+    fields.pool.required=!group;
+  }
+  function filter(){
+    const q=fields.filter.value.trim().toLowerCase();
+    for(const option of fields.pool.options)option.hidden=!option.selected&&!option.value.includes(q);
+  }
+  function choose(){
+    const group=data.markets[fields.market.value],multi=fields.kind.value==='cross';
+    $('groupPicker').hidden=!multi;
+    fields.universe.innerHTML=`<option value="">${tr('Selected instruments','指定标的')}</option>`+group.universes.map(code=>`<option value="${esc(code)}">${esc(indexLabel(code))}</option>`).join('');
+    fields.universe.disabled=!multi;
+    fields.pool.multiple=multi;
+    $('poolHint').textContent=multi?tr('Select two or more for rotation','可多选轮动标的'):tr('Select one instrument','选择一个标的');
+    fields.pool.innerHTML=group.pool.map(c=>`<option value="${esc(c)}">${esc(c.toUpperCase())}</option>`).join('');
+    fields.filter.value='';
+    instruments();
+  }
+  fields.market.onchange=fields.kind.onchange=choose;
+  fields.universe.onchange=instruments;
+  fields.filter.oninput=filter;
+  choose();
   $('generateForm').onsubmit=async e=>{
     e.preventDefault();
     const f=new FormData(e.target);
     e.submitter.disabled=true;
     try{
-      const j=await api('/generations',{pool:f.getAll('pool'),kind:f.get('kind'),constraints:f.get('constraints')});
+      const group=f.get('universe'),constraints=f.get('constraints')?.trim();
+      const j=await api('/generations',{market:f.get('market'),pool:f.getAll('pool'),kind:f.get('kind'),constraints:constraints||'Template',template_only:!constraints,...(group?{universe:group}:{})});
       data.jobs.unshift(j);paintJobs();
     }catch(e){toast(e.message)}finally{e.submitter.disabled=false}
   };
@@ -26,7 +58,7 @@ async function openGenerator(){
     if(serial!==viewSerial||!$('jobs'))return;
     const active=j=>['queued','running'].includes(j.status);
     $('jobs').innerHTML=data.jobs.map(j=>`<article><strong>${stateLabel(j.status)}</strong> · #${j.id.slice(-6)} ${j.placeholder?placeholderTag():''}
-       ${active(j)?`<p>${j.position?tr('Queue position ','排队位置 ')+j.position+' · ':''}${tr('Estimated up to ','预计最长 ')}${j.limit/3600} h <button data-cancel="${j.id}">${tr('Cancel','取消任务')}</button></p>`:esc(j.error||'')}
+       ${active(j)?`<p>${j.position?tr('Queue position ','排队位置 ')+j.position+' · ':''}${tr('Estimated up to ','预计最长 ')}${j.limit/3600} h <button data-cancel="${j.id}">${tr('Cancel','取消任务')}</button></p>`:esc(backtestError(j.error)||'')}
        ${j.project_id?`<button onclick="modal.close();showPilot('${j.project_id}',true)">${tr('Open strategy & automatic backtest','查看策略和自动回测')}</button>`:''}</article>`).join('');
     $('jobs').querySelectorAll('[data-cancel]').forEach(b=>b.onclick=async()=>{
       try{await api('/generations/'+b.dataset.cancel+'/cancel',null);await refresh()}catch(e){toast(e.message)}
@@ -117,7 +149,7 @@ function codeFault(code){
   }
   if(stack.length)return [stack.at(-1)[1],tr('Bracket is never closed','括号没有闭合')];
   if(!/^class\s+\w+\s*\([^)]*\bStrategy\b/m.test(text))return [1,tr('One class must inherit Strategy','须有一个继承 Strategy 的类')];
-  if(!/^\s+def\s+(on_bar|on_cross_section)\s*\(/m.test(text))return [1,tr('Implement on_bar or on_cross_section','缺少 on_bar 或 on_cross_section 方法')];
+  if(!/^\s+def\s+(on_bar|on_bars|on_rebalance|on_cross_section)\s*\(/m.test(text))return [1,tr('Implement on_bar, on_bars, on_rebalance or on_cross_section','请实现 on_bar、on_bars、on_rebalance 或 on_cross_section')];
   return null;
 }
 // The server answers in English. These are the rules a strategy author is likely to meet.
@@ -128,10 +160,15 @@ function serverFault(text){
     [/^(.+) is imported twice$/,'$1 重复导入'],
     [/^Only one class is allowed$/,'一份代码只能有一个策略类'],
     [/^Move this statement into a function or the class$/,'请把这行放进函数或策略类里'],
-    [/^One class must inherit akquant\.Strategy$/,'须有一个继承 akquant.Strategy 的类'],
-    [/^Implement on_bar.*$/,'缺少 on_bar(bar) 或 on_cross_section(trading_date, timestamp) 方法'],
+    [/^One class must inherit aqtrader\.Strategy$/,'须有一个继承 aqtrader.Strategy 的类'],
+    [/^Implement on_bar.*$/,'请实现 on_bar、on_bars、on_rebalance 或 on_cross_section'],
     [/^Invalid signature for (.+)$/,'$1 的参数个数不对'],
-    [/^Strategy callback and kind disagree$/,'不能在择时（on_bar）和截面（on_cross_section）之间切换，请新建策略'],
+    [/^Strategy callback and kind disagree$/,'不能在择时（on_bar）和截面或多标的之间切换，请新建策略'],
+    [/^Unknown market field$/,'请使用当前市场已登记的字段'],
+    [/^Use a single string literal$/,'请直接写一个字符串常量'],
+    [/^Use registered fields.*$/,'因子表达式只支持已登记字段、数值和允许的运算'],
+    [/^Only a literal FactorSpec.*|^Declare factors.*$/,'只支持 FactorSpec(expr="…") 字面量'],
+    [/^Invalid rebalance frequency$/,'请检查调仓周期'],
     [/^Forbidden (?:name|attribute) (.+)$/,'出于安全限制，不能使用 $1'],
     [/^(\w+) is not allowed here$/,'这里不能使用 $1'],
     [/^Module attribute outside numerical allowlist$/,'这个库函数不在允许范围内'],
@@ -148,8 +185,35 @@ function serverFault(text){
 const currentFault=()=>ws.fault||(ws.src?.editable&&dirty()?codeFault(ws.draft):null);
 const faultText=f=>f[0]?tr('Line ','第 ')+f[0]+tr(': ',' 行：')+f[1]:f[1];
 
-async function studioLive(serial){
-  const [list,gone,opened]=await Promise.all([api('/strategies'),api('/strategies/deleted'),pilot?api('/strategies/'+pilot):null]);
+// Only an open editor or diff needs a source file. Discard late responses.
+async function openSource(){
+  const state=ws,{v}=state,serial=viewSerial;
+  if(!v?.readable||state.src)return state.src;
+  if(state.loading)return state.loading;
+  const current=()=>ws===state&&ws.v===v&&serial===viewSerial&&$('studio');
+  state.loading=(async()=>{
+    try{
+      const finish=loadingState($('paneCode'),'editor');
+      const src=await api('/versions/'+v.version_id+'/code').finally(finish);
+      if(!current())return;
+      state.src=src;state.saved=src.code.replace(/\r\n/g,'\n');
+      state.draft=state.drafts.get(v.version_id)??state.saved;
+      mountCode();
+      $('compareSource').hidden=!src.base_id;
+      paintStudio();paintChat();
+      if(ws.panel==='code')$('paneCode').querySelector('textarea')?.focus({preventScroll:true});
+      return src;
+    }catch(error){
+      if(current()){
+        toast(error.message);
+        ws.panel='test';studioLayout();
+      }
+    }finally{if(current())state.loading=null}
+  })();
+  return state.loading;
+}
+async function studioLive(serial,finish){
+  const [list,gone,opened]=await Promise.all([api('/strategies'),account?.guest?[]:api('/strategies/deleted'),pilot?api('/strategies/'+pilot):null]);
   if(serial!==viewSerial)return;
   let v=opened;
   const visible=list.filter(s=>!s.hidden||s.id===pilot);
@@ -160,13 +224,16 @@ async function studioLive(serial){
       v=await api('/strategies/'+pilot);
     }
   }
-  const src=v?.readable?await api('/versions/'+v.version_id+'/code'):null;
+  await finish?.();
   if(serial!==viewSerial)return;
   if(ws.v?.id!==v?.id){ws.before=null;if(ws.panel==='info')ws.panel=''}
   if(ws.v?.version_id!==v?.version_id){ws.fault=null;ws.note=''}
-  Object.assign(ws,{list:visible,gone,v,src,last:null,shown:null,peek:null,saving:false,saved:src?src.code.replace(/\r\n/g,'\n'):''});
-  ws.draft=v&&ws.drafts.has(v.version_id)?ws.drafts.get(v.version_id):ws.saved;
-  ws.changes=lineDiff(ws.saved,ws.draft);
+  Object.assign(ws,{list:visible,gone,v,src:null,loading:null,last:null,shown:null,peek:null,saving:false,saved:'',draft:'',changes:[]});
+  if(v&&!v.readable){
+    ws.drafts.delete(v.version_id);ws.saves.delete(v.version_id);ws.before=null;
+    if(!ws.panel||['code','diff'].includes(ws.panel))ws.panel='test';
+    if(ws.view==='diff')ws.view='test';
+  }
   if(!wide.matches)ws.rail=false;
   const flight=entering;entering=null;
   $('app').inert=false;$('app').className='';document.body.classList.add('studioOn');
@@ -179,7 +246,7 @@ async function studioLive(serial){
     mountCode();
   }
   studioLayout();paintChat();paintSend();paintBell();
-  if(aiOn()){paintEvolve();loadEvolution(serial)}
+  if(aiOn()&&!account?.guest&&(!v||v.ai_allowed)){paintEvolve();loadEvolution(serial)}
   if(flight)requestAnimationFrame(()=>{if(serial===viewSerial&&$('studio'))flyNav(flight,true)});
   if(!v){
     heroWave(serial);
@@ -206,68 +273,69 @@ function studioLibrary(){
 const legalLinks=()=>[['Terms','Terms'],['Privacy','Privacy'],['Feedback',tr('Feedback','反馈')]].map(([k,n])=>sb('site:'+k,n,'')).join('');
 function settingsForm(v){
   const inputs=v.latest?.inputs,kept=ws.forms.get(v.id)||{},params=inputs?.params||v.params;
-  const start=kept.start||inputs?.start||(v.synthetic?'2025-03-03':v.kind==='cross'?'2020-01-01':'2024-01-01');
+  const start=kept.start||inputs?.start||(v.synthetic?'2025-03-03':v.standard_start||'2021-01-01');
   const end=kept.end||inputs?.end||(v.synthetic?'2025-03-28':feed.asof||feed.available);
   return `<form id="paramsForm" class="runform"><h3>${tr('Backtest settings','回测参数')}</h3>
     ${Object.keys(v.limits).length?'':`<small>${tr('Read-only parameters. Choose a date range to run.','参数只读，可选择日期区间回测。')}</small>`}
     ${Object.entries(v.limits).map(([k,[lo,hi]])=>`<label>${esc(k)} · ${lo}–${hi}<input type="number" required min="${lo}" max="${hi}" name="${esc(k)}" value="${esc(kept[k]??params[k])}"></label>`).join('')}
     <label>${tr('From','开始日期')}<input required type="date" name="start" value="${esc(start)}"></label>
     <label>${tr('To','结束日期')}<input required type="date" name="end" value="${esc(end)}"></label>
-    <button class="dark">${ic('play')}${tr('Run backtest','运行回测')}</button><div id="runProgress" role="status" hidden></div></form>`;
+    <button class="dark" ${v.runnable?'':'disabled'}>${ic('play')}${v.runnable?tr('Run backtest','运行回测'):tr('Legacy engine. Read only.','旧引擎，不能再运行')}</button><div id="runProgress" role="status" hidden></div></form>`;
 }
 function studioShell(v){
   const names=panels(),icons={code:'work',diff:'diff',test:'chart'};
-  const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['Forum','users',tr('Forum','论坛')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
+  const locked=v?.locked;
+  if(v&&!v.readable){delete icons.code;delete icons.diff}
+  const nav=[['Home','home',tr('Home','首页')],['Explore','compass',tr('Explore','策略广场')],['Markets','candles',tr('Markets','行情')],['Forum','users',tr('Forum','论坛')],['My Pilot','pilot',tr('My Pilot','我的领航员')]];
   const views=[['files','file',tr('Strategies and code','策略与代码')],['diff','diff',names.diff],['test','chart',names.test]];
   return `<div id="studio">
   <div class="s-top">${si('fold','panel',tr('Toggle sidebar','收起或展开侧栏'))}<button type="button" class="brand s-brand" data-do="site:Home" aria-label="OpenInvestPilot">${find('header .brand svg').outerHTML}</button>
     <div class="s-mode" role="group" aria-label="${tr('Studio mode','工作台模式')}">${sb('mode:agent','Agent','')}${sb('mode:dev',tr('Developer','开发者'),'')}</div><span class="s-gap"></span>
     ${sb('language',currentLang==='en'?'中文':'EN','s-text')}${si('theme','moon',tr('Light or dark','切换深浅色'))}<button type="button" class="ib bell" data-do="alerts"></button>${v?si('more:'+v.id,'more',tr('More','更多操作'),'aria-haspopup="menu"'):''}</div>
   <div class="s-body">
-    <div class="s-act" role="navigation" aria-label="${tr('Developer tools','开发者工具')}">${views.map(([k,i,n])=>si('view:'+k,i,n,`data-view="${k}"`)).join('')}<span class="s-gap"></span>${si('site:Explore','compass',tr('Back to site','返回网站'))}${si('account','user',tr('Account','账号'))}</div>
+    <div class="s-act" role="navigation" aria-label="${tr('Developer tools','开发者工具')}">${views.filter(([k])=>k!=='diff'||v?.readable).map(([k,i,n])=>si('view:'+k,i,n,`data-view="${k}"`)).join('')}<span class="s-gap"></span>${si('site:Explore','compass',tr('Back to site','返回网站'))}${si('site:Markets','candles',tr('Markets','行情'))}${si('account','user',tr('Account','账号'))}</div>
     <section class="s-side" aria-label="${tr('Sidebar','侧边栏')}"><div data-for="files"></div><div data-for="diff"></div><div data-for="test"><h2>${names.test}</h2><div id="sideForm"></div><div id="sideResult"></div></div></section>
     <aside class="s-rail" aria-label="${tr('Navigation','导航')}">${sb('new',ic('plus')+'<span>'+tr('New chat','新对话')+'</span>','s-item')}
       <div>${studioLibrary()}</div>
-      <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(account?.username||'')+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
+      <div class="s-foot-nav">${nav.map(([n,i,label])=>sb('site:'+n,ic(i)+'<span>'+label+'</span>','s-item')).join('')}${sb('account',ic('user')+'<span class="username">'+esc(displayName(account))+'</span>','s-item')}<div class="s-legal">${legalLinks()}</div></div></aside>
     <main class="s-main">${v?'':'<svg class="s-wave" id="wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true"></svg>'}
       <div class="s-head">${v?`<h1 class="strategyName" data-strategy="${v.id}">${esc(v.name)}</h1><span class="s-tag">v${v.revision}</span><span class="s-gap"></span><span class="row s-tools">${Object.entries(icons).map(([k,i])=>si('toggle:'+k,i,names[k],`data-tool="${k}"`)).join('')}</span>`:''}</div>
       <div class="s-scroll" id="chatScroll"><div class="s-thread" id="chat" aria-live="polite"></div></div>
-      <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
-        <div class="s-bar">${aiOn()?!v||v.readable?evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('CSI 300 daily bars, data to ','沪深 300 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
-        <div class="s-note">${aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
+      <div class="s-compose"><div class="s-pet">${pixiu()}</div><form class="s-box" id="chatForm"><textarea class="s-input" id="chatInput" ${locked||account?.guest?'disabled':''} rows="1" maxlength="4000" aria-label="${tr('Message','输入修改要求')}" placeholder="${locked?tr('Locked code is never sent to AI.','锁定代码不会发送给 AI。'):account?.guest?tr('Guest trial','访客体验'):v?tr('Describe the change you want','描述你想怎么改这个策略'):tr('Describe an idea to test','描述想验证的策略想法')}"></textarea>
+        <div class="s-bar">${locked?'':aiOn()?!v||v.readable?modelButton()+evolveTools():'':`<span class="s-tag">${tr('AI not connected','AI 未接入')}</span>`}<span class="s-about">${v?universe(v)+tr(' · data to ','，数据至 ')+(feed.asof||feed.available||'—'):tr('A-share and A-share ETF daily bars through ','A股和A股ETF 日线，数据至 ')+(feed.asof||feed.available||'—')}</span><button class="sb s-send" aria-label="${tr('Send','发送')}">${ic('up')}</button></div></form>
+        <div class="s-note">${!locked&&!account?.guest&&aiOn()?tr('AI can be wrong. Messages and code are sent to the model service. ','AI 可能出错，对话和代码会发送给模型服务。'):''}${tr('Past performance does not predict the future. Not investment advice.','历史表现不代表未来，不构成投资建议。')}</div></div>
       ${v?'':`<div class="s-samples">${studioSamples()}</div>`}</main>
     ${v?`<section class="s-panel" aria-label="${tr('Workspace','工作区')}"><div class="s-grip" id="grip"></div>
       <div class="s-phead"><div class="s-tabs" role="tablist"></div><b></b><span class="s-sub"></span><span class="s-gap"></span>${si('panel:','close',tr('Close','关闭'))}</div>
       <div class="s-panes"><div class="s-pane" id="paneCode"></div><div class="s-pane" id="paneDiff"></div>
-        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${ws.src?.base_id?sb('compare',tr('Backtest both versions','与来源版本同区间对比')):''}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
+        <div class="s-pane" id="paneTest"><div class="s-pad"><div id="paneForm">${settingsForm(v)}</div>${sb('compare',tr('Backtest both versions','与来源版本同区间对比'),'s-btn','id="compareSource" hidden')}${runsFold()}<p id="jobState" role="status"></p><div id="comparison" class="scroll"></div><div id="runLabel"></div><div id="runOutput"></div></div></div>
         <div class="s-pane" id="paneInfo"><div class="s-pad">${paperForm(v)}<div>${sourceName(v)} · v${v.revision} · ${universe(v)}${v.profile_draft?' · '+tr('Draft, pending review','草稿，待组内确认'):''}</div><div>${plainProfile(v)}</div>${publication(v)}${adminForm(v)}</div></div></div>
       <div class="s-foot"></div></section>`:''}
   </div><div class="s-status"></div></div>`;
 }
 function studioSamples(){
-  const mine=ws.list.filter(s=>s.mine&&!s.community).slice(0,2),official=ws.list.find(s=>s.official&&s.readable);
+  const mine=ws.list.filter(s=>s.mine&&!s.community&&!s.locked).slice(0,2),official=ws.list.find(s=>s.official&&s.ai_allowed);
   const row=(act,label,hint)=>sb(act,`<span>${label}</span><span>${hint}</span>`,'');
   const name=s=>'<span class="strategyName">'+esc(s.name)+'</span>';
   return mine.map(s=>row('edit:'+s.id,tr('Continue with ','继续修改 ')+name(s),tr('Code','代码'))).join('')
     +(official?row('open:'+official.id,tr('Look at ','查看官方策略 ')+name(official),tr('Backtest','回测')):'')
-    +(aiOn()?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('From a built-in template, without AI','使用内置模板，不使用 AI')));
+    +(account?.guest?'':row('generate',tr('Generate a private strategy','生成私有策略'),tr('Start with an A-share or A-share ETF template','从 A股或 A股ETF 模板开始')));
 }
 // Decorative background, drawn from a published strategy curve.
-async function heroWave(serial){
-  const v=ws.list.find(s=>s.official&&s.shared);
-  if(!v)return;
-  try{
-    const {curve}=await api('/strategies/'+v.id+'/shared');
-    if(serial!==viewSerial||!$('wave'))return;
-    const step=Math.max(1,Math.floor(curve.length/60)),points=curve.filter((_,i)=>i%step===0);
-    $('wave').innerHTML=[['nav','--blue',300],['benchmark','--benchmark',210]].map(([k,color,height])=>{
-      const y=points.map(p=>p[k]),lo=Math.min(...y),hi=Math.max(...y);
-      return `<path stroke="var(${color})" d="M${y.map((n,i)=>(i/Math.max(1,y.length-1)*1000).toFixed(1)+' '+(370-(n-lo)/(hi-lo||1)*height).toFixed(1)).join('L')}"/>`;
-    }).join('');
-  }catch(e){/* Decoration only */}
+function heroWave(serial){
+  const points=ws.list.find(s=>s.official&&s.shared?.curve?.length)?.shared.curve;
+  if(!points||serial!==viewSerial||!$('wave'))return;
+  $('wave').innerHTML=[['nav','--blue',300],['benchmark','--benchmark',210]].map(([k,color,height])=>{
+    const y=points.map(p=>p[k]),lo=Math.min(...y),hi=Math.max(...y);
+    return `<path stroke="var(${color})" d="M${y.map((n,i)=>(i/Math.max(1,y.length-1)*1000).toFixed(1)+' '+(370-(n-lo)/(hi-lo||1)*height).toFixed(1)).join('L')}"/>`;
+  }).join('');
+}
+function modelButton(){
+  return `<button id="modelPick" type="button" class="sb s-pill" aria-expanded="false" aria-controls="modelMenu"><span>${tr('Model','模型')}</span>${ic('down')}</button><div id="modelMenu" popover="auto" role="group" aria-label="${tr('Choose a model','选择模型')}"></div>`;
 }
 function bindStudio(){
-  const root=$('studio');
+  const root=$('studio'),pick=$('modelPick');
+  if(pick)loadModelViews().then(view=>{if(pick.isConnected)view.bind(pick)}).catch(()=>{pick.onclick=()=>openModels()});
   root.onclick=e=>{
     const b=e.target.closest('[data-do]');
     if(!b)return;
@@ -283,6 +351,7 @@ function bindStudio(){
   $('chatForm').onsubmit=e=>{
     e.preventDefault();
     if(ws.reply)return ws.reply.abort();
+    if(ws.v?.locked||account?.guest)return;
     const text=input.value.trim(),evolve=ws.evolve.on&&aiOn()&&!!ws.v?.readable;
     if(!text&&!evolve)return;
     input.value='';ws.texts.delete(at);fit();
@@ -313,6 +382,7 @@ const studioActions={
   mode(m){
     if(m==='dev'&&!wide.matches)return toast(tr('Developer mode needs a wider screen','开发者模式需要更宽的屏幕'));
     ws.mode=m;storage.setItem('oip-studio-mode',m);
+    if(m==='dev'&&ws.v?.readable)ws.panel='code';
     if(m==='dev'&&!ws.v)return render();
     if(m==='agent'&&ws.panel==='code')ws.panel='';
     studioLayout();
@@ -331,10 +401,10 @@ const studioActions={
   toggle(p){studioActions.panel(ws.panel===p?'':p)},
   view(k){if(ws.view===k&&ws.side)ws.side=false;else{ws.view=k;ws.side=true}studioLayout()},
   jump(n){jumpTo(+n)},
-  copy(){copyPilot(ws.v.id)},
+  copy(){if(ws.v.can_copy)copyPilot(ws.v.id)},
   paper(){studioActions.panel('info');$('paneInfo').scrollTop=0;openPaper()},
   publish(){studioActions.panel('info');if($('preview'))$('preview').open=true;($('preview')||$('withdraw')).scrollIntoView({block:'start'})},
-  generate(){openGenerator()},
+  generate(){if(!account?.guest)openGenerator();else auth()},
   compare(){submitBacktest(true)},
   save(){saveVersion(false)},
   saveRun(){saveVersion(true)},
@@ -352,7 +422,11 @@ function studioLayout(){
   const root=$('studio');
   if(!root)return;
   const dev=devMode(),{v}=ws;
-  if(dev&&!ws.panel)ws.panel='code';
+  if(dev&&!ws.panel)ws.panel=v?.readable?'code':'test';
+  if(v&&['code','diff'].includes(ws.panel)){
+    if(!v.readable)ws.panel='test';
+    else if(!ws.src)openSource();
+  }
   if(ws.panel!=='diff')ws.peek=null;
   root.className=[dev?'dev':'agent',v?'':'home',talking()?'talking':'',v&&ws.panel?'open':'',ws.rail?'':'norail',ws.side?'':'nods'].join(' ');
   studioWidths();paintSend();
@@ -380,7 +454,7 @@ function paintStudio(){
     b.querySelector('.dot')?.remove();
     if(changed&&b.dataset.tool==='diff')b.insertAdjacentHTML('beforeend',dot);
   });
-  const tabs=['code','diff','test',...(ws.panel==='info'?['info']:[])];
+  const tabs=[...(v.readable?['code','diff']:[]),'test',...(ws.panel==='info'?['info']:[])];
   root.querySelector('.s-tabs').innerHTML=tabs.map(k=>sb('panel:'+k,(k==='code'?'strategy.py':k==='test'?tr('Result','回测结果'):names[k])+(k==='code'&&changed?dot:''),'',`role="tab" aria-selected="${k===ws.panel}"`)).join('');
   root.querySelector('.s-sub').innerHTML=seen?countOf(seen.rows):ws.panel==='diff'&&changed?count:ws.panel==='code'?(src?src.editable?'':tr('Read only','只读'):''):'';
   if(ws.panel==='diff')paintDiff();
@@ -389,7 +463,7 @@ function paintStudio(){
   const foot=root.querySelector('.s-foot');
   foot.hidden=!src||!['code','diff'].includes(ws.panel)||ws.panel==='diff'&&!changed&&!seen;
   const state=fault?faultText(fault):changed?tr('Unsaved changes','有未保存的改动'):tr('No unsaved changes','没有未保存的改动');
-  foot.innerHTML=!src?'':seen?`<span class="msg">${seen.reply?tr('Applying replaces your draft. You can undo it.','采用后会替换当前草稿，之后可以撤销。'):seen.old!==undefined&&!seen.rows.some(r=>r.t!==' ')?tr('Same code as the current version','与当前版本的代码相同'):''}</span>${sb('panel:diff',seen.reply?tr('Keep my draft','保留我的草稿'):tr('Current changes','查看当前改动'))}${seen.reply?sb('ai:apply.'+seen.reply.n,tr('Apply','采用这份改动'),'s-btn main'):seen.old!==undefined&&src.editable&&seen.rows.some(r=>r.t!==' ')?sb('restore',tr('Restore this version','恢复这个版本'),'s-btn main'):''}`:!src.editable?`<span class="msg">${tr('Copy first to edit','复制为私有策略后才可编辑')}</span>${sb('copy',tr('Make private copy','复制为私有策略'),'s-btn main')}`
+  foot.innerHTML=!src?'':seen?`<span class="msg">${seen.reply?tr('Applying replaces your draft. You can undo it.','采用后会替换当前草稿，之后可以撤销。'):seen.old!==undefined&&!seen.rows.some(r=>r.t!==' ')?tr('Same code as the current version','与当前版本的代码相同'):''}</span>${sb('panel:diff',seen.reply?tr('Keep my draft','保留我的草稿'):tr('Current changes','查看当前改动'))}${seen.reply?sb('ai:apply.'+seen.reply.n,tr('Apply','采用这份改动'),'s-btn main'):seen.old!==undefined&&src.editable&&seen.rows.some(r=>r.t!==' ')?sb('restore',tr('Restore this version','恢复这个版本'),'s-btn main'):''}`:!src.editable?`<span class="msg">${tr('Copy first to edit','复制为私有策略后才可编辑')}</span>${v.can_copy?sb('copy',tr('Make private copy','复制为私有策略'),'s-btn main'):''}`
     :`<span class="msg ${fault?'bad':''}" role="status">${esc(state)}</span>${changed?`<input class="s-memo" maxlength="500" aria-label="${tr('Change summary','变更摘要')}" placeholder="${tr('Change summary (optional)','变更摘要（可不填）')}" value="${esc(ws.note)}">
       ${sb('discard',tr('Discard','放弃'))}${ws.panel==='code'?sb('panel:diff',tr('View changes','查看改动')):''}${sb('save',tr('Save','保存'),'s-btn',ws.saving?'disabled':'')}${sb('saveRun',ws.saving?tr('Saving…','保存中…'):tr('Save and backtest','保存并回测'),'s-btn main',ws.saving?'disabled':'')}`:sb('saveRun',tr('Backtest','运行回测'))}`;
   const memo=foot.querySelector('.s-memo');
@@ -411,6 +485,7 @@ const percentShort=n=>n==null?'—':(n>0?'+':'')+(n*100).toFixed(2)+'%';
 
 function mountCode(){
   const pane=$('paneCode'),{src}=ws;
+  if(!src&&ws.v.readable)return;
   if(!src){pane.innerHTML=`<div class="s-empty">${ic('lock')} ${tr('Source code is private. Backtests remain available.','源码未公开，仍可运行回测。')}</div>`;return}
   pane.innerHTML=`<div class="s-ed"><pre class="s-gut" aria-hidden="true"></pre><div class="s-lay"><pre aria-hidden="true"></pre><textarea class="s-code" spellcheck="false" wrap="off" autocapitalize="off" aria-label="${tr('Strategy code','策略代码')}"></textarea></div></div>`;
   const area=pane.querySelector('textarea');
@@ -532,11 +607,7 @@ async function compareVersions(body,signal){
   $('runProgress').hidden=true;
   notice(tr('Submitting both versions…','正在提交两个版本…'));
   try{
-    const jobs=[];
-    for(const version_id of [src.base_id,v.version_id]){
-      jobs.push(await submitJob({...body,version_id},signal,notice));
-    }
-    await pollJobs(jobs,signal,notice);
+    const jobs=await runBatch([src.base_id,v.version_id].map(version_id=>({...body,version_id})),signal,notice);
     async function load(){
       let results;
       try{results=await Promise.all(jobs.map(job=>api('/backtests/'+job.id+'/result')))}
@@ -594,7 +665,7 @@ function paintChat(follow){
   $('studio').classList.toggle('talking',talking());
   const latest=!ws.v?'':ws.last?`<div class="s-latest">${resultCard(ws.last,ws.last.job?tr('Latest backtest','最近一次回测'):tr('Shared backtest','共享历史回测'))}</div>`:'';
   const hero=`<div class="s-hero">${pixiu()}<h2>${tr('What do you want to test today?','今天想验证什么策略？')}</h2><p>${tr('Describe an idea, or continue from an existing strategy','用一句话描述想法，或从已有策略继续改')}</p></div>`;
-  const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?aiOn()?tr('Say what to change, or edit the code yourself. Nothing is saved until you confirm.','说出想怎么改，或直接编辑代码。确认之后才会保存。'):tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
+  const hint=ws.v&&!log.length?`<p class="muted">${ws.src&&!ws.src.editable?tr('Read only. Make a private copy to edit the code.','这个策略只读，复制为私有策略后即可修改代码。'):ws.v.readable?aiOn()?tr('Say what to change, or edit the code yourself. Nothing is saved until you confirm.','说出想怎么改，或直接编辑代码。确认之后才会保存。'):tr('Open the code to edit it. Saved versions and backtests are listed here.','打开代码即可修改，保存的版本和回测结果会记录在这里。'):tr('The source code is private. You can still run backtests.','源码未公开，仍可运行回测。')}</p>${ws.v.can_copy&&ws.src&&!ws.src.editable?`<div class="s-acts">${sb('copy',tr('Make private copy','复制为私有策略'))}</div>`:''}`:'';
   box.innerHTML=(ws.v?(ws.v.placeholder?`<p>${placeholderTag()}</p>`:'')+latest+hint:log.length?'':hero)+log.map(f=>'<div>'+f()+'</div>').join('');
   if(follow)$('chatScroll').scrollTop=$('chatScroll').scrollHeight;
 }

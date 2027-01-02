@@ -8,7 +8,7 @@ paths:
       security: []
       operationId: oip.api.system.health
       responses:
-        '200': {description: Database and market readiness including asof and pending}
+        '200': {description: Database and market readiness including asof and pending plus optional chart and backup health}
         '503': {description: Required data or service unavailable}
   /version:
     get:
@@ -23,7 +23,7 @@ paths:
       parameters: [{$ref: '#/components/parameters/Id'}]
       responses:
         '200':
-          description: Public or owned UTF-8 source with one-based inclusive editable ranges
+          description: Authorized UTF-8 source and optional parent diff. Unreleased locked sources require a current administrator.
           content:
             application/json:
               schema:
@@ -43,6 +43,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [code, note]
@@ -63,6 +64,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [name, code_public]
@@ -93,9 +95,9 @@ paths:
               additionalProperties: false
               required: [name]
               properties:
-                name: {type: string, maxLength: 30, description: Empty restores the username}
+                name: {type: string, maxLength: 30, description: Empty restores the default display name}
       responses:
-        '200': {description: Username and nickname}
+        '200': {description: Own profile with public UID and localized display name}
         '400': {description: Unsupported characters}
   /posts:
     get:
@@ -172,6 +174,13 @@ paths:
                   replies: {type: array, items: {$ref: '#/components/schemas/Post'}}
                   next: {type: integer, nullable: true}
         '404': {description: Post not visible}
+  /posts/{id}/author:
+    get:
+      operationId: oip.api.forum.author
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Forum profile for a visible post or reply with an eight-digit public_id}
+        '404': {description: Post not visible}
   /posts/{id}/like:
     post:
       operationId: oip.api.forum.like
@@ -241,13 +250,22 @@ paths:
       operationId: oip.api.studio.studio
       responses:
         '200':
-          description: Historical CSI300 members and recent owned generation tasks
+          description: Available instruments and dynamic universes by market, plus recent generation tasks
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  pool: {type: array, items: {type: string}}
+                  pool: {type: array, items: {type: string}, description: AShare instruments for older clients}
+                  markets:
+                    type: object
+                    description: AShare and AShareETF
+                    additionalProperties:
+                      type: object
+                      required: [pool, universes]
+                      properties:
+                        pool: {type: array, items: {type: string}}
+                        universes: {type: array, items: {type: string}}
                   placeholder: {type: boolean}
                   jobs: {type: array, items: {$ref: '#/components/schemas/Generation'}}
         '404': {description: Resource not visible}
@@ -267,19 +285,21 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [train, test]
               properties:
                 goal: {type: string, maxLength: 4000}
                 lang: {type: string, enum: [zh, en]}
+                selection: {type: string, pattern: '^[a-f0-9]{64}$'}
                 train: {type: array, minItems: 2, maxItems: 2, items: {type: string, pattern: '^\d{4}-\d{2}-\d{2}$'}}
                 test: {type: array, minItems: 2, maxItems: 2, items: {type: string, pattern: '^\d{4}-\d{2}-\d{2}$'}}
       responses:
         '202': {description: Queued evolution of an own private version}
         '400': {description: Unusable periods}
         '404': {description: Resource not visible}
-        '409': {description: Another evolution of this user is active}
+        '409': {description: Another evolution of this user is active or the selected model changed}
         '429': {description: Daily limit reached}
         '503': {description: AI is not configured}
   /evolutions/{id}:
@@ -388,15 +408,20 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [pool, kind, constraints]
               properties:
-                pool: {type: array, minItems: 1, maxItems: 1000, uniqueItems: true, items: {type: string, maxLength: 12}}
+                market: {type: string, enum: [AShare, AShareETF]}
+                universe: {type: string, maxLength: 64}
+                pool: {type: array, minItems: 0, maxItems: 1000, uniqueItems: true, items: {type: string, maxLength: 12}}
                 kind: {type: string, enum: [time, cross]}
+                template_only: {type: boolean}
                 constraints: {type: string, minLength: 1, maxLength: 3000}
       responses:
         '202': {$ref: '#/components/responses/Generation'}
+        '429': {description: Queued and running backtests or rolling 24-hour limit reached}
         '404': {description: Resource not visible}
   /generations/{id}:
     get:
@@ -414,10 +439,29 @@ paths:
         '404': {description: Resource not visible}
   /daily:
     get:
-      operationId: oip.api.portfolios.daily_status
+      operationId: oip.api.portfolios.daily_response
       security: [{session: []}, {}]
       responses:
-        '200': {description: Last published session and feed status}
+        '304': {description: Unchanged market and viewer status}
+        '200':
+          description: Last published session and dual-market feed status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  asof: {type: string, format: date, nullable: true}
+                  pending: {type: string, format: date, nullable: true}
+                  first: {type: string, format: date, nullable: true}
+                  available: {type: string, format: date, nullable: true}
+                  publish_time: {type: string, example: '19:30'}
+                  timezone: {type: string, example: Asia/Shanghai}
+                  data_dates: {type: object, additionalProperties: {type: string, format: date, nullable: true}}
+                  admin: {type: boolean}
+                  ai: {type: boolean}
+                  synthetic: {type: boolean}
+                  can_replay: {type: boolean}
+                  guest_enabled: {type: boolean, default: false}
         '404': {description: Resource not visible}
   /strategies/{id}/shared:
     get:
@@ -449,6 +493,30 @@ paths:
       responses:
         '200': {description: Set follow state}
         '404': {description: Resource not visible}
+  /strategies/{id}/release-source:
+    post:
+      operationId: oip.api.portfolios.release_source
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              x-sensitive: true
+              type: object
+              additionalProperties: false
+              required: [version_id, confirm]
+              properties:
+                version_id: {type: string, minLength: 1, maxLength: 64}
+                confirm: {type: boolean, enum: [true]}
+      responses:
+        '200': {description: Current official version permanently released}
+        '400': {description: Explicit confirmation required}
+        '403': {description: Administrator required}
+        '404': {description: Current protected official version not found}
+        '409': {description: Refresh before releasing a different version}
   /strategies/{id}/profile:
     patch:
       operationId: oip.api.portfolios.profile
@@ -460,6 +528,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               minProperties: 1
@@ -484,7 +553,7 @@ paths:
     get:
       operationId: oip.api.portfolios.accounts
       responses:
-        '200': {description: Current user paper accounts}
+        '200': {description: Current user paper accounts including next_rebalance for empty periodic investments}
         '404': {description: Resource not visible}
     post:
       operationId: oip.api.portfolios.create_account
@@ -503,7 +572,7 @@ paths:
                 start: {type: string, format: date}
                 amount: {type: number, minimum: 0.01, maximum: 999999999, description: US dollars taken from the simulated account}
       responses:
-        '201': {description: Start tracking a pinned version}
+        '201': {description: Start tracking a pinned version with its next_rebalance date if known}
         '409': {description: Not enough available cash or no published close yet}
         '404': {description: Resource not visible}
   /papers/{id}:
@@ -547,7 +616,16 @@ paths:
       security: []
       operationId: oip.api.accounts.settings
       responses:
-        '200': {description: Whether mail is available and the public Turnstile widget configuration}
+        '200': {description: "Registration availability, email support and public Turnstile widget configuration"}
+  /auth/guest:
+    post:
+      security: [{session: []}, {}]
+      operationId: oip.api.handlers.guest
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      responses:
+        '201': {description: Isolated temporary guest session}
+        '200': {description: Keep current session}
+        '404': {description: Guest trials disabled}
   /auth/register:
     post:
       security: []
@@ -557,7 +635,8 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/Account'}
         '400': {description: Invalid or unverified credentials}
-        '409': {description: Username taken}
+        '403': {description: Registration unavailable}
+        '409': {description: Test username taken}
         '503': {description: Verification unavailable}
   /auth/login:
     post:
@@ -676,13 +755,69 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Account'}
         '401': {description: Missing or expired session}
+  /markets:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.instruments
+      parameters:
+        - {in: query, name: industry, schema: {type: integer, minimum: 0, maximum: 9999}}
+        - in: query
+          name: fallback
+          description: Search the other market only if there is no match on the first page.
+          schema: {type: boolean, default: false}
+        - {in: query, name: market, schema: {type: string, enum: [AShare, AShareETF], default: AShare}}
+        - {in: query, name: q, schema: {type: string, maxLength: 60}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 40}}
+      responses:
+        '200': {description: Published instruments ordered by the latest trading amount}
+        '304': {description: Unchanged page}
+        '503': {description: No complete published chart catalog}
+  /markets/{symbol}/related:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.related
+      parameters:
+        - in: path
+          name: symbol
+          required: true
+          schema: {type: string, pattern: '^(?:SH|SZ|sh|sz)\.[0-9]{6}$', maxLength: 9}
+      responses:
+        '200': {description: Visible published holdings and dates of actual public fills}
+        '304': {description: Same results for the current viewer after rechecking permissions}
+        '404': {description: Instrument unavailable}
+        '503': {description: No matching publication}
+  /markets/{symbol}/bars:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.bars
+      parameters:
+        - in: path
+          name: symbol
+          required: true
+          schema: {type: string, pattern: '^(?:SH|SZ|sh|sz)\.[0-9]{6}$', maxLength: 9}
+        - in: query
+          name: interval
+          description: Shanghai time. intraday and 5d return fixed sessions without pagination. 4h is reserved and rejected here.
+          schema: {type: string, enum: [intraday, 5d, 1m, 5m, 15m, 1h, 4h, 1d, 1w, 1M], default: 1d}
+        - {in: query, name: before, schema: {type: string, minLength: 10, maxLength: 16}, description: Exclusive local bar end returned by the previous page}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 600, default: 480}}
+      responses:
+        '200': {description: Forward-adjusted bars and indicators in ascending order}
+        '304': {description: Unchanged publication}
+        '400': {description: Invalid interval or cursor}
+        '404': {description: Instrument unavailable}
+        '503': {description: No complete published chart catalog}
   /strategies:
     get:
       security: [{session: []}, {}]
-      operationId: oip.api.handlers.strategies
+      operationId: oip.api.handlers.strategy_index
+      parameters:
+        - {in: query, name: signals, schema: {type: boolean, default: false}, description: Include signals for followed strategies}
       responses:
+        '304': {description: Directory unchanged for the current viewer}
         '200':
-          description: Visible official and community versions and own private drafts
+          description: Compact visible strategies with up to 120 dated curve points per result. Open details for full profiles and metrics.
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/Strategy'}}
@@ -695,13 +830,15 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [code, name]
               properties:
                 code: {type: string, minLength: 1, maxLength: 300000}
                 name: {type: string, minLength: 1, maxLength: 60}
-                symbol: {type: string, maxLength: 16, description: "One stock for a timing strategy, the index when omitted"}
+                market: {type: string, enum: [AShare, AShareETF]}
+                symbol: {type: string, maxLength: 16, description: "One stock or ETF for a timing strategy"}
       responses:
         '201': {$ref: '#/components/responses/Detail'}
         '400': {description: Invalid file with offending line or an unknown stock}
@@ -767,6 +904,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               minProperties: 1
@@ -792,10 +930,10 @@ paths:
       security: [{session: []}, {}]
       operationId: oip.api.compare.result_rows
       parameters:
-        - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9-]{1,36}$'}}
+        - {name: item, in: query, required: true, schema: {type: string, pattern: '^[bs]:[a-z0-9_-]{1,36}$'}}
         - {name: kind, in: query, required: true, schema: {type: string, enum: [positions, trades]}}
       responses:
-        '200': {description: Rows for CSV. Trades are a list and positions are keyed by date through the published close.}
+        '200': {description: Rows for CSV with a names map keyed by symbol. Trades are a list and positions are keyed by date through the published close.}
         '404': {description: Inaccessible result}
         '409': {description: Job has no result}
         '503': {description: Result files unavailable}
@@ -807,7 +945,7 @@ paths:
         - name: items
           in: query
           required: true
-          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9_-]{1,36}(,[bs]:[a-z0-9_-]{1,36}){1,4}$'}
         - {name: start, in: query, schema: {type: string, format: date}}
         - {name: day, in: query, schema: {type: string, format: date}}
       responses:
@@ -825,7 +963,7 @@ paths:
           in: query
           required: true
           description: Two to five results, b:<backtest id> of the caller or s:<strategy id> with a shared result
-          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9-]{1,36}(,[bs]:[a-z0-9-]{1,36}){1,4}$'}
+          schema: {type: string, maxLength: 200, pattern: '^[bs]:[a-z0-9_-]{1,36}(,[bs]:[a-z0-9_-]{1,36}){1,4}$'}
         - {name: start, in: query, description: Count from the last common close on or before this day, schema: {type: string, format: date}}
       responses:
         '200':
@@ -864,6 +1002,7 @@ paths:
         content:
           application/json:
             schema:
+              x-sensitive: true
               type: object
               additionalProperties: false
               required: [version_id, start, end, params]
@@ -875,6 +1014,7 @@ paths:
                 params: {type: object, additionalProperties: {type: integer}}
       responses:
         '202': {$ref: '#/components/responses/Job'}
+        '429': {description: Queued and running backtests or rolling 24-hour limit reached}
         '400': {description: Invalid parameters or dates}
         '404': {description: Unknown or inaccessible version}
   /backtests/{id}:
@@ -921,6 +1061,7 @@ paths:
                   range: {type: object, nullable: true}
                   curve: {type: array, items: {$ref: '#/components/schemas/Point'}}
                   trade_days: {type: array, items: {type: string, format: date}}
+                  names: {type: object, additionalProperties: {type: string}}
                   positions: {type: array, items: {$ref: '#/components/schemas/Position'}}
                   trades: {type: array, items: {$ref: '#/components/schemas/Trade'}}
         '503': {description: Result files unavailable}
@@ -954,9 +1095,10 @@ components:
           schema:
             type: object
             x-sensitive: true
-            required: [username, password]
+            required: [password]
             additionalProperties: false
             properties:
+              nickname: {type: string, maxLength: 30}
               username: {type: string, pattern: '^[a-zA-Z0-9_]{2,32}$'}
               password: {$ref: '#/components/schemas/FormPassword'}
               email: {$ref: '#/components/schemas/FormEmail'}
@@ -970,9 +1112,13 @@ components:
           schema:
             type: object
             x-sensitive: true
-            required: [username, password]
+            required: [password]
+            oneOf:
+              - required: [email]
+              - required: [username]
             additionalProperties: false
             properties:
+              email: {$ref: '#/components/schemas/FormEmail'}
               username: {type: string, minLength: 1, maxLength: 320}
               password: {$ref: '#/components/schemas/FormPassword'}
               turnstile: {$ref: '#/components/schemas/FormTurnstile'}
@@ -1066,7 +1212,16 @@ components:
       description: Authenticated account
       content:
         application/json:
-          schema: {type: object, properties: {username: {type: string}}}
+          schema:
+            type: object
+            properties:
+              username: {type: string, description: Private session handle}
+              public_id: {type: string, pattern: '^[1-9][0-9]{7}$', description: Permanent public UID. Absent for guests}
+              name: {type: string}
+              name_en: {type: string}
+              default_name: {type: boolean}
+              automatic: {type: boolean}
+              guest: {type: boolean}
     Detail:
       description: Strategy and version
       content:
@@ -1089,11 +1244,13 @@ components:
       properties:
         id: {type: string}
         parent_id: {type: string, nullable: true}
-        parent: {type: object, description: "In the list of own replies: id, text, username and name of the post above"}
+        parent: {type: object, description: "In the list of own replies: id, text and public display names of the post above"}
         text: {type: string}
         created: {type: string, format: date-time}
-        username: {type: string}
-        name: {type: string, nullable: true, description: Nickname if set}
+        name: {type: string, description: Nickname or Chinese default name}
+        name_en: {type: string, description: Nickname or English default name}
+        default_name: {type: boolean}
+        admin: {type: boolean}
         replies: {type: integer}
         likes: {type: integer}
         liked: {type: boolean}
@@ -1129,13 +1286,19 @@ components:
         version_id: {type: string}
         mine: {type: boolean}
         readable: {type: boolean}
+        can_copy: {type: boolean}
+        ai_allowed: {type: boolean}
         note: {type: string, nullable: true}
         history: {type: array, description: Private publication previews for the author, items: {type: object}}
         revision: {type: integer}
         kind: {type: string, nullable: true, enum: [time, cross, null]}
+        signal_type: {type: string, nullable: true, enum: [time_series, cross_sectional, null]}
         source_id: {type: string, nullable: true}
         name: {type: string}
         profile_draft: {type: boolean}
+        category: {type: string, nullable: true, description: Public investment style from the catalogue}
+        next_rebalance: {type: string, format: date, nullable: true, description: Next scheduled signal for a new investment}
+        featured_rank: {type: integer, minimum: 1, maximum: 6, nullable: true, description: Editorial homepage order}
         following: {type: boolean}
         shared: {type: object, nullable: true}
         community: {type: boolean}
@@ -1145,7 +1308,14 @@ components:
         standard_start: {type: string, format: date, nullable: true}
         standard_end: {type: string, format: date, nullable: true}
         official: {type: boolean}
-        benchmark: {type: string}
+        engine: {type: string}
+        market: {type: string, nullable: true}
+        universe: {type: string, nullable: true}
+        runnable: {type: boolean}
+        disabled_reason: {type: string, nullable: true}
+        locked: {type: boolean}
+        en: {type: object, nullable: true, description: English catalogue labels}
+        benchmark: {type: string, nullable: true}
         synthetic: {type: boolean}
         pool: {type: array, items: {type: string}}
         params: {type: object}
@@ -1167,6 +1337,11 @@ components:
         status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
         error: {type: string, nullable: true}
         inputs: {type: object}
+        engine: {type: string}
+        market: {type: string, nullable: true}
+        benchmark: {type: string, nullable: true}
+        runnable: {type: boolean}
+        disabled_reason: {type: string, nullable: true}
         favorite: {type: boolean}
         memo: {type: string, nullable: true, maxLength: 200}
         snapshot: {$ref: '#/components/schemas/Snapshot'}
@@ -1179,13 +1354,19 @@ components:
         missing_symbols: {type: array, items: {type: string}}
         empty_symbols: {type: array, items: {type: string}}
         engine: {type: object}
+        engine_hash: {type: string}
+        strategy_hash: {type: string}
+        standard_cash: {type: number, description: Standard capital before proportional simulation}
+        participation: {type: number, description: Paper investment share of standard capital}
+        data_dates: {type: object}
+        market: {type: string}
         pythonhashseed: {type: string, nullable: true}
         file_count: {type: integer}
         start: {type: string, format: date}
         end: {type: string, format: date}
         benchmark: {type: string}
         sha256: {type: string}
-        market_sha256: {type: string, description: Benchmark calendar and file identity}
+        market_sha256: {type: string, description: Combined identity of both market manifests and calendars}
     Metrics:
       type: object
       required: [nav, cumulative, excess, max_drawdown, sharpe, trades]
@@ -1200,6 +1381,7 @@ components:
         fees: {type: object}
         final_value: {type: number}
         accounting_version: {type: string}
+        benchmark: {type: string}
         annual_turnover: {type: number}
         annual_trades: {type: number}
         total_cost: {type: number}

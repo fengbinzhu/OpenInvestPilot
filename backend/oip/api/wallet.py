@@ -14,7 +14,9 @@ from math import fsum
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from oip import participation
 from oip.api.handlers import missing
+from oip.data.securities import snapshot_names
 from oip.db import (
     Close,
     DailyState,
@@ -26,7 +28,7 @@ from oip.db import (
     Wallet,
     now,
 )
-from oip.market import current_market
+from oip.market import publication_status
 from oip.series import read
 
 START = 1_000_000_00
@@ -102,8 +104,19 @@ def returns(paper, close, fx):
         return paper.proceeds
     if not close:
         return paper.amount
-    cost = (close.metrics["final_value"] - close.cash) * sum(sale_rates(close))
-    back = Decimal(worth(paper, close)) - Decimal(cost) / fx
+    if participation.proportional(close):
+        # Convert the net NAV once. Minimum commission is charged on the
+        # standard position, not again on each user's small allocation.
+        left = close.metrics["final_value"] - participation.liquidation(close)
+        back = (
+            Decimal(paper.amount)
+            / 100
+            * Decimal(str(left))
+            / Decimal(str(close.metrics["initial_cash"]))
+        )
+    else:
+        cost = (close.metrics["final_value"] - close.cash) * sum(sale_rates(close))
+        back = Decimal(worth(paper, close)) - Decimal(cost) / fx
     return max(0, int((back * 100).to_integral_value(ROUND_HALF_UP)))
 
 
@@ -142,23 +155,26 @@ async def redeem(id, user, **kwargs):
 loaded = OrderedDict()
 
 
-def extract(close):
+def extract(close, paper=None):
     ref, last = close.series_ref, close.day.isoformat()
     curve = [p for p in read(ref, "curve") if p["date"] <= last]
     book = defaultdict(lambda: [0.0, 0.0, 0.0])  # Quantity, cost, realized
     trades = [t for t in read(ref, "trades") if t["date"] <= last]
     for t in trades:
         row = book[t["symbol"]]
+        # Keep the book in adjusted units. Display quantities can change on a
+        # split even with no trade, and must never change the cost basis.
+        units = t["quantity"] / t.get("adjustment", 1.0)
         value = t["quantity"] * t["price"]
         if t["side"] == "buy":
-            row[0] += t["quantity"]
+            row[0] += units
             row[1] += value + t["fee"]
         else:
-            cost = row[1] * min(1, t["quantity"] / row[0]) if row[0] else 0
-            row[0] -= t["quantity"]
+            cost = row[1] * min(1, units / row[0]) if row[0] else 0
+            row[0] -= units
             row[1] -= cost
             row[2] += value - t["fee"] - cost
-    return {
+    result = {
         "days": [p["date"] for p in curve],
         "nav": [p["nav"] for p in curve],
         "positions": [
@@ -168,8 +184,21 @@ def extract(close):
         "rates": sale_rates(close),
         "realized": {k: v[2] for k, v in book.items()},
         "trades": trades,
-        "names": read(ref, "snapshot")["names"],
+        "names": snapshot_names(read(ref, "snapshot"), trades, through=last),
     }
+    if participation.proportional(close):
+        for position in result["positions"]:
+            value = position["quantity"] * position["close"]
+            position["sale_fee"] = participation.sale_fee(
+                value, close.snapshot["engine"]
+            )
+    return participation.book(result, paper, close) if paper else result
+
+
+def with_names(series, market=None):
+    context = {"names": series.get("names"), "market": market}
+    names = snapshot_names(context, series["trades"], series["positions"])
+    return dict(series, names=names)
 
 
 def load(closes):
@@ -177,7 +206,10 @@ def load(closes):
         if close.id not in loaded:
             loaded[close.id] = extract(close)
         loaded.move_to_end(close.id)
-    found = {c.id: loaded[c.id] for c in closes}
+    found = {}
+    for close in closes:
+        series = loaded[close.id]
+        found[close.id] = with_names(series, close.snapshot.get("market"))
     while len(loaded) > 64:
         loaded.popitem(last=False)
     return found
@@ -205,12 +237,17 @@ async def state(user):
             await db.scalars(select(SoldInvestment).where(SoldInvestment.owner == user))
         )
         wallet = await db.get(Wallet, user)
-    data = await asyncio.to_thread(load, [r[3] for r in rows if r[3]])
+
+    def project():
+        raw = load([r[3] for r in rows if r[3]])
+        return {p.id: participation.book(raw[c.id], p, c) for p, _, _, c in rows if c}
+
+    data = await asyncio.to_thread(project)
     # Receipts carry the original investment id, name and final settlement data.
     for receipt in receipts:
         rows.append((receipt, receipt, None, receipt if receipt.detail else None))
         if receipt.detail:
-            data[receipt.id] = receipt.detail
+            data[receipt.id] = with_names(receipt.detail)
     if receipts:
         rows.sort(key=lambda r: (r[0].start, r[0].id))
     return wallet, rows, data
@@ -218,7 +255,7 @@ async def state(user):
 
 def account_days(initial, rows, data):
     """Total assets per day: the starting money plus the profit of each investment."""
-    parts = [(p, data[c.id]) for p, _, _, c in rows if c]
+    parts = [(p, data[p.id]) for p, _, _, c in rows if c]
     for day in sorted({d for _, s in parts for d in s["days"]}):
         profit = {}
         for p, s in parts:
@@ -278,7 +315,7 @@ def profit_history(initial, rows, data, day=None):
         prior, previous = total, profits
     if day:
         return missing
-    return {"items": items, "sessions": sorted(current_market().dates)}
+    return {"items": items, "sessions": sorted(publication_status().dates)}
 
 
 def final_sales(paper, series):
@@ -291,7 +328,7 @@ def final_sales(paper, series):
             "symbol": x["symbol"],
             "quantity": x["quantity"],
             "price": x["close"] * (1 - slip),
-            "fee": x["quantity"] * x["close"] * fees,
+            "fee": x.get("sale_fee", x["quantity"] * x["close"] * fees),
         }
         for x in series["positions"]
     ]
@@ -304,7 +341,7 @@ def holdings(rows, data, fx, total):
     for p, _, _, c in rows:
         if not c:
             continue
-        s = data[c.id]
+        s = data[p.id]
         names |= s["names"]
         for symbol, value in s["realized"].items():
             gains[symbol] += value / fx
@@ -312,7 +349,10 @@ def holdings(rows, data, fx, total):
             value, cost = x["quantity"] * x["close"], x["cost"]
             gains[x["symbol"]] += (value - cost) / fx
             if p.closed:
-                gains[x["symbol"]] -= value * sum(s["rates"]) / fx
+                slip, fees = s["rates"]
+                gains[x["symbol"]] -= (
+                    value * slip + x.get("sale_fee", value * fees)
+                ) / fx
                 continue
             row = held.setdefault(
                 x["symbol"],
@@ -327,7 +367,7 @@ def holdings(rows, data, fx, total):
         {
             "symbol": k,
             "name": names.get(k, ""),
-            **{f: round(v, 4) for f, v in row.items()},
+            **{f: v if f == "quantity" else round(v, 4) for f, v in row.items()},
             "average": round(row["cost"] * fx / row["quantity"], 4),
             "pnl": round(row["value"] - row["cost"], 2),
             "weight": row["value"] / total if total else 0,
@@ -378,7 +418,7 @@ async def portfolio(user, **kwargs):
             "positions": positions,
             "symbols": symbols,
             "contributions": [
-                {"name": project.name, "pnl": round(worth(p, c), 2) - p.amount / 100}
+                {"name": project.name, "pnl": round(worth(p, c) - p.amount / 100, 2)}
                 for p, project, _, c in rows
                 if c
             ],
@@ -423,7 +463,7 @@ async def history(user, kind=None, offset=0, limit=50, day=None, **kwargs):
                         }
                     )
             if c and kind != "cash":
-                s = data[c.id]
+                s = data[p.id]
                 trades = s["trades"] + (final_sales(p, s) if p.closed else [])
                 items += [
                     {

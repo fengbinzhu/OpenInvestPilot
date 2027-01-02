@@ -1,8 +1,5 @@
 // Sign-in, verified email, password recovery and account settings.
 'use strict';
-const institutions=[...Object.entries({'National University of Singapore':'nus.jpg','NExT Research Center':'next.png','Asian Institute of Digital Finance':'aidf.jpg','Hefei University of Technology':'hfut.jpeg','University of Science and Technology of China':'ustc.jpg'}).map(([n,f])=>[n,'https://openfinarena.com/images/organizer/'+f]),...Object.entries({'Fudan University':'fudan.edu.cn','Tsinghua University':'tsinghua.edu.cn','Peking University':'pku.edu.cn','Renmin University of China':'ruc.edu.cn','The University of Hong Kong':'hku.hk','Nanyang Technological University':'ntu.edu.sg','Singapore Management University':'smu.edu.sg'}).map(([n,d])=>[n,'https://www.google.com/s2/favicons?sz=128&domain='+d])];
-const seals={'Tsinghua University':'https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Tsinghua_University_Logo.svg/250px-Tsinghua_University_Logo.svg.png','Renmin University of China':'https://upload.wikimedia.org/wikipedia/en/thumb/1/11/Renmin_University_of_China_logo.svg/250px-Renmin_University_of_China_logo.svg.png'};for(const entry of institutions)if(seals[entry[0]])entry[1]=seals[entry[0]];
-const leadingInstitutions=['National University of Singapore','Nanyang Technological University','Singapore Management University'];institutions.sort(([a],[b])=>(leadingInstitutions.includes(a)?leadingInstitutions.indexOf(a):3)-(leadingInstitutions.includes(b)?leadingInstitutions.indexOf(b):3));
 const brands={
   google:'M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z',
   microsoft:'M1 1h10.500v10.500H1zM12.500 1H23v10.500H12.500zM1 12.500h10.500V23H1zM12.500 12.500H23V23H12.500z',
@@ -38,13 +35,21 @@ function signInResult(){
   if(!result)return;
   let to='';
   try{to=sessionStorage.getItem('oip-return')||'';sessionStorage.removeItem('oip-return')}catch{/* Not available */}
-  history.replaceState(null,'',location.pathname+(to||(account?'#Explore':'')));
+  // Recover the requested route before starting its public requests. The
+  // callback outcome controls navigation only. /me still establishes identity.
+  const success=['ok','new','linked','used','verify_email'].includes(result);
+  history.replaceState(null,'',location.pathname+(to.startsWith('#')?to:success?'#Explore':''));
   storage.setItem('oip-session',String(Date.now()));
   return ()=>{
-    const text={linked:tr('Linked','已绑定'),used:tr('Already linked to another account here','该账号已绑定其他用户'),expired:tr('Sign-in expired. Try again.','登录已过期，请重试'),cancelled:tr('Sign-in cancelled','已取消登录'),failed:tr('Sign-in failed. Try again.','登录失败，请重试')}[result];
-    if(result==='new'&&account)return nameDialog(render);
+    const prompt={
+      email_login:tr('Sign in with your email first, then link Google in your account settings.','请先用邮箱登录，再到账户设置中绑定 Google。'),
+      google_conflict:tr('This account is already linked to another Google account. Use the original sign-in method.','此账号已绑定另一个 Google 账号，请用原登录方式登录。'),
+      verify_email:tr('Verify and link your email in account settings.','请到账户设置中验证并绑定邮箱。')
+    }[result];
+    if(typeof prompt==='string')return auth(false,prompt);
+    const text={closed:tr('Registration is not available yet','注册暂未开放'),linked:tr('Linked','已绑定'),used:tr('Already linked to another account here','该账号已绑定其他用户'),expired:tr('Sign-in expired. Try again.','登录已过期，请重试'),cancelled:tr('Sign-in cancelled','已取消登录'),failed:tr('Sign-in failed. Try again.','登录失败，请重试')}[result];
     if(account&&['linked','used'].includes(result))auth();
-    else if(!account)return auth(false,text);
+    else if(!account&&!$('modal').open)return auth(false,text);
     if(text)toast(text);
   };
 }
@@ -64,6 +69,20 @@ function paintLogins(mine,ready){
     try{await api('/me/logins/'+p+'/unlink',null);auth()}catch{toast(tr('Could not unlink. Try again.','解绑失败，请重试。'))}
   };
 }
+function displayName(person){
+  if(!person)return '';
+  if(person.guest)return tr('Guest','访客');
+  return tr(person.name_en,person.name)||person.name||'';
+}
+function uidLine(person){
+  if(!/^[1-9][0-9]{7}$/.test(person.public_id))return '';
+  const label=tr('Copy UID','复制 UID');
+  return `<span class="uidLine">UID ${esc(person.public_id)}<button class="ib" type="button" aria-label="${label}" title="${label}" data-copy-uid="${esc(person.public_id)}">${ic('copy')}</button></span>`;
+}
+document.addEventListener('click',event=>{
+  const id=event.target.closest?.('[data-copy-uid]')?.dataset.copyUid;
+  if(id)copyText(id,tr('UID copied','已复制 UID'));
+});
 function accountTitle(title){
   return `<div class="bar"><h2 id="accountTitle">${title}</h2><button type="button" class="ib" onclick="modal.close()" aria-label="${tr('Close','关闭')}">${ic('close')}</button></div>`;
 }
@@ -71,22 +90,25 @@ const mailTitle=()=>tr('Rebalancing emails','换仓邮件通知');
 const mailLanguage=()=>tr('en','zh');
 function accountSettings(ctx){
   const {settings,ready,mine,box}=ctx,d=$('modal'),has=!!box?.email;
+  const canRemove=!account.automatic||mine.linked.length>0;
   const mailbox=settings.mail?`<div class="setting mailbox">${ic('mail')}<div>${tr('Email','邮箱')}<small class="username">${has?esc(box.email):tr('Not linked','未绑定')}</small></div>
-    <div class="emailActions"><button class="sb" id="bindEmail">${has?tr('Change','更换'):tr('Link email','绑定邮箱')}</button>${has?`<button class="sb" id="removeEmail">${tr('Remove','移除')}</button><button class="sb" id="changePassword">${mine.password?tr('Change password','修改密码'):tr('Set password','设置密码')}</button>`:''}</div></div>`:'';
+    <div class="emailActions"><button class="sb" id="bindEmail">${has?tr('Change','更换'):tr('Link email','绑定邮箱')}</button>${has?`${canRemove?`<button class="sb" id="removeEmail">${tr('Remove','移除')}</button>`:''}<button class="sb" id="changePassword">${mine.password?tr('Change password','修改密码'):tr('Set password','设置密码')}</button>`:''}</div></div>`:'';
   const mailSwitch=settings.mail?`${tip('info',tr('One summary per day for strategies you follow or simulate.','汇总关注和模拟跟踪的策略，每天最多一封。'))}<button type="button" class="sb switch ready" id="mailSwitch" role="switch" aria-checked="${box.enabled}" aria-label="${mailTitle()}"></button>`:
     `<em class="soon">${tr('Coming soon','即将开放')}</em><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="${mailTitle()}"></span>`;
-  d.innerHTML=`<div class="accountBox">${accountTitle(`<span class="username">${esc(account.username)}</span>`)}
-    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(account.name||tr('Not set, the forum shows your username','未设置，论坛显示用户名'))}</small></div><button class="rename" onclick="nameDialog(()=>{render();auth()})">${account.name?tr('Change','修改'):tr('Set','设置')}</button></div>
+  d.innerHTML=`<div class="accountBox">${accountTitle(`<span class="username">${esc(displayName(account))}</span>`)}
+    ${uidLine(account)}
+    <div class="setting">${ic('user')}<div>${tr('Nickname','昵称')}<small class="username">${esc(displayName(account))}</small></div><button class="rename" onclick="nameDialog(()=>{render();auth()})">${account.default_name?tr('Set','设置'):tr('Change','修改')}</button></div>
     ${mailbox}
     <div class="setting">${ic('bell')}<div>${tr('Rebalance notices','换仓提醒')}<small>${tr('On this site, for strategies you follow or simulate','站内提醒，针对关注或模拟的策略')}</small></div><button type="button" class="sb switch ready" role="switch" aria-checked="${inbox.enabled}" aria-label="${tr('Rebalance notices','换仓提醒')}" onclick="switchAlerts(this)"></button></div>
     <div class="setting">${ic('doc')}<div>${mailTitle()}${settings.mail?'':`<small>${tr('Needs a mail service first','需要先接入发信服务')}</small>`}</div>${mailSwitch}</div>
+    <div class="setting">${ic('layers')}<div>${tr('Models','模型')}</div><button class="rename" id="manageModels" type="button" onclick="openModels({back:true})">${tr('Manage','管理')}</button></div>
     <div class="setting loginMethods">${ic('link')}<div>${tr('Sign-in accounts','登录方式')}${tip('info',tr('Link an account to sign in with it','绑定后可直接用它登录'))}</div><div class="logins" id="logins"></div></div>
     <button onclick="logout()">${tr('Log out','退出登录')}</button></div>`;
   paintLogins(mine,ready);
   if(!settings.mail)return;
   $('bindEmail').onclick=()=>accountForm(ctx,'bind');
   if(has){
-    $('removeEmail').onclick=()=>accountForm(ctx,'remove');
+    if(canRemove)$('removeEmail').onclick=()=>accountForm(ctx,'remove');
     $('changePassword').onclick=()=>accountForm(ctx,'reset',box.email);
   }
   $('mailSwitch').onclick=async function(){
@@ -132,7 +154,7 @@ function verification(form,settings,initial){
     panel.hidden=!settings.site||!next;
     if(panel.hidden)return;
     const turn=serial,live=()=>serial===turn&&form.isConnected;
-    panel.innerHTML=`<div class="challenge"></div><span class="verifyNote" role="status">${tr('Loading verification…','正在加载人机验证…')}</span>`;
+    panel.innerHTML=`<div class="challenge"></div><div class="verifyNote"></div>`;
     const box=panel.firstElementChild,status=panel.lastElementChild;
     function failed(){
       if(!live())return;
@@ -141,7 +163,7 @@ function verification(form,settings,initial){
       panel.querySelector('button').onclick=()=>show(next);
     }
     try{
-      await loadWidget(settings.script);
+      await loadWidget(settings.script).finally(loadingState(status,'compact','<div class="loadRow"><i></i><b></b></div>'));
       if(!live())return;
       status.remove();
       widget=window.turnstile.render(box,{
@@ -181,41 +203,63 @@ $('modal').addEventListener('close',()=>{
 async function auth(create=false,notice=''){
   closeAccount();
   const d=$('modal'),user=account;
+  if(user?.guest){
+    d.innerHTML=`<div class="authBox">${accountTitle(tr('Guest','访客'))}<p>${tr('Your trial lasts 30 days in this browser. Logging out ends the trial.','访客体验仅在本浏览器保留 30 天，退出后即结束。')}</p>
+      <button class="dark" id="leaveGuest">${tr('Leave trial','退出体验')}</button></div>`;
+    if(!d.open)d.showModal();
+    $('leaveGuest').onclick=()=>logout();
+    return;
+  }
   const title=user?tr('Account','账户'):create?tr('Register','注册'):tr('Log in','登录');
-  d.innerHTML=`<div class="authBox">${accountTitle(title)}<div role="status">${tr('Loading…','正在加载…')}</div></div>`;
-  const pending=d.firstElementChild;
+  d.innerHTML=`<div class="authBox">${accountTitle(title)}<div></div></div>`;
+  const pending=d.firstElementChild,finish=loadingState(pending.lastElementChild,'compact');
   if(!d.open)d.showModal();
   try{
     const [settings,ready,mine]=await Promise.all([
       api('/auth/settings'),api('/auth/providers').catch(()=>({})),user&&api('/me/logins')
     ]);
     const box=user&&settings.mail&&await api('/me/email');
+    await finish();
     if(!pending.isConnected||!d.open)return;
     const ctx={settings,ready,mine,box};
-    if(user)accountSettings(ctx);
-    else accountForm(ctx,create?'register':'login','',null,notice);
+    if(user){
+      accountSettings(ctx);
+      if(notice){
+        const note=document.createElement('p');
+        note.setAttribute('role','status');note.textContent=notice;
+        $('accountTitle').parentElement.after(note);
+      }
+    }else accountForm(ctx,create?'register':'login','',null,notice);
   }catch(e){
+    await finish();
     if(!pending.isConnected||!d.open)return;
     if(e.status===401&&user)return loginAgain();
     pending.lastElementChild.innerHTML=`${tr('Could not load.','加载失败。')} <button class="sb">${tr('Retry','重试')}</button>`;
     pending.lastElementChild.querySelector('button').onclick=()=>auth(create,notice);
   }
 }
+function nicknameError(err){
+  return err.data?.code==='reserved_nickname'
+    ?tr('That name is reserved. Choose another nickname.','该昵称为保留名称，请换一个。')
+    :tr('Avoid email addresses, email prefixes and control characters.','昵称请勿包含邮箱、邮箱前缀或控制字符。');
+}
 function authError(err){
   const field=err.data?.field||'';
   if(err.status===429)return tr('Too many attempts. Try again later.','操作过于频繁，请稍后重试。');
   if(field==='turnstile')return err.status===503?tr('Verification is unavailable. Try again later.','暂时无法连接人机验证服务，请稍后重试。'):tr('Verification failed. Please try again.','人机验证未通过，请重试。');
-  if(err.status===401)return tr('Incorrect sign-in details.','账号或密码不正确。');
+  if(err.status===401)return tr('Incorrect email or password.','邮箱或密码不正确。');
   return ({
     email:tr('Enter a valid email address.','请填写有效的邮箱地址。'),
     code:tr('Invalid or expired code. Try again or request a new one.','验证码有误或已过期，请重试或重新发送。'),
-    username:tr('Username taken. Try another.','用户名已被使用，请换一个。'),
+    nickname:nicknameError(err),
     password:tr('Incorrect current password.','当前密码不正确。')
   })[field]||tr('Could not complete the request. Try again later.','未能完成操作，请稍后重试。');
 }
 function accountForm(ctx,flow,email='',requestId=null,notice=''){
   closeAccount();
   const {settings,ready,mine,box}=ctx,d=$('modal');
+  const closed=!settings.mail||settings.registration===false;
+  if(closed&&flow==='register')flow='login';
   const login=flow==='login',create=flow==='register',reset=flow==='reset',bind=flow==='bind',remove=flow==='remove';
   const first=settings.mail&&!requestId&&!login&&!remove,verify=!!requestId;
   const needsCurrent=(bind||remove)&&box?.email&&mine?.password;
@@ -223,38 +267,41 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
   const submit=first?tr('Send code','发送验证码'):reset?tr('Set new password','设置新密码'):title;
   const links=login?providers(ready):{},initial=first?'send_code':login||create?flow:'';
   const passLabel=needsCurrent?tr('Current password','当前密码'):reset?tr('New password','新密码'):tr('Password','密码');
-  const userLabel=login&&settings.mail?tr('Email or username','邮箱或用户名'):tr('Username','用户名');
+  // The single sign-in field still accepts legacy handles. Email input mode
+  // supplies the keyboard without enforcing an address on existing accounts.
+  const emailLabel=tr('Email','邮箱'),emailPrompt=tr('Enter your email','请输入邮箱');
   const error=id=>`<div id="${id}Error" class="authError" aria-live="polite"></div>`;
   const change=`<button class="sb" id="editEmail" type="button">${tr('Change','更换')}</button>`;
   const newPassword=create||reset;
-  const instructions=tr('Use 2–32 letters, digits or underscores.','请用 2–32 位英文字母、数字或下划线。');
   const passwordHelp=tr('Use 8–128 characters.','请使用 8–128 个字符。');
   const legal=`<p class="legalNote">${tr('By continuing you agree to our ','继续使用即适用我们的 ')}<button type="button" onclick="modal.close();go('Terms')">${tr('Terms','使用条款')}</button>${tr(' and ',' 与 ')}<button type="button" onclick="modal.close();go('Privacy')">${tr('Privacy','隐私说明')}</button></p>`;
   d.innerHTML=`<div class="authBox">${accountTitle(title)}
     ${links.top||''}
     <form id="loginForm" aria-labelledby="accountTitle" novalidate>
       ${notice?`<div role="status">${esc(notice)}</div>`:''}
-      ${first?`<div><label for="email">${bind&&box.email?tr('New email','新邮箱'):tr('Email','邮箱')}</label>
-        <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" required value="${esc(email)}" aria-describedby="emailError">${error('email')}</div>`:''}
+      ${first?`<div><label for="email">${bind&&box.email?tr('New email','新邮箱'):emailLabel}</label>
+        <input id="email" type="email" inputmode="email" placeholder="${emailPrompt}" autocomplete="email" autocapitalize="none" spellcheck="false" required value="${esc(email)}" aria-describedby="emailError">${error('email')}</div>`:''}
       ${remove?`<p>${tr('Remove ','确认移除 ')}<b class="username">${esc(box.email)}</b>${tr('? Rebalancing emails will stop.','？换仓邮件通知将同时关闭。')}</p>`:''}
       ${verify?`<div class="sentTo"><span>${tr('Code sent to ','验证码已发送到 ')}<b class="username">${esc(email)}</b></span>${change}</div>
         <div><label for="code">${tr('Verification code','验证码')}</label>
         <div class="codeLine"><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-describedby="codeError codeHint">
         <button id="resend" type="button" class="sb"></button></div>${error('code')}
         <small id="codeHint">${tr('No email? Check your spam folder.','没收到时，先看看垃圾邮件。')}</small></div>`:''}
-      ${!first&&(create||login)?`<div><div class="fieldTitle"><label for="username">${userLabel}</label>${create?tip('info',instructions):''}</div>
-        <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="${create?32:320}" aria-describedby="usernameError">${error('username')}
-        ${create&&settings.mail?`<small>${tr('Your username will be public. Your email stays private.','用户名会公开，邮箱不会。')}</small>`:''}</div>`:''}
+      ${login?`<div><div class="fieldTitle"><label for="username">${emailLabel}</label></div>
+        <input id="username" type="text" inputmode="email" placeholder="${emailPrompt}" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="320" aria-describedby="usernameError">${error('username')}
+        </div>`:''}
       ${!first&&(login||newPassword||needsCurrent)?`<div><div class="fieldTitle"><label for="pass">${passLabel}</label>${newPassword?tip('info',passwordHelp):''}
         ${login&&settings.mail?`<button class="sb" type="button" id="forgot">${tr('Forgot password?','忘记密码')}</button>`:''}</div>
         <div class="passwordLine"><input id="pass" type="password" required minlength="8" maxlength="128" autocomplete="${newPassword?'new':'current'}-password" aria-describedby="passError">
         <button class="ib" type="button" id="reveal"></button></div>${error('pass')}</div>`:''}
+      ${create&&verify?`<div><label for="nickname">${tr('Nickname (optional)','昵称（选填）')}</label>
+        <input id="nickname" autocomplete="nickname" maxlength="30" aria-describedby="nicknameError">${error('nickname')}</div>`:''}
       <div class="verification" hidden></div>
       <div class="authError" id="authErr" tabindex="-1" aria-live="polite"></div>
       <button id="authSubmit" type="submit" class="dark">${submit}</button>
     </form>
-    <div class="authNav">${login?tr('No account?','没有账号？'):create?tr('Already registered?','已有账号？'):''}
-      <button class="sb" id="authBack">${login?tr('Register','注册'):account?tr('Back to account','返回账户'):create?tr('Log in','登录'):tr('Back to login','返回登录')}</button></div>
+    <div class="authNav">${login&&closed?tr('Registration is not available yet','注册暂未开放'):`${login?tr('No account?','没有账号？'):create?tr('Already registered?','已有账号？'):''}
+      <button class="sb" id="authBack">${login?tr('Register','注册'):account?tr('Back to account','返回账户'):create?tr('Log in','登录'):tr('Back to login','返回登录')}</button>`}</div>
     ${links.bottom||''}${login||create?legal:''}</div>`;
   const form=$('loginForm'),main=$('authSubmit'),resend=$('resend'),pass=$('pass'),username=$('username'),code=$('code');
   const check=verification(form,settings,initial);
@@ -286,8 +333,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
     }
     if(!sending){
       if(code&&!/^[0-9]{6}$/.test(code.value))return fieldError('code',tr('Enter the six-digit code.','请输入 6 位数字验证码。'));
-      if(create&&!/^[a-zA-Z0-9_]{2,32}$/.test(username.value))return fieldError('username',instructions);
-      if(login&&!username.value.trim())return fieldError('username',userLabel);
+      if(login&&!username.value.trim())return fieldError('username',emailPrompt);
       if(pass&&pass.value.length<8)return fieldError('pass',passwordHelp);
     }
     busy=true;main.disabled=true;form.setAttribute('aria-busy','true');
@@ -309,7 +355,8 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
       }
       const data={...proof};
       if(code)Object.assign(data,{email,request_id:requestId,code:code.value});
-      if(username)data.username=username.value.trim();
+      if(login)data[username.value.includes('@')?'email':'username']=username.value.trim();
+      if(create&&verify)data.nickname=$('nickname').value.trim();
       if(pass)data.password=pass.value;
       if(!login&&!create)data.language=language;
       const result=await api(bind?'/me/email':remove?'/me/email/remove':'/auth/'+flow,data);
@@ -324,14 +371,14 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
         if(account){sessionLost();loginAgain();toast(message)}
         else if(form.isConnected&&d.open)accountForm(ctx,'login','',null,message);
       }else if(form.isConnected&&d.open){
-        auth();toast(remove?tr('Email removed','邮箱已移除'):tr('Email linked','邮箱已绑定'));
+        account=await api('/me');render();auth();toast(remove?tr('Email removed','邮箱已移除'):tr('Email linked','邮箱已绑定'));
       }
     }catch(e){
       if(!form.isConnected||!d.open)return;
       if(e.status===401&&!login)return loginAgain();
       let id=e.data?.field;
       if(id==='password')id='pass';
-      if(id==='email'&&!first)id='code';
+      if(id==='email'&&!first)id=login?'username':'code';
       fieldError(id,authError(e));
     }finally{
       if(form.isConnected&&d.open){
@@ -358,7 +405,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
     $('editEmail').onclick=()=>accountForm(ctx,flow,email);
   }
   if($('forgot'))$('forgot').onclick=()=>accountForm(ctx,'reset',username.value.includes('@')?username.value:'');
-  $('authBack').onclick=()=>account?auth():accountForm(ctx,login?'register':'login');
+  if($('authBack'))$('authBack').onclick=()=>account?auth():accountForm(ctx,login?'register':'login');
   // The keyboard can shrink the visual viewport without resizing the page.
   const viewport=window.visualViewport;
   function fit(){
@@ -381,6 +428,7 @@ function accountForm(ctx,flow,email='',requestId=null,notice=''){
 // Unsent work stays in memory when a session ends, but only the same user gets it back.
 let owner=null;
 function forget(){
+  clearModels();
   pilot=activeRun=wallet=null;pilotCatalog=[];clearTimeout(runsView.timer);
   ws.reply?.abort();ws=newStudio();
   Object.keys(forum.media).forEach(dropPicks);
@@ -400,8 +448,9 @@ function signedIn(user){
 }
 function sessionLost(){
   if(!account)return;
-  account=null;ws.reply?.abort();
-  $('account').className='guest';$('account').textContent=tr('Log in','登录');
+  account=null;ws.reply?.abort();clearModels();
+  if(ws.v?.locked||feed?.admin)dropPrivateCode();
+  paintAccount();
 }
 function loginAgain(){
   const who=owner,to=page,at=pilot,about=forum.strategy;
@@ -415,6 +464,7 @@ function loginAgain(){
 // Tabs share one login. Follow a login or logout made in another tab.
 window.addEventListener('storage',async e=>{
   if(e.key!=='oip-session')return;
+  if(identityPending)return checkIdentity();
   const before=account?.username;
   let user=null;
   try{user=await api('/me')}catch(err){if(err.status!==401)return}
@@ -434,6 +484,48 @@ async function logout(){
 }
 // `to` is where a sign-in at another site returns, because it reloads the page.
 function backendAction(fn,to=location.hash){
+  if(identityPending)return afterIdentity(()=>backendAction(fn,to));
   if(account)return fn();
-  afterLogin=fn;wanted=to;auth();
+  afterLogin=fn;wanted=to;
+  if(!$('modal').open||!find('#modal .authBox'))auth();
+}
+
+// Check the current role again when returning to an open editor. Never restore a
+// protected draft to a browser which has since lost access.
+function dropPrivateCode(){
+  document.querySelectorAll('.libraryPath').forEach(el=>el.remove());
+  for(const entry of pilotCatalog)delete entry.library_path;
+  ws.reply?.abort();ws=newStudio();
+  if($('studio'))$('app').textContent='';
+  if($('versionChoice'))$('modal').close();
+}
+async function refreshRole(){
+  if(!feed?.admin||!account)return;
+  try{
+    const next=await api('/daily');
+    if(!next.admin&&feed?.admin){feed=next;dropPrivateCode();render()}
+  }catch{if(ws.v?.locked||document.querySelector('.libraryPath')){dropPrivateCode();render()}}
+}
+window.addEventListener('focus',refreshRole);
+window.addEventListener('pageshow',e=>{if(e.persisted)refreshRole()});
+setInterval(()=>{if(!document.hidden&&(ws.v?.locked||document.querySelector('.libraryPath')))refreshRole()},15000);
+async function trialAction(fn){
+  if(identityPending)return afterIdentity(()=>trialAction(fn));
+  const login=()=>backendAction(async()=>{
+    if(page!=='Studio')await render();
+    return fn();
+  });
+  if(!account){
+    if(!feed.guest_enabled)return login();
+    try{
+      signedIn(await api('/auth/guest',null));
+      storage.setItem('oip-session',String(Date.now()));
+      toast(tr('Guest trial · 30 days in this browser','访客体验 · 本浏览器保留 30 天'));
+      if(page!=='Studio')await render();
+    }catch(e){
+      if(e.status===404){feed.guest_enabled=false;return login()}
+      toast(e.message);return;
+    }
+  }
+  return fn();
 }

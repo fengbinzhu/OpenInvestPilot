@@ -3,7 +3,7 @@
 import hashlib
 import re
 
-from scripts.build_fonts import OUTPUT, interface_chars
+from scripts.build_fonts import OUTPUT, interface_chars, market_title_chars
 
 
 def test_interface_fonts():
@@ -26,3 +26,19 @@ def test_interface_fonts():
             f"Missing {style} interface glyphs: {missing}. "
             "Run python scripts/build_fonts.py <npm-pack-directory>"
         )
+
+
+def test_security_titles_do_not_enlarge_the_shared_interface_font():
+    sheet = (OUTPUT / "fonts.css").read_text(encoding="utf-8")
+    ranges = [s for s in sheet.splitlines() if "oip-han-serif-names-" in s]
+    missing = set(market_title_chars()) - interface_chars()
+    assert ranges and missing
+    found = set()
+    for line in ranges:
+        group = set()
+        for a, b in re.findall(r"U\+([0-9A-F]+)(?:-([0-9A-F]+))?", line):
+            group.update(range(int(a, 16), int(b or a, 16) + 1))
+        assert len(group) <= 128 and not group.intersection(found)
+        found.update(group)
+    assert found == missing
+    assert set(map(ord, "招商银行汇通控股贵州茅台")).issubset(found | interface_chars())

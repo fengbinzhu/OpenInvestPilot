@@ -1,5 +1,7 @@
 # OpenInvestPilot 网站整体设计方案
 
+> 历史资料。旧引擎、Windows 回测、原官方目录、统一基准、旧资金和样本外日期等约定均已失效。当前行为以[设计决定](decisions.md)和[开发指南](dev-setup.md)为准。下文的旧版演练不代表 aqtrader 版本已部署。
+
 [返回项目首页](../README.md) · [V1 技术方案与工作计划](v1-plan.md)
 
 > **设计范围**　本文描述网站的整体设计。本地运行方法见 [README](../README.md)，V1 功能范围与排期以 [V1 方案](v1-plan.md) 为准。12 月 22 日组会后的调整见[设计与开发决策](decisions.md)，冲突时以该文为准。

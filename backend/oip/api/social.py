@@ -1,7 +1,7 @@
 """Sign in with Google, Microsoft, GitHub or Apple.
 
-The authorization code flow with a server-side exchange. Only the account number at the
-provider is stored, never tokens, e-mail addresses or real names.
+Exchange the code on the server. Provider identities use only the subject ID.
+A verified Google mailbox can also become the account's sign-in address.
 """
 
 import base64
@@ -11,6 +11,7 @@ import logging
 import os
 import secrets
 import time
+from dataclasses import dataclass, field
 from hashlib import sha256
 from urllib.parse import urlencode, urlsplit
 
@@ -20,12 +21,15 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse, RedirectResponse
 
+from oip import mail
 from oip.api.handlers import grant, missing
-from oip.config import secret
+from oip.config import email_address, mail_enabled, secret
 from oip.db import DeviceSession, Identity, Session, User, now
+from oip.people import add_member, automatic, new_username, registration_open
 
 log = logging.getLogger(__name__)
 FLOW = "oip_flow"
@@ -36,7 +40,7 @@ PROVIDERS = {
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
         "issuer": "https://accounts.google.com",
-        "scope": "openid",
+        "scope": "openid email",
         "pkce": True,
     },
     "microsoft": {
@@ -228,7 +232,10 @@ async def unlink(provider, user, **kwargs):
                 Identity.user_id == user, Identity.provider != provider
             )
         )
-        if not account.password_hash and not others:
+        password_login = account.password_hash and (
+            account.email or not automatic(account.username)
+        )
+        if not password_login and not others:
             return {"detail": "This is the only way to sign in"}, 409
         done = await db.execute(
             delete(Identity).where(
@@ -258,8 +265,34 @@ def claims(provider, answer, nonce):
     return token
 
 
+@dataclass(frozen=True)
+class Login:
+    subject: str = field(repr=False)
+    email: str | None = field(default=None, repr=False)
+    authoritative: bool = False
+
+
+def login_claims(provider, token):
+    subject = token.get("sub")
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 255:
+        raise Refused("Invalid subject")
+    if provider != "google" or not isinstance(token.get("email"), str):
+        return Login(subject)
+    try:
+        email = email_address(token["email"])
+    except ValueError:
+        return Login(subject)
+    domain = email.rsplit("@", 1)[-1]
+    hd = token.get("hd")
+    hosted = isinstance(hd, str) and bool(hd.strip())
+    trusted = token.get("email_verified") is True and (
+        domain in {"gmail.com", "googlemail.com"} or hosted
+    )
+    return Login(subject, email, trusted)
+
+
 async def identify(provider, code, flow):
-    """Trade the code for the stable account number and, on GitHub, the login name."""
+    """Use claims only from the direct, server-side exchange with this provider."""
     p = PROVIDERS[provider]
     body = {
         "grant_type": "authorization_code",
@@ -276,58 +309,101 @@ async def identify(provider, code, flow):
         r = await http.post(p["token"], data=body)
         answer = r.json()
         if r.status_code != 200 or answer.get("error"):
-            # The error code says what is wrong. The rest could contain secrets.
-            raise Refused(f"{r.status_code} {str(answer.get('error'))[:60]}")
+            raise Refused("Provider rejected the code")
         if "user" not in p:
-            return claims(provider, answer, flow["nonce"])["sub"], None
+            return login_claims(provider, claims(provider, answer, flow["nonce"]))
         token = {"Authorization": "Bearer " + answer["access_token"]}
         r = await http.get(p["user"], headers=token)
         r.raise_for_status()
-        return str(int(r.json()["id"])), r.json()["login"]
+        return Login(str(int(r.json()["id"])))
 
 
-async def newcomer(db, login):
-    """Usernames are public. A GitHub login already is, other names are left out."""
-    login = (login or "").lower().replace("-", "_")
-    name = "".join(c for c in login if c.isascii() and (c.isalnum() or c == "_"))[:24]
-    taken = select(User.id).where(User.username == name)
-    if len(name) < 2 or await db.scalar(taken):
-        name = f"{name or 'user'}_{secrets.token_hex(3)}"
-    account = User(username=name, password_hash="")  # No password, no password login
-    db.add(account)
-    await db.flush()
-    return account
+async def google_link_notice(address, language):
+    try:
+        await mail.notify(address, "google_linked", language)
+    except Exception:  # noqa: BLE001 - never propagate delivery errors into login
+        # Delivery is best effort and an SMTP exception can contain the recipient.
+        log.warning("Google sign-in notification could not be delivered")
 
 
-async def settle(flow, subject, login):
-    """Find, link or create the account. Returns the response to send."""
-    provider = flow["provider"]
-    async with Session.begin() as db:
-        known = await db.scalar(
-            select(Identity).where(
-                Identity.provider == provider, Identity.subject == subject
-            )
+async def existing_google(db, owner):
+    return await db.scalar(
+        select(Identity.subject).filter_by(user_id=owner, provider="google")
+    )
+
+
+async def explicit_link(db, flow, identity, known):
+    owner = await db.scalar(
+        select(DeviceSession.user_id)
+        .join(User, User.id == DeviceSession.user_id)
+        .where(
+            DeviceSession.admin_at_login == User.is_admin,
+            DeviceSession.token_hash == flow["session"],
+            DeviceSession.expires > now(),
         )
+    )
+    if not owner:
+        return back("expired")
+    if known:
+        return back("linked" if known.user_id == owner else "used")
+    if flow["provider"] == "google" and await existing_google(db, owner):
+        return back("google_conflict")
+    db.add(Identity(provider=flow["provider"], subject=identity.subject, user_id=owner))
+    await db.flush()
+    return back("linked")
+
+
+async def settle(flow, identity):
+    """Serialize mailbox decisions with verified registration and address changes."""
+    provider = flow["provider"]
+    google = provider == "google"
+    async with Session.begin() as db:
+        # This must be the first statement, before taking a MySQL read snapshot.
+        # It also obtains SQLite's write lock. No network calls inside the lock.
+        budget = await mail.quota(db) if google else None
+        known = await db.get(Identity, (provider, identity.subject))
         if flow["session"]:
-            user = await db.scalar(
-                select(DeviceSession.user_id).where(
-                    DeviceSession.token_hash == flow["session"],
-                    DeviceSession.expires > now(),
-                )
-            )
-            if not user:
-                return back("expired")
-            if known:
-                return back("linked" if known.user_id == user else "used")
-            db.add(Identity(provider=provider, subject=subject, user_id=user))
-            await db.flush()
-            return back("linked")
+            return await explicit_link(db, flow, identity, known)
         if known:
-            account = await db.get(User, known.user_id)
+            account = await db.get(User, known.user_id, with_for_update=True)
+            # A later change at Google can never change account ownership.
+            if google and not account.email and identity.authoritative:
+                taken = await db.scalar(select(User.id).filter_by(email=identity.email))
+                if not taken:
+                    account.email = identity.email
+                    account.email_verified = now()
+            return await grant(db, account, back("ok"))
+
+        account = None
+        if google and identity.email:
+            account = await db.scalar(
+                select(User).filter_by(email=identity.email).with_for_update()
+            )
+        if account:
+            if await existing_google(db, account.id):
+                return back("google_conflict")
+            if not identity.authoritative or not account.email_verified:
+                return back("email_login")
+            response = back("ok")
+            if mail_enabled() and mail.reserve(budget):
+                response.background = BackgroundTask(
+                    google_link_notice, account.email, account.mail_language or "zh"
+                )
         else:
-            account = await newcomer(db, login)
-            db.add(Identity(provider=provider, subject=subject, user_id=account.id))
-        return await grant(db, account, back("ok" if known else "new"))
+            if not registration_open():
+                return back("closed")
+            account = User(username=new_username(), password_hash="")
+            if google and identity.authoritative:
+                account.email = identity.email
+                account.email_verified = now()
+            await add_member(db, account)
+            response = back(
+                "verify_email" if google and not identity.authoritative else "new"
+            )
+        db.add(
+            Identity(provider=provider, subject=identity.subject, user_id=account.id)
+        )
+        return await grant(db, account, response)
 
 
 def back(result):
@@ -351,14 +427,20 @@ async def callback(request):
         response = back("cancelled" if denied else "failed")
     else:
         try:
-            response = await settle(
-                flow, *await identify(provider, query["code"], flow)
-            )
+            response = await settle(flow, await identify(provider, query["code"], flow))
         except IntegrityError:  # The same account arrived twice at the same moment
             response = back("used" if flow["session"] else "failed")
-        except (Refused, httpx.HTTPError, KeyError, TypeError, ValueError) as e:
-            reason = str(e) if isinstance(e, Refused) else type(e).__name__
-            log.warning("Sign-in with %s failed: %s", provider, reason)
+        except (
+            Refused,
+            httpx.HTTPError,
+            KeyError,
+            TypeError,
+            ValueError,
+            AttributeError,
+            IndexError,
+            SQLAlchemyError,
+        ) as e:
+            log.warning("Sign-in with %s failed: %s", provider, type(e).__name__)
             response = back("failed")
     response.delete_cookie(FLOW, path="/api/auth")
     return response

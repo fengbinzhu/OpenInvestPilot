@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from oip.config import ROOT, strategy_dir
 from oip.db import Project, Session, Version, uid
+from oip.engine.identity import version_fields
 from oip.official import inspect_sources
 from oip.strategy import fingerprint, validate_strategy
 
@@ -65,6 +66,12 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
             for key in (
                 "placeholder",
                 "restricted",
+                "locked",
+                "engine",
+                "market",
+                "universe",
+                "benchmark",
+                "profile_draft",
                 "standard_start",
                 "standard_end",
                 "tags",
@@ -75,6 +82,7 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
                 "rebalance_frequency",
                 "rebalance_threshold",
                 "kind",
+                "signal_type",
             )
         }
     else:
@@ -86,6 +94,8 @@ async def create(session, source, name, pool, params, limits, owner=None, origin
             if fields.get(key):
                 fields[key] = date.fromisoformat(fields[key])
         fields["kind"] = meta["kind"]
+        fields.update(version_fields(meta))
+        pool = meta["pool"]
     await asyncio.to_thread(install, source, ref, source_id, digest)
     version = Version(
         **fields,
@@ -130,7 +140,14 @@ def stage(directory, temp, manifest=None):
         yield target
 
 
-async def seed(source=None, manifest=None):
+async def seed(source=None, manifest=None, *, fixtures=False):
+    from oip.data.feeds import synthetic
+    from oip.library import seed_library
+
+    if not source and not fixtures:
+        return await seed_library()
+    if not synthetic():
+        raise ValueError("Fixture import requires a marked synthetic market")
     with TemporaryDirectory() as temp:
         sources = (
             list(stage(source, Path(temp), manifest))
@@ -185,7 +202,7 @@ def revision(parent, code, note):
     from oip.editing import check_code, fail
 
     src = strategy_dir() / parent.code_ref
-    kind, line = check_code(code)
+    kind, line = check_code(code, market=parent.market)
     if parent.kind and kind != parent.kind:
         fail(line, "Strategy callback and kind disagree")
     ident = uid()
@@ -196,17 +213,19 @@ def revision(parent, code, note):
         if (src / name).exists():
             shutil.copyfile(src / name, dst / name)
     (dst / "strategy.py").write_bytes(code.encode("utf8"))
-    validate_strategy(dst)
+    _, meta, _ = validate_strategy(dst)
     digest = fingerprint(dst)
     install(dst, ref, parent.id, digest)
     fields = {
         key: getattr(parent, key)
         for key in (
             "strategy_id",
-            "pool",
+            "locked",
+            "restricted",
             "limits",
             "params",
             "kind",
+            "profile_draft",
             "tags",
             "summary",
             "how_it_works",
@@ -217,6 +236,7 @@ def revision(parent, code, note):
             "standard_end",
         )
     }
+    fields.update(version_fields(meta), pool=meta["pool"])
     # The mark says that nobody has worked on the code yet, so an edit ends it.
     placeholder = parent.placeholder and digest == parent.digest
     if parent.placeholder and not placeholder and fields["summary"] == TEMPLATE:
@@ -230,5 +250,5 @@ def revision(parent, code, note):
         note=note,
         code_ref=ref,
         digest=digest,
-        oos_start=date.today(),
+        oos_start=parent.oos_start if parent.locked else date.today(),
     )

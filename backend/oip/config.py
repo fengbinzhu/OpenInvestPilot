@@ -44,6 +44,17 @@ def secret():
     return key.encode()
 
 
+def guest_enabled():
+    return os.getenv("OIP_GUEST_ENABLED") == "1"
+
+
+def allow_test_username_registration():
+    return (
+        os.getenv("OIP_ENV") == "test"
+        and os.getenv("OIP_TEST_USERNAME_REGISTRATION") == "1"
+    )
+
+
 def mail_enabled():
     return bool(os.getenv("OIP_MAIL_HOST", "").strip())
 
@@ -87,7 +98,7 @@ def validate_mail():
         raise ValueError("Invalid OIP_MAIL_FROM") from None
     for key, default, maximum in (
         ("OIP_MAIL_PORT", "587", 65535),
-        ("OIP_MAIL_DAILY", "500", 2**31 - 1),
+        ("OIP_MAIL_DAILY", "400", 2**31 - 1),
     ):
         try:
             if not 1 <= int(os.getenv(key, default)) <= maximum:
@@ -135,24 +146,6 @@ def validate_turnstile():
         raise ValueError("Turnstile test keys are forbidden in production")
 
 
-def benchmark_code():
-    return os.getenv("OIP_BENCHMARK", "sh.000300")
-
-
-def defaults(start, end, benchmark=None, slippage_bps=None):
-    return {
-        "initial_cash": 1_000_000.0,
-        "commission_rate": 0.0005,
-        "stamp_tax_rate": 0.001,
-        "slippage": {"type": "percent", "value": slippage(slippage_bps) / 10000},
-        "start_time": start,
-        "end_time": end,
-        "history_depth": 252,
-        "lot_size": 100,
-        "t_plus_one": True,
-    }, benchmark or benchmark_code()
-
-
 def database_settings(source=None):
     """Use the same connection policy for Alembic, services and offline tools."""
     import ssl
@@ -188,6 +181,9 @@ def database_settings(source=None):
     mode = os.getenv(prefix + "TLS", "disabled")
     if mode == "verify_identity":
         context = ssl.create_default_context(cafile=os.getenv(prefix + "CA") or None)
+        # RDS CA certificates can omit the critical bit on basicConstraints.
+        # Keep chain and hostname validation on this DB-only context.
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
         return url, {"ssl": context}
     if mode == "bundled" and not external and source is None:
         # MySQL generates its own per-volume CA and a leaf without a Docker DNS SAN.

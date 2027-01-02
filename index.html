@@ -2,7 +2,34 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenInvestPilot · Strategies</title>
+<title>OpenInvestPilot</title>
+<meta name="description" content="Explore A-share strategies, test ideas against market history and practice with simulated portfolios. 研究 A 股和 A 股 ETF 策略，查看行情，用历史数据回测，再用模拟投资检验想法。" data-en="Explore A-share strategies, test ideas against market history and practice with simulated portfolios." data-zh="研究 A 股和 A 股 ETF 策略，查看行情，用历史数据回测，再用模拟投资检验想法。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenInvestPilot">
+<meta property="og:url" content="https://openinvestpilot.ai/">
+<meta property="og:title" content="OpenInvestPilot">
+<meta property="og:description" content="Explore A-share strategies, test ideas against market history and practice with simulated portfolios. 研究 A 股和 A 股 ETF 策略，查看行情，用历史数据回测，再用模拟投资检验想法。">
+<meta property="og:image" content="https://openinvestpilot.ai/web/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenInvestPilot">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OpenInvestPilot">
+<meta name="twitter:description" content="Explore A-share strategies, test ideas against market history and practice with simulated portfolios. 研究 A 股和 A 股 ETF 策略，查看行情，用历史数据回测，再用模拟投资检验想法。">
+<meta name="twitter:image" content="https://openinvestpilot.ai/web/share.png">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>
+// Resolve the first language before anything in the body can be painted.
+(()=>{
+  let saved;
+  try{saved=localStorage.getItem('oip-language')}catch{}
+  const root=document.documentElement;
+  root.lang=['en','zh-CN'].includes(saved)?saved:/^zh(?:-|$)/i.test(navigator.language)?'zh-CN':'en';
+  root.dataset.choosingLanguage='';
+})();
+</script>
+<style>html[data-choosing-language] :is(#language,footer){visibility:hidden}</style>
 <link rel="icon" type="image/svg+xml" href="/web/favicon.svg">
 <link rel="preload" href="/web/fonts/oip-sans-276b6357b023.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/web/fonts/fonts.css">
@@ -18,19 +45,29 @@
     <button class="ib bell" onclick="openInbox('all')" hidden></button>
     <button class="ib" id="themeToggle" onclick="toggleTheme()"></button>
     <select id="language" aria-label="Interface language / 界面语言" onchange="setLanguage(this.value)"><option value="en">EN</option><option value="zh-CN">中文</option></select>
-    <button id="account" onclick="auth()"></button>
-    <button id="cta" class="cta sb" onclick="go('Studio')"></button>
+    <button id="account" disabled aria-busy="true" data-pending aria-label="Loading · 加载中" onclick="identityFailed?checkIdentity():auth()"></button>
+    <button id="cta" class="cta sb" disabled aria-busy="true" data-pending aria-label="Loading · 加载中" onclick="go('Studio')"></button>
   </div>
 </div></header>
-<main id="app"></main>
-<footer><div class="wrap"><div class="foot" id="footLinks"></div><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2026 OpenInvestPilot. All rights reserved.</div></footer>
+<main id="app"><noscript>
+  <article class="wrap basicHome">
+    <h1>OpenInvestPilot</h1>
+    <p>Research quantitative investment strategies, run historical backtests and practice with simulated portfolios. OpenInvestPilot is for learning and discussion. It does not place real trades.</p>
+    <p lang="zh-CN">OpenInvestPilot 用于量化投资策略的学习、研究和交流，提供历史回测和模拟投资，不执行真实交易。</p>
+  </article>
+</noscript></main>
+<footer><div class="wrap"><div class="foot" id="footLinks">
+  <a href="/terms">Terms · 使用条款</a>
+  <a href="/privacy">Privacy · 隐私说明</a>
+</div><p class="risk-note">OpenInvestPilot is a community for learning and discussion. Strategies, opinions and performance figures shared here are for informational purposes only and do not constitute investment advice. Backtests and paper trading are simulations. Past performance does not guarantee future returns. Investing involves the risk of loss.</p>© 2027 OpenInvestPilot. All rights reserved.</div></footer>
 <div id="basket" hidden></div><dialog id="searchDialog"></dialog><dialog id="modal"></dialog><dialog id="lightbox"></dialog><div id="notice" popover="manual" role="status"></div>
 <script>
-// The page stays empty until every script has run and /me has answered. Say so when that fails.
+// Keep a retry path if the application scripts fail before the shell is mounted.
 (()=>{
   const stuck=()=>{
     const app=document.getElementById('app');
-    if(document.getElementById('nav').children.length||app.children.length)return;
+    if(document.getElementById('nav').children.length||app.querySelector(':scope > :not(noscript)'))return;
+    delete document.documentElement.dataset.choosingLanguage;
     app.innerHTML='<div class="wrap stuck" role="alert"><p>The page did not finish loading.<br>页面没有加载完整。</p><button class="cta" onclick="location.reload()">Reload · 重新加载</button></div>';
   };
   addEventListener('error',e=>{if(e.target.tagName==='SCRIPT')stuck()},true);

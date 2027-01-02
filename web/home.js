@@ -1,16 +1,30 @@
 // Home page and decorative motion.
 'use strict';
+const institutions=[
+  ['National University of Singapore','nus.jpg'],
+  ['Nanyang Technological University','ntu.png'],
+  ['Singapore Management University','smu.png'],
+  ['NExT Research Center','next.png'],
+  ['Asian Institute of Digital Finance','aidf.jpg'],
+  ['Hefei University of Technology','hfut.jpg'],
+  ['University of Science and Technology of China','ustc.jpg'],
+  ['Fudan University','fudan.jpg'],
+  ['Tsinghua University','tsinghua.svg'],
+  ['Peking University','pku.png'],
+  ['Renmin University of China','ruc.svg'],
+  ['The University of Hong Kong','hku.png'],
+];
 const homeSteps=()=>[['bulb',tr('Idea','想法'),"go('Studio')"],['work',tr('Code','代码'),"go('Studio')"],['chart',tr('Backtest','回测'),"go('Studio')"],['pulse',tr('Simulate','模拟'),"go('My Pilot')"],['users',tr('Share','分享'),"browseMarket()"]];
 const creedText=()=>tr('Start with an idea. Write it as code. Test it on history. Then let simulated trading prove it.','从一个想法开始，写成代码，用历史数据检验，再交给模拟交易证明。');
 function landing(){
  const head=(icon,label,extra=ic('arrow'))=>`<span class="head">${ic(icon)}${label}${extra}</span>`;
  const words=currentLang==='en'?creedText().split(/(?<= )/):[...creedText()];
- const logos=institutions.map(([n,url])=>`<div class="mark"><img src="${url}" alt="" loading="lazy" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('');
+ const logos=institutions.map(([n,file])=>`<div class="mark"><img src="/web/institutions/${file}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.hidden=true"><strong>${n}</strong></div>`).join('');
  return `<div class="home"><section class="hero"><canvas id="field" aria-hidden="true"></canvas>
  <div class="heroText"><h1><span>${tr('Every strategy,','让每个策略')}</span><br><span>${tr('put to the test.','都经得起检验')}</span></h1>
   <form class="askBox" id="askForm"><input id="askInput" aria-label="${tr('Your idea','策略想法')}" placeholder="${tr('Describe an idea to test','描述想验证的策略想法')}"><button aria-label="${tr('Continue in Studio','去工作台继续')}" title="${tr('Continue in Studio','去工作台继续')}">${ic('up')}</button></form>
   <div class="quick"><button onclick="browseMarket()">${ic('compass')}${tr('Explore','策略广场')}</button><button onclick="go('Studio')">${ic('work')}${tr('Studio','工作台')}</button><button onclick="go('My Pilot')">${ic('pulse')}${tr('Simulate','模拟交易')}</button><button onclick="quickSearch()">${ic('search')}${tr('Search','搜索')}</button></div></div>
- <div class="heroFoot"><button class="heroCard" id="heroCard" hidden></button><div class="pager" id="pager"></div><button class="sceneBtn" onclick="toggleScene()" title="${tr('Play or pause','播放或暂停')}" aria-label="${tr('Play or pause','播放或暂停')}">${ic(paused?'play':'pause')}</button></div></section>
+ <div class="heroFoot"><div id="heroPreview"></div><button class="heroCard" id="heroCard" hidden></button><div class="pager" id="pager"></div><button class="sceneBtn" onclick="toggleScene()" title="${tr('Play or pause','播放或暂停')}" aria-label="${tr('Play or pause','播放或暂停')}">${ic(paused?'play':'pause')}</button></div></section>
  <section class="band"><div class="wrap"><div class="flow reveal">${homeSteps().map(([i,n,act])=>`<button onclick="${act}"><i>${ic(i)}</i>${n}</button>`).join('')}</div></div></section>
  <section class="band"><div class="wrap"><h2 class="reveal">${tr('One workbench','一个工作台，全部搞定')}</h2><div class="bento">
   <button class="wide night reveal" id="demoBacktest" onclick="go('Studio')">${head('chart',tr('Backtest','历史回测'))}<span class="demoCurve"></span></button>
@@ -175,7 +189,7 @@ function homeMotion(){
  lightCreed();
 }
 function typeCode(){
- const box=$('demoCode'),code=tr('# Buy when the 5-day average\n# crosses above the 20-day','# 5 日均线高于 20 日均线时买入')+"\nfast = close[-5:].mean()\nslow = close[-20:].mean()\n\nif fast > slow:\n    self.buy(symbol, 100)\nelse:\n    self.sell(symbol, 100)";
+ const box=$('demoCode'),code=tr('# Buy when the 5-day average\n# crosses above the 20-day','# 5 日均线高于 20 日均线时买入')+"\nfast = close[-5:].mean()\nslow = close[-20:].mean()\n\nif fast > slow:\n    self.target_weight(symbol, weight=0.95)\nelse:\n    self.target_weight(symbol, weight=0.0)";
  if(reducedMotion.matches){box.innerHTML=highlightPy(code);return}
  let i=0;
  (function next(){if(!box.isConnected)return;i=Math.min(code.length,i+2);box.innerHTML=highlightPy(code.slice(0,i));if(i<code.length)setTimeout(next,34)})();
@@ -200,14 +214,14 @@ function paintDemo(item){
  if(!box||!item)return;
  const {v,m,result}=item,curve=result.curve,step=Math.max(1,Math.floor(curve.length/320)),p=curve.filter((_,i)=>i%step===0||i===curve.length-1);
  const all=p.flatMap(d=>[d.nav,d.benchmark]),lo=Math.min(...all),hi=Math.max(...all);
- const line=k=>p.map((d,i)=>(i/(p.length-1)*800).toFixed(1)+','+(186-(d[k]-lo)/(hi-lo||1)*180).toFixed(1)).join(' ');
+ const line=k=>p.map((d,i)=>(i/Math.max(1,p.length-1)*800).toFixed(1)+','+(186-(d[k]-lo)/(hi-lo||1)*180).toFixed(1)).join(' ');
  box.innerHTML=`<svg viewBox="0 0 800 190" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line('benchmark')}" fill="none" stroke="var(--benchmark)" stroke-width="1.2" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polyline class="nav" pathLength="1" points="${line('nav')}" fill="none" stroke="var(${returnColor(m.cumulative)})" stroke-width="2.4"/></svg>
   <span class="demoNums">${[['cumulative',tr('Return','累计收益')],['max_drawdown',tr('Max drawdown','最大回撤')],['sharpe',tr('Sharpe','夏普比率'),'ratio']].map(([k,n,kind])=>`<span><small>${n}</small><b class="${k==='cumulative'?signed(m[k]):''}" data-count="${m[k]??0}" data-kind="${kind||''}">${kind?'0.00':'0.00%'}</b></span>`).join('')}<small><span class="strategyName">${esc(v.name)}</span><br>${curve[0].date} — ${curve.at(-1).date}${item.synthetic?' · '+tr('Synthetic','合成数据'):''}</small></span>`;
  if($('demoBacktest').classList.contains('in'))countUp($('demoBacktest'));
 }
 function featureCard({v,m},graph){
  const num=(icon,label,value,cls='')=>`<span><small>${ic(icon)}${label}</small><b class="${cls}">${value}</b></span>`;
- return `<article class="card" onclick="showPilot('${v.id}')"><div class="spread"><div class="sid">${tile(glyph(v))}<div class="identity"><h3><button class="planname strategyName">${esc(v.name)}</button></h3><small>${sourceName(v)} · ${v.kind==='cross'?tr('Cross section','截面选股'):tr('Timing','择时')}</small></div></div>${followStar(v)}</div>
+ return `<article class="card" onclick="showPilot('${v.id}')"><div class="spread"><div class="sid">${tile(glyph(v))}<div class="identity"><h3><button class="planname strategyName">${esc(v.name)}</button></h3><small>${sourceName(v)} · ${cardCategory(v)}</small></div></div>${followStar(v)}</div>
   <span class="thumb">${graph}</span><div class="nums">${num('trend',tr('Annualized','年化收益'),m?.annualized==null?'—':percentShort(m.annualized),signed(m?.annualized))}${num('desc',tr('Drawdown','最大回撤'),m?.max_drawdown==null?'—':percentShort(m.max_drawdown))}${num('shield',tr('Sharpe','夏普'),m?.sharpe?.toFixed(2)??'—')}<span class="go">${ic('arrow')}</span></div></article>`;
 }
 

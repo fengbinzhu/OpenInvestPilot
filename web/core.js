@@ -2,7 +2,18 @@
 'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const storage={getItem(k){try{return localStorage.getItem(k)}catch{return null}},setItem(k,v){try{localStorage.setItem(k,v)}catch{}}};
+// Start the Chinese interface font with the first script. Titles can use
+// the same file as navigation while the separate serif face is arriving.
+if(document.documentElement.lang==='zh-CN')document.fonts?.load('400 14px "OIP Han Sans"','首页').catch(()=>{});
 let page='Home',afterLogin=null;
+// Unknown is distinct from a confirmed signed-out session.
+let identityPending=true,identityFailed=false;
+let confirmIdentity;
+const identityReady=new Promise(done=>{confirmIdentity=done});
+function afterIdentity(fn){
+ const current=viewSerial;
+ return identityReady.then(()=>{if(current===viewSerial)return fn()});
+}
 const membersOnly=['Studio','My Pilot','Forum','Notifications'];
 function toast(s){
   const box=$('notice');
@@ -13,13 +24,18 @@ function toast(s){
   clearTimeout(toast.t);toast.t=setTimeout(()=>box.hidePopover(),2600);
 }
 function go(n,keepPilot=false){
- if(!account&&membersOnly.includes(n))return backendAction(()=>go(n),'#'+n.replace(' ','-'));
+ if(identityPending&&membersOnly.includes(n)&&n!=='Forum')return afterIdentity(()=>go(n,keepPilot));
+ if(!account&&!identityPending&&membersOnly.includes(n))return backendAction(()=>go(n),'#'+n.replace(' ','-'));
  if(!keepPilot){pilot=null;forum.strategy=null;if(forum.drafts['']===forum.prefill)delete forum.drafts['']}
  page=n;render();scrollTo(0,0)}
 $('modal').addEventListener('close',()=>{if(!account)afterLogin=null});
 function hash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,17)}
 const find = selector => document.querySelector(selector);
 const paths={
+candles:'M5 4v3m0 9v4M2.5 7h5v9h-5zM12 2v2m0 8v4M9.5 4h5v8h-5zM19 7v4m0 7v4M16.5 11h5v7h-5z',
+maximize:'M9 4H4v5M15 4h5v5M4 15v5h5m6 0h5v-5',
+minimize:'M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5',
+latest:'M20 5v14M4 12h12m-6-6 6 6-6 6',
 edit:'M4 20l1-4L16.500 4.500l3 3L8 19ZM14 7l3 3',
 save:'M12 4v11m-5-4 5 5 5-5M4 20h16',
 mail:'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3.500 6.500 12 13l8.500-6.500',
@@ -84,6 +100,14 @@ function showTip(el,pin=false){
   (el.closest('dialog')||document.body).append(box);
   positionTip(box);
 }
+// Update the open tooltip in place, including a pinned touch or keyboard hint.
+function updateHint(el,text){
+  el.dataset.tip=text;
+  el.setAttribute('aria-description',text);
+  if(tipFor!==el)return;
+  const box=$('hint');
+  if(box){box.textContent=text;positionTip(box)}
+}
 function tipTarget(e){
   const el=e.target.closest?.('[data-tip],.ib[title],.round[title],.sceneBtn[title]');
   if(el?.title){el.dataset.tip=el.title;if(!el.getAttribute('aria-label'))el.setAttribute('aria-label',el.title);el.removeAttribute('title')}
@@ -100,7 +124,9 @@ document.addEventListener('pointermove',event=>{
 });
 document.addEventListener('focusin',event=>{
   const el=tipTarget(event);
-  if(el?.matches('.tip,:focus-visible'))showTip(el,el.matches('.tip'));
+  // Moving focus can queue a scroll from the previous target. Follow the
+  // focused control through that scroll, just as we do for tap hints.
+  if(el?.matches('.tip,:focus-visible'))showTip(el,true);
 });
 document.addEventListener('focusout',hideTip);
 document.addEventListener('click',event=>{
@@ -125,15 +151,128 @@ const tr=(en,zh)=>currentLang==='en'?en:zh;
 const percent=n=>(n*100).toFixed(3)+'%';
 const stateLabel=s=>({cancelled:tr('Cancelled','已取消'),queued:tr('Queued','排队中'),running:tr('Running','运行中'),failed:tr('Failed','失败'),succeeded:tr('Succeeded','已完成')})[s];
 
+function marketLabel(market){
+  return market==='AShareETF'?tr('A-share ETF','A股ETF'):tr('A-shares','A股');
+}
+function tagLabel(tag){return tag==='ETF'?marketLabel('AShareETF'):tag}
+// Home, Explore and the forum can overlap when someone navigates during
+// startup. Reuse only in-flight reads, never a previous session's result.
+const initialReads=new Map();
 async function api(path,body,method='POST'){
-  const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')?'no-cache':'no-store'}:{
+  const stop=busyButton(actionButton);
+  const share=identityPending&&body===undefined&&['/daily','/strategies'].includes(path);
+  const request=share&&initialReads.get(path)||sendRequest(path,body,method);
+  if(share)initialReads.set(path,request);
+  try{return await request}
+  finally{
+    if(share&&initialReads.get(path)===request)initialReads.delete(path);
+    stop();
+  }
+}
+async function sendRequest(path,body,method){
+  const session=account;
+  const r=await fetch('/api'+path,body===undefined?{cache:path.endsWith('/shared')||path==='/daily'||path.split('?')[0]==='/strategies'?'no-cache':'no-store'}:{
     method,headers:{'X-OIP':'browser',...(body===null?{}:{'Content-Type':'application/json'})},
     body:body===null?undefined:JSON.stringify(body)
   });
   if(r.status===204)return;
   const data=r.ok?await r.json():await r.json().catch(()=>({}));
-  if(r.status===401)sessionLost();
+  // A response belonging to a previous session cannot sign the new one out.
+  if(r.status===401&&session===account)sessionLost();
   if(r.status===202)loadAlerts();  // A task was queued
-  if(!r.ok)throw Object.assign(new Error(data.detail||('HTTP '+r.status)),{status:r.status,data});
+  if(!r.ok){
+    const detail=r.status===429&&data.detail_zh?tr(data.detail,data.detail_zh):data.detail==='End date includes an unpublished trading day'
+      ?tr(data.detail,'结束日期含未更新的交易日，请选择更早的日期。'):data.detail;
+    throw Object.assign(new Error(detail||('HTTP '+r.status)),{status:r.status,data});
+  }
+  if(path.startsWith('/strategies')){
+    for(const entry of Array.isArray(data)?data:[data]){
+      if(!entry?.en)continue;
+      entry.searchNames=[entry.name,entry.en.name,...entry.tags,...entry.en.tags];
+      if(currentLang==='en')Object.assign(entry,entry.en);
+    }
+  }
   return data;
+}
+
+// Share one delayed placeholder per destination. Superseded views can
+// cancel immediately. A visible placeholder stays for one stable paint.
+const loadingHosts=new WeakMap();
+function stopLoading(host){
+  loadingHosts.get(host)?.cancel();
+}
+function placeholder(kind){
+  if(kind==='posts')return '<div class="loadPost"><i></i><b></b><b></b></div>'.repeat(3);
+  if(kind==='detail')return '<div class="loadTitle"></div><div class="loadMetrics">'+
+    '<i></i>'.repeat(4)+'</div><div class="loadGraph"></div>';
+  if(kind==='editor')return '<div class="loadEditor">'+'<b></b>'.repeat(8)+'</div>';
+  return '<div class="loadRow"><i></i><b></b><b></b><b></b><b></b></div>'.repeat(kind==='compact'?3:6);
+}
+function loadingState(host,kind='rows',markup='',slot=host){
+  stopLoading(host);
+  const pane=document.createElement('div');
+  pane.className='oipLoad load-'+kind;
+  pane.innerHTML=`<span class="oipReader" role="status">${tr('Loading','加载中')}</span><div aria-hidden="true">${markup||placeholder(kind)}</div>`;
+  slot.replaceChildren(pane);host.setAttribute('aria-busy','true');
+  let shown=null,linger,promise,resolve;
+  const timer=setTimeout(()=>{
+    if(pane.isConnected){shown=performance.now();pane.classList.add('visible')}
+  },150);
+  function cancel(){
+    clearTimeout(timer);clearTimeout(linger);
+    if(loadingHosts.get(host)?.cancel===cancel){
+      host.removeAttribute('aria-busy');loadingHosts.delete(host);
+    }
+    pane.remove();resolve?.();
+  }
+  function finish(){
+    if(promise)return promise;
+    clearTimeout(timer);
+    const delay=shown===null||!pane.isConnected?0:Math.max(0,300-(performance.now()-shown));
+    if(!delay){cancel();return Promise.resolve()}
+    promise=new Promise(done=>{resolve=done;linger=setTimeout(cancel,delay)});
+    return promise;
+  }
+  loadingHosts.set(host,{cancel,finish});
+  return finish;
+}
+
+// Capture the initiating control for the current UI event only. Polling
+// and background requests never select a button via document.activeElement.
+let actionButton=null;
+const pendingButtons=new WeakMap();
+function noteButton(event){
+  const target=event.submitter||event.target.closest?.('button');
+  actionButton=target?.matches('button')?target:null;
+  setTimeout(()=>{if(actionButton===target)actionButton=null},0);
+}
+document.addEventListener('click',noteButton,true);
+document.addEventListener('submit',noteButton,true);
+function busyButton(el){
+  if(!el?.isConnected)return ()=>{};
+  let state=pendingButtons.get(el);
+  if(!state){
+    const width=el.offsetWidth,color=getComputedStyle(el).color;
+    state={uses:0,was:el.getAttribute('aria-busy'),shown:null};
+    state.timer=setTimeout(()=>{
+      if(!el.isConnected)return;
+      state.shown=performance.now();
+      el.style.setProperty('--button-width',width+'px');
+      el.style.setProperty('--button-color',color);
+      el.classList.add('oipWaiting');
+    },150);
+    pendingButtons.set(el,state);el.setAttribute('aria-busy','true');
+  }
+  clearTimeout(state.linger);state.uses++;
+  return ()=>{
+    if(--state.uses)return;
+    clearTimeout(state.timer);
+    function reset(){
+      el.classList.remove('oipWaiting');el.style.removeProperty('--button-width');el.style.removeProperty('--button-color');
+      if(state.was===null)el.removeAttribute('aria-busy');else el.setAttribute('aria-busy',state.was);
+      pendingButtons.delete(el);
+    }
+    if(state.shown===null)reset();
+    else state.linger=setTimeout(reset,Math.max(0,300-(performance.now()-state.shown)));
+  };
 }

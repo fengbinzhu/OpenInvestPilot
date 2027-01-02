@@ -13,10 +13,11 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from oip import backtests
 from oip.config import generation_timeout, strategy_dir
 from oip.db import Job, Result, Session, Version, now
 from oip.errors import clean, public_error
-from oip.isolation import constrain, environment
+from oip.isolation import compute_slot, constrain, environment
 from oip.runtime import beat, setup
 
 
@@ -36,17 +37,7 @@ async def claim(timeout):
                 finished=now(),
             )
         )
-        active = select(Job.owner).where(Job.slot == 1)
-        candidate = await session.scalar(
-            select(Job.id)
-            .where(
-                Job.kind != "evolve",
-                Job.status == "queued",
-                Job.owner.not_in(active),
-            )
-            .order_by(Job.created, Job.id)
-            .limit(1)
-        )
+        candidate = await session.scalar(backtests.waiting(available=True).limit(1))
         if candidate is None:
             return
         try:
@@ -67,23 +58,33 @@ async def claim(timeout):
             job = await session.get(Job, candidate)
             if job.kind == "generate":
                 job.deadline = now() + timedelta(seconds=generation_timeout() + 10)
-            version = await session.get(Version, job.version_id)
+            version = (
+                await session.get(Version, job.version_id) if job.version_id else None
+            )
             return job, version
 
 
 async def compute(args, timeout, job):
     """Run one backtest in isolation. The files appear in runs/<job_id>."""
     if os.getenv("OIP_DISPATCH") == "offline":
+        from threading import Event
+
         from oip.spool import dispatch
 
-        await asyncio.to_thread(dispatch, args, timeout)
+        cancelled = Event()
+        try:
+            await asyncio.to_thread(dispatch, args, timeout, cancelled)
+        finally:
+            cancelled.set()
         return
     with TemporaryDirectory(prefix="oip-job-") as cwd:
-        err, returncode = await launch(args, timeout, cwd)
+        _, returncode = await launch(args, timeout, cwd)
     if returncode:
         logging.getLogger(__name__).error(
-            "%s", err.decode(errors="replace")[-12000:], extra={"job": job}
+            "Engine exited with status %d", returncode, extra={"job": job}
         )
+        if returncode == 86:
+            raise ValueError("Backtest memory limit exceeded")
         error = Path(args["path"]) / "runs" / args["job_id"] / "error.txt"
         raise ValueError(
             clean(error.read_text("utf-8")) if error.is_file() else "EngineError"
@@ -91,8 +92,14 @@ async def compute(args, timeout, job):
 
 
 async def execute(job, version, timeout):
+    if version.engine != "aqtrader":
+        from oip.engine.bundle import LEGACY
+
+        raise ValueError(LEGACY)
     folder = strategy_dir() / version.code_ref
     args = dict(job.inputs, path=str(folder), job_id=job.id, digest=version.digest)
+    if version.locked:
+        args.update(params=version.params, locked=True)
     args.pop("request_id", None)
     args.setdefault("slippage_bps", None)
     args.setdefault(
@@ -112,7 +119,7 @@ async def launch(args, timeout, cwd):
         cwd=cwd,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         _, err = await asyncio.wait_for(
@@ -144,8 +151,7 @@ async def watched(job, work):
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=0.5)
-            # The offline worker finishes what it started. Leaving would block its line.
-            if task.done() or os.getenv("OIP_DISPATCH") == "offline":
+            if task.done():
                 continue
             async with Session() as db:
                 status = await db.scalar(select(Job.status).where(Job.id == job.id))
@@ -165,12 +171,14 @@ async def generate(job):
         if result is None:
             return
         async with Session.begin() as db:
+            await backtests.lock(db, job.owner)
             change = await db.execute(
                 update(Job)
                 .where(Job.id == job.id, Job.status == "running")
                 .values(status="succeeded", slot=None, finished=now())
             )
             if change.rowcount:
+                await backtests.consume(db, job)
                 snapshot = await save(db, job, result)
                 await db.execute(
                     update(Job).where(Job.id == job.id).values(snapshot=snapshot)
@@ -197,6 +205,8 @@ async def once(timeout=None):
             await leftovers(job, version)
             return True
         result, snapshot = done
+    except backtests.LimitReached:
+        error = backtests.EXHAUSTED
     except TimeoutError:
         error = (
             "Generation timed out" if job.kind == "generate" else "Backtest timed out"
@@ -207,8 +217,8 @@ async def once(timeout=None):
             if job.kind == "backtest"
             else "Generation failed validation"
         )
-    except Exception:
-        logging.getLogger(__name__).exception("Task failed", extra={"job": job.id})
+    except Exception:  # noqa: BLE001 - never expose exception data across the worker boundary
+        logging.getLogger(__name__).error("Task failed", extra={"job": job.id})
         error = "Worker failed. Check logs."
     async with Session.begin() as session:
         changed = await session.execute(
@@ -285,13 +295,15 @@ async def serve():
 
 
 def child():
+    os.environ["OIP_RUN_CHILD"] = "1"
     constrain()
     from oip.cli import backtest
 
     args = json.load(sys.stdin)
     try:
-        backtest(**args)
-    except Exception as exc:
+        with compute_slot():
+            backtest(**args)
+    except Exception as exc:  # noqa: BLE001 - never forward arbitrary exceptions
         folder = (
             strategy_dir()
             / ("." if os.getenv("OIP_OFFLINE") == "1" else args["path"])
@@ -300,16 +312,18 @@ def child():
         )
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "error.txt").write_text(public_error(exc), encoding="utf-8")
-        raise
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--cli"]:
+        os.environ["OIP_RUN_CHILD"] = "1"
         constrain()
         from oip.cli import run_cli
 
         try:
-            run_cli(sys.argv[2:])
+            with compute_slot():
+                run_cli(sys.argv[2:])
         except Exception as exc:  # noqa: BLE001 - sanitize the CLI boundary
             raise SystemExit(public_error(exc)) from None
     elif "--child" in sys.argv:

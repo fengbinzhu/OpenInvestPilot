@@ -14,12 +14,15 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from oip import backtests
+from oip.ai import accounts, settings
 from oip.api import chat
 from oip.config import strategy_dir
 from oip.db import Job, Session, Version, now
 from oip.evolve import score
 from oip.evolve.search import Search, Unusable
 from oip.metrics import period
+from oip.permissions import ai_versions, protected
 from oip.runtime import beat
 from oip.strategy import fingerprint
 
@@ -31,13 +34,27 @@ LEASE = 120  # Seconds without a sign of life before another worker takes over
 STARTS = 5
 REPAIRS = 2
 WAITS = (5, 20, 60)
-ANSWER = 1200  # Seconds. Reasoning models can take over ten minutes for a whole file
+ANSWER = settings.EVOLVE_SECONDS
 POINTS = 160
 DAYS = (120, 60)  # Fewest sessions to train and to test
 
 
 class Stopped(Exception):
     """The job was cancelled or taken over."""
+
+
+class ModelStopped(Exception):
+    """Pause at the last completed round without silently changing providers."""
+
+
+MODEL_ERRORS = {
+    "credits": "Insufficient credits for this round. Switch to your own model.",
+    "site_limit": "Platform daily limit reached.",
+    "restricted": "Source code is restricted",
+    "model_missing": "Selected model unavailable. Select another model.",
+    "model": "Selected model unavailable. Select another model.",
+}
+LOST = "Model connection unavailable. Reconnect or select another model."
 
 
 class Silent(Exception):
@@ -74,12 +91,16 @@ async def claim():
             .where(Job.kind == "evolve", Job.status == "running", Job.deadline < now())
             .values(status="queued", slot=None)
         )
-        id = await db.scalar(
-            select(Job.id)
-            .where(Job.kind == "evolve", Job.status == "queued")
-            .order_by(Job.created, Job.id)
-            .limit(1)
+        await db.execute(
+            update(Job)
+            .where(
+                Job.kind == "evolve",
+                Job.status == "queued",
+                ~Job.version_id.in_(ai_versions()),
+            )
+            .values(status="failed", error="Source code is restricted", finished=now())
         )
+        id = await db.scalar(backtests.waiting(True, available=True).limit(1))
         if not id:
             return None
         try:
@@ -105,6 +126,7 @@ async def claim():
 class Run:
     def __init__(self, job, version):
         self.job, self.version = job, version
+        self.choice = accounts.Choice.load(job.inputs.get("model") or {})
         self.state = json.loads(json.dumps(job.snapshot))
         self.usage = self.state.setdefault("tokens", {"input": 0, "output": 0})
         self.lock = asyncio.Lock()
@@ -144,12 +166,22 @@ class Run:
                     status = await db.scalar(
                         select(Job.status).where(Job.id == self.job.id)
                     )
+                    if status == "running" and self.choice.connection_id:
+                        try:
+                            await accounts.personal(db, self.job.owner, self.choice)
+                        except chat.Upstream:
+                            raise ModelStopped("connection") from None
             except DBAPIError:
                 continue
             if status != "running":
                 raise Stopped
 
     async def ask(self, system, request):
+        async with Session() as db:
+            if not await db.scalar(
+                ai_versions().where(Version.id == self.version.id)
+            ) or await protected(db, system, request):
+                raise ValueError("Source code is restricted")
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": request},
@@ -159,13 +191,23 @@ class Run:
             try:
                 async with asyncio.timeout(ANSWER), chat.connect() as http:
                     effort = os.getenv("OIP_EVOLVE_EFFORT")
-                    async for text in chat.ask(http, messages, usage, effort):
+                    async for text in chat.ask(
+                        http,
+                        messages,
+                        usage,
+                        effort,
+                        owner=self.job.owner,
+                        choice=self.choice,
+                        purpose="evolve",
+                    ):
                         parts.append(text)
                 if answer := "".join(parts).strip():
                     return answer
                 reason = "empty answer"
             except chat.Upstream as e:
-                reason = str(e)
+                reason = e.reason
+                if reason not in {"service", "busy", "length", "interrupted"}:
+                    raise ModelStopped(reason) from None
             except (TimeoutError, httpx.HTTPError) as e:
                 reason = type(e).__name__
             finally:
@@ -190,6 +232,17 @@ class Run:
     async def backtest(self, path, span):
         from oip.worker import compute
 
+        async with Session.begin() as db:
+            await backtests.lock(db, self.job.owner)
+            if not await db.scalar(
+                select(Job.id).where(
+                    Job.id == self.job.id,
+                    Job.status == "running",
+                    Job.started == self.job.started,
+                )
+            ):
+                raise Stopped()
+            await backtests.consume(db, self.job)
         id = f"{self.job.id}-{span[0]}"
         output = path / "runs" / id
         await asyncio.to_thread(shutil.rmtree, output, True)
@@ -246,7 +299,7 @@ class Run:
                 if code.strip() == base["code"].replace("\r\n", "\n").strip():
                     raise Unusable("No change")
                 _, error = await asyncio.to_thread(
-                    chat.inspect, code, self.version.kind
+                    chat.inspect, code, self.version.kind, self.version.market
                 )
                 if not error:
                     await self.save("testing")
@@ -315,6 +368,17 @@ class Run:
         return items
 
     async def work(self):
+        if (
+            self.version.locked
+            or self.version.restricted
+            or self.version.engine != "aqtrader"
+        ):
+            raise ValueError("Source code is restricted")
+        try:
+            async with Session() as db:
+                await accounts.resolve(db, self.job.owner, self.choice)
+        except chat.Upstream as exc:
+            raise ModelStopped(exc.reason) from None
         self.state["starts"] = self.state.get("starts", 0) + 1
         if self.state["starts"] > STARTS:
             raise ValueError("Interrupted too often")
@@ -330,8 +394,8 @@ class Run:
         inputs = self.job.inputs
         search = Search(
             self.ask,
-            chat.limits()
-            + "\nself.params holds fixed values: "
+            chat.limits(self.version.market)
+            + "\nThese self attributes have fixed values for all rounds: "
             + json.dumps(self.version.params),
             goal=inputs.get("goal", ""),
             language="English" if inputs.get("lang") == "en" else "Chinese",
@@ -383,6 +447,14 @@ async def once():
         await asyncio.wait({work, alive}, return_when=asyncio.FIRST_COMPLETED)
         await (work if work.done() else alive)
         await finish(run, "succeeded")
+    except backtests.LimitReached:
+        await finish(run, "failed", backtests.EXHAUSTED)
+    except ModelStopped as exc:
+        work.cancel()
+        await asyncio.gather(work, return_exceptions=True)
+        reason = str(exc)
+        run.state["stopped"] = reason
+        await finish(run, "failed", MODEL_ERRORS.get(reason, LOST))
     except Stopped:
         log.info("Evolution stopped", extra={"job": run.job.id})
     except DBAPIError:

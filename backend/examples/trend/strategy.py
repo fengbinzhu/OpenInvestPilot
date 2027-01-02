@@ -1,21 +1,17 @@
-"""Public example: a one-lot filter on a single stock."""
+"""Invest about 95% while the price is above its recent average, otherwise hold cash."""
 
-from akquant import Strategy
+from aqtrader import Strategy
 
 
 class Trend(Strategy):
-    def on_start(self):
-        self.subscribe("target_symbol")
+    window = 4
+    history_depth = 30
 
     def on_bar(self, bar):
-        ### EDIT START
-        window = self.params["window"]
-        prices = self.get_history(symbol=bar.symbol, field="close", count=window)
-        if len(prices) < window:
+        prices = self.history(bar.symbol, "close", self.window)
+        if len(prices) < self.window:
             return
-        shares = self.get_position(bar.symbol)
-        if not shares and prices[-1] > prices.mean():
-            self.buy(symbol=bar.symbol, quantity=100)
-        elif shares and prices[-1] <= prices.mean():
-            self.sell(symbol=bar.symbol, quantity=shares)
-        ### EDIT END
+        if prices[-1] > prices.mean():
+            self.target_weight(bar.symbol, weight=0.95)
+        else:
+            self.target_weight(bar.symbol, weight=0.0)

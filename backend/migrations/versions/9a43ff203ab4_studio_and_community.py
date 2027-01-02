@@ -99,6 +99,5 @@ def downgrade():
     op.drop_column("paper_accounts", "pending_start")
     op.drop_column("paper_accounts", "frozen")
     op.drop_column("paper_accounts", "replay")
-    op.drop_index(op.f("ix_comments_version_id"), table_name="comments")
-    op.drop_index(op.f("ix_comments_owner"), table_name="comments")
+    # MySQL needs both foreign-key indexes until the table itself is dropped.
     op.drop_table("comments")

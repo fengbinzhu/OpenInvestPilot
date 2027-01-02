@@ -1,6 +1,7 @@
 from sqlalchemy import func, select, update
 
 from oip.api.tasks import running
+from oip.data.securities import named_items
 from oip.db import Alert, Project, Session, User
 
 PAGE = 50
@@ -40,6 +41,11 @@ async def items(user, before=None, kind=None, unread=False):
                     "seen": a.seen,
                     "created": a.created.isoformat() + "Z",
                     **a.data,
+                    **(
+                        {"items": named_items(a.data["items"])}
+                        if a.kind == "rebalance" and a.data.get("items")
+                        else {}
+                    ),
                 }
                 for a, name, owner in rows[:PAGE]
             ],

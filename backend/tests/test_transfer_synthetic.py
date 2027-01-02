@@ -79,6 +79,7 @@ async def sample(schema, tmp_path, monkeypatch):
 
         await add(
             db.User,
+            public_id=48203917,
             id="u",
             username="synthetic",
             password_hash="",
@@ -87,6 +88,7 @@ async def sample(schema, tmp_path, monkeypatch):
             mail_language="zh",
             mail_subscription="sub",
         )
+        await add(db.IssuedUID, public_id=48203917)
         await add(db.MailQuota, id=1, day=day, used=4)
         await add(db.TurnstileToken, digest="token-hash", expires=db.now())
         await add(
@@ -246,6 +248,8 @@ async def test_migrate_and_verify(sample):
             == "z"
         )
         assert await conn.scalar(sa.select(db.Comment.text)) == "legacy"
+        assert await conn.scalar(sa.select(db.User.public_id)) == 48203917
+        assert await conn.scalar(sa.select(db.IssuedUID.public_id)) == 48203917
         assert await conn.scalar(sa.select(db.User.email)) == "transfer@example.test"
         assert await conn.scalar(sa.select(db.User.email_verified))
         assert await conn.scalar(sa.select(db.User.mail_subscription)) == "sub"

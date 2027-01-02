@@ -3,17 +3,24 @@ import hmac
 import json
 import os
 import secrets
-import unicodedata
+from contextvars import ContextVar
 from datetime import date, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import aliased
 from starlette.responses import JSONResponse, Response
 
-from oip.config import benchmark_code, defaults, secret, slippage, strategy_dir
+from oip import backtests
+from oip.api.previews import conditional, miniature, preview, published_previews
+from oip.calendar_clock import next_investment, next_rebalance, periodic
+from oip.catalog import CATALOG, FEATURED
+from oip.config import guest_enabled, secret, slippage, strategy_dir
+from oip.data import feeds
+from oip.data.securities import snapshot_names
 from oip.db import (
     Close,
+    DailyState,
     DeviceSession,
     Follow,
     Job,
@@ -24,54 +31,141 @@ from oip.db import (
     User,
     Version,
     now,
+    uid,
 )
+from oip.engine.bundle import LEGACY, options
+from oip.errors import clean
+from oip.market import publication_status
 from oip.metrics import present, range_metrics
+from oip.people import ReservedNickname, automatic, display_identity, nickname
+from oip.permissions import ai_allowed, guest_scope, protected, readable, released
 from oip.projects import create
 from oip.strategy import check_params
 
-lifetime = 86400
+DAY = 86400
+TRIAL_DAYS = 30
+MEMBER_TTL = 30 * DAY
+RENEW_EVERY = timedelta(hours=1)
+# A request-local outbox also works across middleware that forks an ASGI task.
+renewal = ContextVar("session_renewal", default=None)
 
 
 def digest(token):
     return hmac.digest(secret(), token.encode(), "sha256").hex()
 
 
-async def authenticate(apikey, required_scopes=None):
-    async with Session() as session:
-        uid = await session.scalar(
-            select(DeviceSession.user_id).where(
-                DeviceSession.token_hash == digest(apikey),
-                DeviceSession.expires > now(),
-            )
-        )
-        if uid:
-            return {"sub": uid, "session": digest(apikey)}
-
-
-def profile(account):
-    return {"username": account.username, "name": account.nickname}
-
-
-async def grant(session, account, response):
-    """Sign this browser in and attach the cookie to the response."""
-    token = secrets.token_urlsafe(32)
-    await session.flush()
-    await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
-    session.add(
-        DeviceSession(
-            user_id=account.id,
-            token_hash=digest(token),
-            expires=now() + timedelta(seconds=lifetime),
-        )
-    )
+def session_cookie(response, token, ttl):
     response.set_cookie(
         "oip",
         token,
         httponly=True,
         samesite="strict",
         secure=os.getenv("OIP_COOKIE_SECURE") == "1",
-        max_age=lifetime,
+        max_age=ttl,
     )
+
+
+async def authenticate(apikey, required_scopes=None):
+    key = digest(apikey)
+    stamp = now()
+    async with Session.begin() as session:
+        row = (
+            await session.execute(
+                select(
+                    DeviceSession.user_id,
+                    DeviceSession.expires,
+                    DeviceSession.admin_at_login,
+                    User.is_admin,
+                )
+                .join(User, User.id == DeviceSession.user_id)
+                .where(DeviceSession.token_hash == key, DeviceSession.expires > stamp)
+            )
+        ).one_or_none()
+        if not row:
+            return None
+        uid, expires, admin, current = row
+        if admin != current:
+            # Also fail closed if an operator edited a role outside oip.admin.
+            await session.execute(
+                delete(DeviceSession).where(DeviceSession.token_hash == key)
+            )
+            return None
+        guest_user = uid.startswith("guest-")
+        if guest_user and not (guest_enabled() and guest_scope.get()):
+            return None
+        outbox = renewal.get()
+        until = stamp + timedelta(seconds=MEMBER_TTL)
+        if (
+            not guest_user
+            and not admin
+            and outbox is not None
+            and expires <= until - RENEW_EVERY
+        ):
+            # Never insert a missing session, or shorten a concurrent renewal.
+            refreshed = await session.execute(
+                update(DeviceSession)
+                .where(
+                    DeviceSession.token_hash == key,
+                    DeviceSession.expires > stamp,
+                    DeviceSession.expires <= until - RENEW_EVERY,
+                    DeviceSession.admin_at_login.is_(False),
+                )
+                .values(expires=until)
+            )
+            if refreshed.rowcount:
+                cookie = Response()
+                session_cookie(cookie, apikey, MEMBER_TTL)
+                outbox.append(cookie.headers["set-cookie"].encode("latin1"))
+        return {"sub": uid, "session": key}
+
+
+def profile(account):
+    fields = {"username": account.username, **display_identity(account)}
+    if account.public_id is not None:
+        fields["public_id"] = str(account.public_id)
+    if automatic(account.username):
+        fields["automatic"] = True
+    if (account.id or "").startswith("guest-"):
+        fields["guest"] = True
+    return fields
+
+
+async def guest(user=None, **kwargs):
+    if not guest_enabled():
+        return missing
+    async with Session.begin() as db:
+        if user:
+            return profile(await db.get(User, user))
+        account = User(
+            id="guest-" + uid(),
+            username="guest-" + uid(),
+            password_hash="",
+            alerts=False,
+        )
+        db.add(account)
+        return await issue(db, account, 201)
+
+
+async def grant(session, account, response):
+    """Sign this browser in and attach the cookie to the response."""
+    from oip.ai.credits import issue as issue_credits
+
+    token = secrets.token_urlsafe(32)
+    await session.flush()
+    await issue_credits(session, account.id)
+    ttl = DAY if account.is_admin else MEMBER_TTL
+    if account.id.startswith("guest-"):
+        ttl = TRIAL_DAYS * DAY
+    await session.execute(delete(DeviceSession).where(DeviceSession.expires <= now()))
+    session.add(
+        DeviceSession(
+            user_id=account.id,
+            token_hash=digest(token),
+            admin_at_login=account.is_admin,
+            expires=now() + timedelta(seconds=ttl),
+        )
+    )
+    session_cookie(response, token, ttl)
     return response
 
 
@@ -99,16 +193,20 @@ async def me(user):
 
 
 async def rename(user, body, **kwargs):
-    """Set the nickname shown in the forum. An empty one falls back to the username."""
-    name = " ".join(body["name"].split())
-    # Control and invisible characters could disguise a nickname. Emoji need the joiner.
-    if any(unicodedata.category(c)[0] == "C" and c != "\u200d" for c in name) or (
-        name and not any(unicodedata.category(c)[0] in "LNPS" for c in name)
-    ):
-        return {"detail": "Nickname contains unsupported characters"}, 400
     async with Session.begin() as session:
         account = await session.get(User, user)
-        account.nickname = name or None
+        try:
+            account.nickname = nickname(
+                body["name"], account.email, admin=account.is_admin
+            )
+        except ReservedNickname:
+            return {
+                "code": "reserved_nickname",
+                "field": "nickname",
+                "detail": "Reserved nickname",
+            }, 400
+        except ValueError:
+            return {"detail": "Nickname contains unsupported characters"}, 400
         return profile(account)
 
 
@@ -123,12 +221,6 @@ def versions(user):
         select(Project, Version)
         .join(Version, Version.strategy_id == Project.id)
         .where(access(user))
-    )
-
-
-def readable(project, version):
-    return not version.restricted and (
-        project.code_public or not (project.official or project.community)
     )
 
 
@@ -152,13 +244,33 @@ def personal_metrics(metrics):
     return {"accounting_version": "akquant-legacy", **metrics}
 
 
-def summary(job):
+def execution(version):
+    runnable = version.engine == "aqtrader"
+    return {
+        "engine": version.engine,
+        "market": version.market,
+        "benchmark": version.benchmark,
+        "runnable": runnable,
+        "disabled_reason": None if runnable else LEGACY,
+    }
+
+
+def job_error(job, version):
+    # Old records may predate worker-side error scrubbing.
+    return clean(job.error) if job.error and version and version.locked else job.error
+
+
+def summary(job, version):
+    inputs = job.inputs
+    if version and version.locked and job.kind == "backtest":
+        inputs = dict(inputs, params={})
     return {
         "id": job.id,
         "status": job.status,
-        "error": job.error,
-        "inputs": job.inputs,
+        "error": job_error(job, version),
+        "inputs": inputs,
         "snapshot": job.snapshot,
+        **(execution(version) if version else {}),
     }
 
 
@@ -166,21 +278,39 @@ async def describe(session, user, project, version):
     return (await describe_all(session, user, [(project, version)]))[0]
 
 
-async def describe_all(session, user, pairs):
-    """Read everything the list needs in a fixed number of queries."""
+async def describe_all(session, user, pairs, *, revisions=None, signals=False):
+    """Fetch current permissions and publications on every request, even for a 304."""
+    compact = revisions is not None
     ids = [version.id for _, version in pairs]
-    closes = dict(
-        (
-            await session.execute(
-                select(Shared.version_id, Close)
-                .join(Close, Shared.close_id == Close.id)
-                .where(Shared.version_id.in_(ids))
+    if compact:
+        pointers = dict(
+            (
+                await session.execute(
+                    select(Shared.version_id, Shared.close_id).where(
+                        Shared.version_id.in_(ids)
+                    )
+                )
             )
+            .tuples()
+            .all()
         )
-        .tuples()
-        .all()
-    )
+        revisions.extend(pointers.values())
+        closes = await published_previews(session, pointers)
+    else:
+        closes = dict(
+            (
+                await session.execute(
+                    select(Shared.version_id, Close)
+                    .join(Close, Shared.close_id == Close.id)
+                    .where(Shared.version_id.in_(ids))
+                )
+            )
+            .tuples()
+            .all()
+        )
+    viewer = await session.get(User, user) if user else None
     follows, jobs, results = set(), {}, {}
+    curves = {}
     if user:
         follows = set(
             await session.scalars(
@@ -198,68 +328,170 @@ async def describe_all(session, user, pairs):
         latest = select(ranked.c.id).where(ranked.c.rank == 1)
         for job in await session.scalars(select(Job).where(Job.id.in_(latest))):
             jobs[job.version_id] = job
-        done = [job.id for job in jobs.values() if job.status == "succeeded"]
-        results = dict(
-            (
+        # In the directory public rows use the published curve, not a user's run.
+        private = {v.id for p, v in pairs if not (p.official or p.community)}
+        done = [
+            job.id
+            for job in jobs.values()
+            if job.status == "succeeded" and (not compact or job.version_id in private)
+        ]
+        if done:
+            rows = (
                 await session.execute(
-                    select(Result.job_id, Result.metrics).where(Result.job_id.in_(done))
+                    select(Result.job_id, Result.metrics, Result.files).where(
+                        Result.job_id.in_(done)
+                    )
                 )
-            )
-            .tuples()
-            .all()
-        )
+            ).all()
+            results = {r.job_id: r.metrics for r in rows}
+            if compact:
+                curves = await asyncio.to_thread(
+                    lambda: {
+                        r.job_id: miniature(r.files.get("curve"), r.job_id, r.metrics)
+                        for r in rows
+                    }
+                )
+        if compact and signals and follows:
+            # Only the user's follow view needs signal chips. Never mutate the cache.
+            ids_followed = {
+                v.id for p, v in pairs if p.id in follows and v.id in closes
+            }
+            if ids_followed:
+                details = dict(
+                    (
+                        await session.execute(
+                            select(Shared.version_id, Close.signal)
+                            .join(Close, Shared.close_id == Close.id)
+                            .where(Shared.version_id.in_(ids_followed))
+                        )
+                    )
+                    .tuples()
+                    .all()
+                )
+                for _, v in pairs:
+                    if v.id in details:
+                        closes[v.id] = dict(
+                            closes[v.id], signal=present(details[v.id], v.market)
+                        )
     synthetic = (Path(os.environ["OIP_DATA_DIR"]) / "SYNTHETIC").is_file()
+    rules = {
+        (v.market, v.rebalance_frequency)
+        for _, v in pairs
+        if v.engine == "aqtrader" and periodic(v.rebalance_frequency)
+    }
+    schedule = {}
+    if (
+        not compact
+        and rules
+        and (state := await session.get(DailyState, 1))
+        and state.asof
+    ):
+        schedule = await asyncio.to_thread(investment_dates, rules, state.asof)
     items = []
     for project, version in pairs:
         public = latest = None
         shown = project.official or project.community
         close = closes.get(version.id) if shown else None
-        if close:
+        if compact:
+            public = close
+        elif close:
             public = {
                 "status": "succeeded",
                 "asof": close.day.isoformat(),
                 "snapshot": close.snapshot,
                 "metrics": close.metrics,
-                "signal": present(close.signal),
+                "signal": present(close.signal, version.market),
             }
         if job := jobs.get(version.id):
-            latest = summary(job)
-            if job.status == "succeeded":
-                latest["metrics"] = personal_metrics(results[job.id])
+            latest = (
+                {"id": job.id, "status": job.status}
+                if compact
+                else summary(job, version)
+            )
+            if job.id in results:
+                metrics = personal_metrics(results[job.id])
+                if compact and not shown:
+                    latest.update(preview(metrics, job.snapshot, curves[job.id]))
+                elif not compact:
+                    latest["metrics"] = metrics
         following = shown and project.id in follows
-        items.append(
-            entry(user, project, version, synthetic, public, latest, following)
+        item = entry(
+            user, project, version, synthetic, public, latest, following, viewer
         )
+        if compact:
+            item = {key: item[key] for key in DIRECTORY_FIELDS}
+            if item["en"]:
+                item["en"] = {k: item["en"][k] for k in ("name", "category", "tags")}
+        else:
+            item["next_rebalance"] = schedule.get(
+                (version.market, version.rebalance_frequency)
+            )
+        if project.official and viewer and viewer.is_admin and version.library_path:
+            item["library_path"] = version.library_path
+        items.append(item)
     return items
 
 
-def entry(user, project, version, synthetic, public, latest, following):
+def investment_dates(rules, published):
+    market = publication_status()
+    start, pending = next_investment(market, published)
+    if pending:
+        return {}
     return {
+        (venue, frequency): next_rebalance(
+            market, frequency, date.fromisoformat(start), venue=venue
+        )
+        for venue, frequency in rules
+    }
+
+
+def entry(user, project, version, synthetic, public, latest, following, viewer):
+    allowed = readable(project, version, viewer)
+    redact = version.locked and not (viewer and viewer.is_admin)
+    listing = CATALOG.get(project.id) if project.official else None
+    return {
+        "en": listing.localized(project.name, version.summary) if listing else None,
+        "category": listing.category if listing else None,
+        "featured_rank": FEATURED.index(project.id) + 1
+        if listing and project.id in FEATURED
+        else None,
         "id": project.id,
         "name": project.name,
         "official": project.official,
         "mine": bool(user and project.owner == user),
         "community": project.community,
         "hidden": project.hidden,
-        "code_public": project.code_public,
-        "readable": readable(project, version),
+        "code_public": released(project, version)
+        if version.locked
+        else project.code_public,
+        "locked": version.locked,
+        "can_copy": bool(
+            version.engine == "aqtrader"
+            and (not version.locked or allowed)
+            and not (user or "").startswith("guest-")
+        ),
+        "ai_allowed": ai_allowed(project, version)
+        and not (user or "").startswith("guest-"),
+        "readable": allowed,
         "placeholder": version.placeholder,
-        "note": version.note if not project.community else None,
+        "note": version.note if not redact and not project.community else None,
         "standard_start": version.standard_start.isoformat()
         if version.standard_start
         else None,
         "standard_end": version.standard_end.isoformat()
         if version.standard_end
         else None,
-        "benchmark": benchmark_code(),
+        **execution(version),
+        "universe": version.universe,
         "synthetic": synthetic,
         "version_id": version.id,
         "revision": version.revision,
         "kind": version.kind,
+        "signal_type": version.signal_type,
         "source_id": version.source_id,
-        "pool": version.pool,
-        "params": version.params,
-        "limits": version.limits,
+        "pool": [] if redact else version.pool,
+        "params": {} if redact else version.params,
+        "limits": {} if redact else version.limits,
         "latest": latest,
         "shared": public,
         "following": following,
@@ -270,14 +502,53 @@ def entry(user, project, version, synthetic, public, latest, following):
         "how_it_works": version.how_it_works or "",
         "highlights": version.highlights or "",
         "rebalance_frequency": version.rebalance_frequency,
-        "rebalance_threshold": version.rebalance_threshold,
+        "rebalance_threshold": None if redact else version.rebalance_threshold,
     }
 
 
 missing = ({"detail": "Not found"}, 404)
 
 
-async def strategies(user=None):
+DIRECTORY_FIELDS = (
+    "id",
+    "name",
+    "en",
+    "version_id",
+    "revision",
+    "official",
+    "community",
+    "mine",
+    "category",
+    "hidden",
+    "locked",
+    "code_public",
+    "can_copy",
+    "ai_allowed",
+    "readable",
+    "featured_rank",
+    "synthetic",
+    "placeholder",
+    "market",
+    "universe",
+    "benchmark",
+    "pool",
+    "tags",
+    "signal_type",
+    "rebalance_frequency",
+    "runnable",
+    "following",
+    "shared",
+    "latest",
+)
+
+
+async def strategy_index(user=None, signals=False):
+    revisions = []
+    items = await strategies(user, signals, revisions)
+    return conditional(items, user, revisions)
+
+
+async def strategies(user=None, signals=False, revisions=None):
     async with Session() as session:
         query = visible(user)
         if not user or not (await session.get(User, user)).is_admin:
@@ -285,7 +556,13 @@ async def strategies(user=None):
         pairs = (
             await session.execute(query.order_by(Project.official.desc(), Project.name))
         ).all()
-        return await describe_all(session, user, pairs)
+        return await describe_all(
+            session,
+            user,
+            pairs,
+            revisions=revisions if revisions is not None else [],
+            signals=signals,
+        )
 
 
 async def detail(id, user=None):
@@ -295,6 +572,7 @@ async def detail(id, user=None):
             return missing
         item = await describe(session, user, *pair)
         if item["mine"] and not item["community"]:
+            viewer = await session.get(User, user)
             history = []
             for version in await session.scalars(
                 select(Version)
@@ -308,19 +586,23 @@ async def detail(id, user=None):
                     .order_by(Job.id.desc())
                     .limit(1)
                 )
+                allowed = readable(pair[0], version, viewer)
+                redact = version.locked and not allowed
                 history.append(
                     {
                         "version_id": version.id,
-                        "note": version.note,
+                        "note": None if redact else version.note,
                         "revision": version.revision,
                         "source_id": version.source_id,
                         "summary": version.summary,
                         "highlights": version.highlights,
                         "how_it_works": version.how_it_works,
-                        "pool": version.pool,
+                        "pool": [] if redact else version.pool,
                         "kind": version.kind,
+                        "signal_type": version.signal_type,
                         "metrics": personal_metrics(metrics) if metrics else None,
-                        "readable": readable(pair[0], version),
+                        "readable": allowed,
+                        "locked": version.locked,
                     }
                 )
             item["history"] = history
@@ -338,6 +620,10 @@ async def edit_description(id, user, body, **kwargs):
         ).first()
         if not pair:
             return missing
+        if pair[1].locked and not (await session.get(User, user)).is_admin:
+            return missing
+        if await protected(session, *body.values()):
+            return {"detail": "Restricted content"}, 403
         if "name" in body:
             name = " ".join(body["name"].split())
             if not name:
@@ -355,6 +641,12 @@ async def copy_strategy(id, user, **kwargs):
         if not pair:
             return missing
         project, version = pair
+        if version.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
+        if version.locked and not readable(
+            project, version, await session.get(User, user)
+        ):
+            return missing
         clone = await create(
             session,
             strategy_dir() / version.code_ref,
@@ -365,12 +657,18 @@ async def copy_strategy(id, user, **kwargs):
             user,
             version,
         )
-        clone[1].restricted = not readable(project, version)
+        if released(project, version):
+            # The new project contains the single approved file. Release consent
+            # stays with the original version, never inherited by a child.
+            clone[1].locked = clone[1].restricted = False
+        else:
+            clone[1].restricted = version.locked or not readable(project, version)
         return await describe(session, user, *clone), 201
 
 
 async def submit(body, user, **kwargs):
     async with Session.begin() as session:
+        await backtests.lock(session, user)
         pair = (
             await session.execute(
                 versions(user).where(Version.id == body["version_id"])
@@ -379,36 +677,54 @@ async def submit(body, user, **kwargs):
         if not pair:
             return missing
         version = pair[1]
+        if version.engine != "aqtrader":
+            return {"detail": LEGACY}, 409
         try:
             if date.fromisoformat(body["start"]) >= date.fromisoformat(body["end"]):
                 raise ValueError("Start must precede end")
-            check_params(version.limits, body["params"])
+            if version.locked and body["params"]:
+                return {"detail": "Locked strategy parameters cannot be changed"}, 400
+            if not version.locked:
+                check_params(version.limits, body["params"])
         except ValueError as exc:
             return {"detail": str(exc)}, 400
+        if not feeds.synthetic():
+            try:
+                await asyncio.to_thread(feeds.check_end, version.market, body["end"])
+            except (ValueError, OSError, KeyError) as exc:
+                if isinstance(exc, ValueError) and str(exc) == feeds.UNPUBLISHED:
+                    return {"detail": feeds.UNPUBLISHED}, 400
+                return {"detail": "Market manifest or calendar unavailable"}, 503
         inputs = {k: body[k] for k in ("start", "end", "params")}
         if "request_id" in body:
             inputs["request_id"] = body["request_id"]
-        inputs["slippage_bps"] = slippage()
         inputs["oos_start"] = (
             version.oos_start.isoformat() if version.oos_start else None
         )
-        inputs["benchmark"] = benchmark_code()
-        options, benchmark = defaults(
-            inputs["start"], inputs["end"], inputs["benchmark"], inputs["slippage_bps"]
-        )
+        inputs["benchmark"] = version.benchmark
+        try:
+            settings = options(version.market, inputs["start"], inputs["end"])
+            # Synthetic fixtures can exercise different historical assumptions.
+            # Real jobs always use the selected market profile.
+            if feeds.synthetic() and os.getenv("OIP_SLIPPAGE_BPS"):
+                inputs["slippage_bps"] = slippage()
+                settings["slippage"]["value"] = inputs["slippage_bps"] / 10000
+        except ValueError as exc:
+            return {"detail": str(exc)}, 503
         job = Job(
             owner=user,
             version_id=version.id,
             inputs=inputs,
             snapshot={
-                "engine": options,
-                "benchmark": benchmark,
+                "engine": settings,
+                "benchmark": version.benchmark,
+                "market": version.market,
                 "code_digest": version.digest,
             },
         )
-        session.add(job)
-        await session.flush()
-        return summary(job), 202
+        if error := await backtests.admit(session, job):
+            return error
+        return summary(job, version), 202
 
 
 async def owned(session, id, user):
@@ -420,7 +736,9 @@ async def owned(session, id, user):
 async def status(id, user):
     async with Session() as session:
         job = await owned(session, id, user)
-        return summary(job) if job else missing
+        if not job:
+            return missing
+        return summary(job, await session.get(Version, job.version_id))
 
 
 def read_result(result, day, snapshot, start=None):
@@ -433,17 +751,20 @@ def read_result(result, day, snapshot, start=None):
         positions = read("positions")
         if day not in positions:
             return missing
+        trades = [t for t in read("trades") if t["date"] == day]
         return {
             "positions": positions[day],
-            "trades": [t for t in read("trades") if t["date"] == day],
+            "trades": trades,
+            "names": snapshot_names(snapshot, trades, positions[day]),
         }
+    trades = read("trades")
     return {
         "metrics": personal_metrics(
             read("metrics") if "metrics" in result.files else result.metrics
         ),
         "curve": read("curve"),
-        "snapshot": snapshot,
-        "trade_days": sorted({t["date"] for t in read("trades")}),
+        "snapshot": dict(snapshot, names=snapshot_names(snapshot, trades)),
+        "trade_days": sorted({t["date"] for t in trades}),
     }
 
 
@@ -452,10 +773,14 @@ async def result(id, user, day=None, start=None):
         job = await owned(session, id, user)
         if not job:
             return missing
+        version = await session.get(Version, job.version_id)
         if job.status != "succeeded":
-            return {"detail": job.error or job.status}, 409
+            return {"detail": job_error(job, version) or job.status}, 409
         stored = await session.get(Result, id)
     try:
-        return await asyncio.to_thread(read_result, stored, day, job.snapshot, start)
+        result = await asyncio.to_thread(read_result, stored, day, job.snapshot, start)
+        if not start and not day:
+            result.update(execution(version))
+        return result
     except (OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503

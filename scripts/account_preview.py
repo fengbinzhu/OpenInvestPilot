@@ -182,7 +182,7 @@ def main():
     temp.mkdir(exist_ok=True)
     sys.dont_write_bytecode = True
     for key in list(os.environ):
-        if key.startswith("OIP_"):
+        if key.startswith("OIP_") and key != "OIP_ENGINE_DIR":
             del os.environ[key]
     sys.path.insert(0, str(ROOT / "backend"))
     os.environ.update(
@@ -196,6 +196,7 @@ def main():
         OIP_SECRET_KEY=secrets.token_hex(32),
         OIP_COOKIE_SECURE="0",
         DATABASE_URL=f"sqlite+aiosqlite:///{root.as_posix()}/local.db",
+        OIP_ENGINE_DIR=os.environ["OIP_ENGINE_DIR"],
         OIP_DATA_DIR=str(root / "market"),
         OIP_CACHE_DIR=str(root / "cache"),
         OIP_STRATEGY_DIR=str(root / "projects"),
@@ -210,7 +211,7 @@ def main():
     for cmd in (
         ["-m", "oip.data.synthetic"],
         ["-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"],
-        ["scripts/seed_official.py"],
+        ["scripts/seed_official.py", "--fixtures"],
         ["-m", "oip.daily", "run", "--date", "2025-03-14"],
     ):
         subprocess.run([sys.executable, *cmd], cwd=ROOT, check=True)

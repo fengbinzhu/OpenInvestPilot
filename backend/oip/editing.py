@@ -14,6 +14,7 @@ BLOCKED = {
     "open",
     "exec",
     "eval",
+    "query",
     "compile",
     "os",
     "sys",
@@ -73,6 +74,105 @@ BLOCKED = {
     "to_xml",
 }
 LOOKUPS = {"getattr", "hasattr"}
+# CPython frame, generator, coroutine, traceback and code object namespaces.
+RUNTIME_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
+DISPATCH = {"apply", "agg", "aggregate", "transform", "pipe", "map"}
+REDUCTIONS = {
+    "abs",
+    "all",
+    "any",
+    "count",
+    "cummax",
+    "cummin",
+    "cumprod",
+    "cumsum",
+    "first",
+    "last",
+    "max",
+    "mean",
+    "median",
+    "min",
+    "nunique",
+    "prod",
+    "rank",
+    "size",
+    "std",
+    "sum",
+    "var",
+}
+CALLABLES = {
+    "abs",
+    "all",
+    "any",
+    "bool",
+    "float",
+    "int",
+    "len",
+    "max",
+    "min",
+    "round",
+    "str",
+    "sum",
+}
+
+
+def check_dispatch(method, call, modules, shadowed):
+    """A pandas callable argument can also dispatch a method by string name."""
+    if not isinstance(call, ast.Call) or call.func is not method:
+        fail(method.lineno, "Use table transformations directly")
+
+    def permitted(node):
+        if isinstance(node, ast.Constant):
+            return not isinstance(node.value, str) or node.value in REDUCTIONS
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return all(permitted(item) for item in node.elts)
+        if isinstance(node, ast.Dict):
+            return all(k is not None for k in node.keys) and all(
+                permitted(item) for item in node.values
+            )
+        if isinstance(node, ast.Lambda):
+            return True
+        if isinstance(node, ast.Name):
+            return node.id in CALLABLES and node.id not in shadowed
+        if isinstance(node, ast.Attribute):
+            return isinstance(node.value, ast.Name) and modules.get(node.value.id) in {
+                "math",
+                "numpy",
+            }
+        return False
+
+    for arg in [*call.args, *(kw.value for kw in call.keywords)]:
+        for value in ast.walk(arg):
+            if (
+                isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and (
+                    value.value in BLOCKED | LOOKUPS
+                    or value.value.startswith(RUNTIME_PREFIXES)
+                )
+            ):
+                fail(value.lineno, "Forbidden table method")
+    selectors = list(call.args[:1])
+    named = method.attr in {"agg", "aggregate"} and (
+        not call.args
+        or (isinstance(call.args[0], ast.Constant) and call.args[0].value is None)
+    )
+    for kw in call.keywords:
+        if kw.arg is None:
+            fail(kw.value.lineno, "Use explicit table arguments")
+        if kw.arg in {"func", "arg", "function"} or named:
+            # Named aggregation may specify a column followed by a reduction.
+            if (
+                named
+                and isinstance(kw.value, ast.Tuple)
+                and len(kw.value.elts) == 2
+                and isinstance(kw.value.elts[0], ast.Constant)
+            ):
+                selectors.append(kw.value.elts[1])
+            else:
+                selectors.append(kw.value)
+    if not selectors or not all(permitted(selector) for selector in selectors):
+        fail(method.lineno, "Use an explicit numerical transformation")
 
 
 # Exact leaf paths only. In particular, never grant a whole submodule.
@@ -80,6 +180,18 @@ ALLOWED = {
     "numpy": frozenset(
         [
             "abs",
+            "isfinite",
+            "linalg.solve",
+            "vstack",
+            "full",
+            "asarray",
+            "float64",
+            "errstate",
+            "diag",
+            "any",
+            "all",
+            "eye",
+            "flatnonzero",
             "arange",
             "argsort",
             "array",
@@ -120,7 +232,14 @@ ALLOWED = {
     ),
     "pandas": {"DataFrame", "Series", "concat"},
     "math": {"sqrt", "log", "log1p", "exp", "isfinite", "isnan", "pi", "e", "nan"},
-    "akquant": {"Strategy", "Bar"},
+    "aqtrader": {
+        "Strategy",
+        "FactorSpec",
+        "combine_rank",
+        "combine_zscore",
+        "combine_weighted",
+    },
+    "__future__": {"annotations"},
     "typing": {
         "Any",
         "Dict",
@@ -153,7 +272,7 @@ def parse(source):
 
 def imports(tree):
     """Map each imported name to its module, or to None for an allowed member."""
-    names = {"np": "numpy", "pd": "pandas", "aq": "akquant", "math": "math"}
+    names = {"np": "numpy", "pd": "pandas", "aq": "aqtrader", "math": "math"}
     seen = set()
     for node in tree.body:
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -205,7 +324,7 @@ def check_layout(tree):
             fail(node.lineno, "Move this statement into a function or the class")
     bases = set()
     for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module == "akquant":
+        if isinstance(node, ast.ImportFrom) and node.module == "aqtrader":
             bases.update(
                 item.asname or item.name
                 for item in node.names
@@ -215,7 +334,7 @@ def check_layout(tree):
             bases.update(
                 (item.asname or item.name) + ".Strategy"
                 for item in node.names
-                if item.name == "akquant"
+                if item.name == "aqtrader"
             )
     if (
         not strategy
@@ -224,19 +343,27 @@ def check_layout(tree):
     ):
         fail(
             strategy.lineno if strategy else 1,
-            "One class must inherit akquant.Strategy",
+            "One class must inherit aqtrader.Strategy",
         )
     methods = {n.name: n for n in strategy.body if isinstance(n, ast.FunctionDef)}
-    cross = "on_cross_section" in methods
-    callback = methods.get("on_cross_section" if cross else "on_bar")
-    if not callback:
+    signatures = {"on_rebalance": 2, "on_cross_section": 3, "on_bars": 4, "on_bar": 2}
+    callbacks = [methods[k] for k in signatures if k in methods]
+    if not callbacks:
         fail(
             strategy.lineno,
-            "Implement on_bar(bar) or on_cross_section(trading_date, timestamp)",
+            "Implement on_bar, on_bars, on_rebalance or on_cross_section",
         )
-    if len(callback.args.args + callback.args.posonlyargs) != (3 if cross else 2):
-        fail(callback.lineno, f"Invalid signature for {callback.name}")
-    return strategy, callback
+    for callback in callbacks:
+        args = callback.args
+        if (
+            len(args.args + args.posonlyargs) != signatures[callback.name]
+            or args.vararg
+            or args.kwarg
+            or args.kwonlyargs
+            or callback.decorator_list
+        ):
+            fail(callback.lineno, f"Invalid signature for {callback.name}")
+    return strategy, callbacks[0]
 
 
 def check_lookup(call, name, line, source):
@@ -257,13 +384,14 @@ def check_lookup(call, name, line, source):
         if (
             sum(t.type == tokenize.STRING for t in tokens) == 1
             and not attr.value.startswith("_")
-            and attr.value not in BLOCKED | LOOKUPS
+            and not attr.value.startswith(RUNTIME_PREFIXES)
+            and attr.value not in BLOCKED | LOOKUPS | DISPATCH
         ):
             return
     fail(attr.lineno, f"{name} requires one public string literal, no concatenation")
 
 
-def check_code(text):
+def check_code(text, *, market="AShare"):
     """Return the strategy kind and the line of its callback."""
     source = text.removeprefix("\ufeff")
     tree = parse(source)
@@ -283,6 +411,17 @@ def check_code(text):
         and on_self(node)
         and not node.attr.startswith("__")
     } | {n.name for n in strategy.body if isinstance(n, ast.FunctionDef)}
+    shadowed = set(modules)
+    for binding in ast.walk(tree):
+        if isinstance(binding, ast.Name) and isinstance(binding.ctx, ast.Store):
+            shadowed.add(binding.id)
+        elif isinstance(binding, ast.arg):
+            shadowed.add(binding.arg)
+        elif isinstance(
+            binding,
+            (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler),
+        ):
+            shadowed.add(binding.name)
     for node in ast.walk(tree):
         line = getattr(node, "lineno", 0)
         if (
@@ -298,13 +437,24 @@ def check_code(text):
         ):
             fail(line, f"Forbidden name {node.name}")
         if isinstance(node, ast.Attribute):
-            if node.attr == "__init__" and ast.unparse(node) == "super().__init__":
+            if (
+                node.attr == "__init__"
+                and ast.unparse(node) == "super().__init__"
+                and isinstance(parents[node], ast.Call)
+                and parents[node].func is node
+            ):
                 continue
             private = node.attr.startswith("_") and not (
                 on_self(node) and node.attr in own and not node.attr.startswith("__")
             )
-            if private or node.attr in BLOCKED | LOOKUPS:
+            if (
+                private
+                or node.attr in BLOCKED | LOOKUPS
+                or node.attr.startswith(RUNTIME_PREFIXES)
+            ):
                 fail(line, f"Forbidden attribute {node.attr}")
+            if node.attr in DISPATCH:
+                check_dispatch(node, parents[node], modules, shadowed)
         if not isinstance(node, ast.Name):
             continue
         name = node.id
@@ -314,5 +464,8 @@ def check_code(text):
             fail(line, f"Forbidden name {name}")
         if name in LOOKUPS:
             check_lookup(parents[node], name, line, source)
-    kind = "cross" if callback.name == "on_cross_section" else "time"
+    from oip.expressions import validate_access
+
+    validate_access(tree, strategy, parents, source, market)
+    kind = "cross" if callback.name != "on_bar" else "time"
     return kind, callback.lineno

@@ -78,6 +78,8 @@ def test_account_dialogs(site, browser_page):
     expect(find(".factLine")).to_be_visible()
     assert not page.evaluate("!!window.turnstile")
     page.click("#account")
+    expect(find("#username")).to_have_accessible_name("邮箱")
+    expect(find("#username")).to_have_attribute("placeholder", "请输入邮箱")
     expect(find(".challenge")).to_have_attribute("data-theme", "dark")
     expect(find(".challenge")).to_have_attribute("data-language", "zh-cn")
     expect(find("#providers")).to_have_count(0)
@@ -92,6 +94,8 @@ def test_account_dialogs(site, browser_page):
     expect(find("#pass")).to_have_value("")
     page.click("#authBack")
     address = "new+user@example.test"
+    expect(find("#email")).to_have_accessible_name("邮箱")
+    expect(find("#username,#nickname,#code,#pass")).to_have_count(0)
     page.fill("#email", address)
     page.click("#authSubmit")
     expect(find("#code")).to_have_attribute("autocomplete", "one-time-code")
@@ -105,33 +109,33 @@ def test_account_dialogs(site, browser_page):
     expect(find("#authSubmit")).to_be_in_viewport()
     code = code_for(mail, address)
     password = secrets.token_hex(12)
-    page.fill("#username", "first_user")
+    expect(find("#username")).to_have_count(0)
+    page.fill("#nickname", "小雨")
     page.fill("#pass", password)
     page.fill("#code", "000000" if code != "000000" else "111111")
     page.click("#authSubmit")
     expect(find("#codeError")).to_contain_text("验证码")
     expect(find("#code")).to_be_focused()
-    expect(find("#username")).to_have_value("first_user")
+    expect(find("#nickname")).to_have_value("小雨")
     assert find("#pass").input_value() == password
     page.fill("#code", code)
     page.click("#authSubmit")
     expect(find("#modal")).not_to_be_visible()
+    expect(find("#account")).to_contain_text("小雨")
     expect(page).to_have_url(url + "/#A-Shares/trend")
     page.set_viewport_size({"width": 390, "height": 844})
     page.click("#account")
     expect(find("#mailSwitch")).to_have_attribute("aria-checked", "false")
     page.click("#mailSwitch")
     expect(find("#mailSwitch")).to_have_attribute("aria-checked", "true")
-    page.click("#removeEmail")
-    page.fill("#pass", password)
-    page.click("#authSubmit")
-    expect(find("#mailSwitch")).to_have_attribute("aria-checked", "false")
-    page.click("#mailSwitch")
+    expect(find("#removeEmail")).to_have_count(0)
+    page.click("#bindEmail")
     new = "replacement@example.test"
     page.fill("#email", new)
     page.click("#authSubmit")
     expect(find("#code")).to_be_visible()
     page.fill("#code", code_for(mail, new))
+    page.fill("#pass", password)
     page.click("#authSubmit")
     expect(find(".mailbox")).to_contain_text(new)
     page.click('[onclick="logout()"]')
@@ -162,3 +166,93 @@ def test_widget_can_retry_and_providers_are_ordered(site, browser_page):
     expect(page.locator(".challenge")).to_have_attribute("data-action", "login")
     page.click("#authBack")
     expect(page.locator(".challenge")).to_have_attribute("data-action", "send_code")
+
+
+def test_registration_closed_does_not_close_login(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.route(
+        "**/api/auth/settings",
+        lambda route: route.fulfill(json={"registration": False, "mail": False}),
+    )
+    page.goto(url + "/#Explore")
+    page.select_option("#language", "zh-CN")
+    page.click("#account")
+    expect(page.locator("#loginForm")).to_be_visible()
+    expect(page.locator(".authNav")).to_contain_text("注册暂未开放")
+    expect(page.locator("#authBack")).to_have_count(0)
+    expect(page.locator("#username")).to_be_visible()
+    expect(page.locator("#pass")).to_be_visible()
+    expect(page.locator("#authSubmit")).to_be_enabled()
+
+
+def test_email_login_and_optional_nickname_with_mail_enabled(site, browser_page):
+    import secrets
+
+    url, mail = site
+    p = browser_page
+    f = p.locator
+    p.goto(url + "/#Explore")
+    f("#account").click()
+    email = p.get_by_role("textbox", name="Email", exact=True)
+    expect(email).to_have_attribute("placeholder", "Enter your email")
+    expect(f("#forgot")).to_be_visible()
+    f("#authBack").click()
+    expect(f("#email")).to_have_accessible_name("Email")
+    expect(f("#username,#pass,#code,#nickname")).to_have_count(0)
+    address = secrets.token_hex(8) + "@example.test"
+    email.fill(address)
+    f("#authSubmit").click()
+    expect(f("#code")).to_be_visible()
+    expect(f("#username,#email")).to_have_count(0)
+    expect(f("#nickname")).to_have_accessible_name("Nickname (optional)")
+    f("#code").fill(code_for(mail, address))
+    password = secrets.token_hex(12)
+    f("#pass").fill(password)
+    f("#authSubmit").click()
+    expect(f("#account.user")).to_be_visible()
+    assert address.partition("@")[0] not in f("#account").inner_text()
+    p.evaluate("logout()")
+    expect(f("#account.guest")).to_be_visible()
+    f("#account").click()
+    email.fill(address.upper())
+    f("#pass").fill(secrets.token_hex(10))
+    f("#authSubmit").click()
+    expect(f("#passError")).to_have_text("Incorrect email or password.")
+    f("#pass").fill(password)
+    f("#authSubmit").click()
+    expect(f("#account.user")).to_be_visible()
+
+
+def test_google_account_redirects_explain_next_step_without_an_address(
+    site, browser_page
+):
+    import secrets
+
+    url, mailbox = site
+    page = browser_page
+    page.goto(url + "/?login=email_login")
+    notice = page.locator("#loginForm > [role=status], .accountBox > [role=status]")
+    expect(notice).to_contain_text("Sign in with your email first")
+    expect(page.locator("#username")).to_have_value("")
+    assert "login=" not in page.url
+    page.keyboard.press("Escape")
+    page.select_option("#language", "zh-CN")
+    page.goto(url + "/?login=google_conflict")
+    expect(notice).to_contain_text("此账号已绑定另一个 Google 账号")
+    expect(page.locator("#loginForm")).to_be_visible()
+    assert "login=" not in page.url
+    # Establish a real test session so background requests see the same identity.
+    page.locator("#authBack").click()
+    address = secrets.token_hex(8) + "@example.test"
+    page.locator("#email").fill(address)
+    page.locator("#authSubmit").click()
+    expect(page.locator("#code")).to_be_visible()
+    page.locator("#code").fill(code_for(mailbox, address))
+    page.locator("#pass").fill(secrets.token_hex(12))
+    page.locator("#authSubmit").click()
+    expect(page.locator("#account.user")).to_be_visible()
+    page.goto(url + "/?login=verify_email")
+    expect(notice).to_have_text("请到账户设置中验证并绑定邮箱。")
+    expect(page.locator(".accountBox")).to_be_visible()
+    assert "login=" not in page.url and "@" not in notice.inner_text()

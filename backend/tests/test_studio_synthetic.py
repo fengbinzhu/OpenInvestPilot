@@ -16,9 +16,9 @@ from oip.editing import check_code
 from oip.metrics import classify, summarize
 from oip.worker import once
 from sqlalchemy import update
-from test_api import client, inputs, register
+from test_api import client, inputs, register, relogin
 
-BASE = "from akquant import Strategy\r\nclass A(Strategy):\r\n    def on_bar(self, bar):\r\n        pass\r\n"
+BASE = "from aqtrader import Strategy\r\nclass A(Strategy):\r\n    def on_bar(self, bar):\r\n        pass\r\n"
 
 
 @pytest.mark.parametrize(
@@ -104,11 +104,12 @@ def test_costs_and_adjustments(monkeypatch):
     assert level(0.1, -0.01) == "minor"
 
 
-async def admin(creds):
+async def admin(browser, creds):
     async with Session.begin() as db:
         await db.execute(
             update(User).where(User.username == creds["username"]).values(is_admin=True)
         )
+    await relogin(browser, creds)
 
 
 def dates(monkeypatch):
@@ -120,7 +121,7 @@ def dates(monkeypatch):
 async def test_paths_and_dates(monkeypatch):
     dates(monkeypatch)
     async with client() as a:
-        await admin(await register(a))
+        await admin(a, await register(a))
         path = "/api/strategies/rotation"
         assert (
             await a.patch(
@@ -171,8 +172,21 @@ async def test_paths_and_dates(monkeypatch):
         )
         cli = json.loads(raw.splitlines()[-1])
         assert cli["curve"] == sim["curve"] == shared["curve"] == data["curve"]
-        assert cli["metrics"]["accounting_version"] == "fills-v1"
-        assert data["metrics"] == shared["metrics"] == sim["metrics"]
+        assert cli["metrics"]["accounting_version"] == "aqtrader-v1"
+        assert data["metrics"] == shared["metrics"] == cli["metrics"]
+        expected = cli["metrics"].copy()
+        for key in (
+            "initial_cash",
+            "final_value",
+            "total_fees",
+            "total_slippage",
+            "total_cost",
+        ):
+            expected[key] *= 0.1
+        expected["fees"] = dict(
+            expected["fees"], min_commission=expected["fees"]["min_commission"] * 0.1
+        )
+        assert sim["metrics"] == expected
         assert (
             await a.patch(path + "/profile", json={"standard_end": "2025-03-10"})
         ).status_code == 200
@@ -211,7 +225,11 @@ async def test_injected_mismatch(monkeypatch):
         ).json()
         assert await once()
         job = (await a.get("/api/backtests/" + j["id"])).json()
-        assert job["status"] == "failed" and "terminal equity" in job["error"]
+        assert (
+            job["status"] == "failed"
+            and job["error"]
+            == "Settled equity differs from aqtrader beyond OIP_EQUITY_TOLERANCE"
+        )
 
 
 async def test_studio_and_community(monkeypatch):
@@ -219,7 +237,7 @@ async def test_studio_and_community(monkeypatch):
     async with client() as a, client() as b, client() as guest, client() as moderator:
         await register(a)
         await register(b)
-        await admin(await register(moderator))
+        await admin(moderator, await register(moderator))
         url = "/api/strategies/trend"
 
         def version(v):
@@ -244,10 +262,10 @@ async def test_studio_and_community(monkeypatch):
         code = (await a.get(version(clone) + "/code")).json()["code"]
         edit = {
             # Constants, helpers and the class name sit outside the old markers.
-            "code": code.replace("class Trend", "LOT = 200\n\n\nclass Renamed").replace(
-                "quantity=100", "quantity=LOT"
-            ),
-            "note": "Two lots",
+            "code": code.replace(
+                "class Trend", "WEIGHT = 0.80\n\n\nclass Renamed"
+            ).replace("weight=0.95", "weight=WEIGHT"),
+            "note": "Use 80%",
         }
         assert edit["code"] != code
         assert (await a.post(version(original) + "/edit", json=edit)).status_code == 404
@@ -256,13 +274,13 @@ async def test_studio_and_community(monkeypatch):
             code.replace(
                 "on_bar(self, bar)", "on_cross_section(self, trading_date, timestamp)"
             ),
-            code.replace("quantity=100", "quantity=obj._x"),
+            code.replace("weight=0.95", "weight=obj._x"),
         ):
             r = await a.post(version(clone) + "/edit", json=dict(edit, code=bad))
             assert r.status_code == 400 and "Line" in r.json()["detail"]
         saved = (await a.post(version(clone) + "/edit", json=edit)).json()
         assert saved["revision"] == 2 and saved["source_id"] == clone["version_id"]
-        assert "LOT = 200" in (await a.get(version(saved) + "/code")).json()["diff"]
+        assert "WEIGHT = 0.80" in (await a.get(version(saved) + "/code")).json()["diff"]
         for item in (clone, saved):
             j = (await a.post("/api/backtests", json=inputs(item))).json()
             assert await once()
@@ -365,7 +383,7 @@ async def test_generation(monkeypatch):
         external = """import sys,json
 data=json.load(sys.stdin)
 assert data['kind']=='time' and data['pool']==['sz.000001'] and data['constraints']=='synthetic'
-print(json.dumps({'code':data['base'].replace('quantity=100','quantity=200'),'summary':'Synthetic adapter'}))
+print(json.dumps({'code':data['base'].replace('weight=0.95','weight=0.80'),'summary':'Synthetic adapter'}))
 """
         monkeypatch.setenv(
             "OIP_GENERATOR_CMD", json.dumps([sys.executable, "-c", external])

@@ -1,4 +1,4 @@
-"""Hand-worked synthetic data and comparisons to AKQuant's old default fill policy."""
+"""Hand-worked synthetic data and comparisons to aqtrader's explicit fill policy."""
 
 import shutil
 from math import sqrt
@@ -51,6 +51,18 @@ def test_oos_boundary():
     assert after(None) is None
 
 
+def test_new_year_uses_last_close_only_as_base():
+    base = {"date": "2025-12-31", "nav": 2, "benchmark": 1.5, "opening_nav": 1.0}
+    first = {"date": "2026-01-05", "nav": 2.1, "benchmark": 1.53}
+    before = summarize([base, first], [], 1000, {}, 0, None)
+    after = summarize([base, first], [], 1000, {}, 0, "2026-01-01")
+    assert before["full"] == after["full"]
+    assert after["oos"]["observations"] == 1
+    assert after["oos"]["cumulative"] == pytest.approx(0.05)
+    assert after["oos"]["excess"] == pytest.approx(0.03)
+    assert summarize([base], [], 1000, {}, 0, "2026-01-01")["oos"] is None
+
+
 def test_calendar_returns_and_constant_benchmark():
     dates = ["2023-02-28", "2023-11-29", "2024-01-29", "2024-02-29"]
     result = period(
@@ -66,7 +78,7 @@ def test_calendar_returns_and_constant_benchmark():
 
 
 @pytest.mark.parametrize("example", ["rotation", "trend"])
-def test_zero_slippage_matches_legacy_akquant(example, tmp_path, monkeypatch):
+def test_zero_slippage_matches_native_no_slippage(example, tmp_path, monkeypatch):
     path = tmp_path / example
     shutil.copytree(
         ROOT / "backend" / "examples" / example,
@@ -93,11 +105,15 @@ def test_zero_slippage_matches_legacy_akquant(example, tmp_path, monkeypatch):
     assert priced["metrics"]["total_slippage"] == pytest.approx(
         sum(t["slippage"] for t in priced["trades"])
     )
-    original = engine.aq.run_backtest
+    aq = engine.load()
+    original = aq.backtest
 
-    def legacy(**kwargs):
-        kwargs.pop("slippage")
-        return original(**kwargs)
+    def native(*args, **kwargs):
+        market = kwargs["market"]
+        assert market.profile.execution.price_mode == "adjusted"
+        assert market.profile.cost.slippage_value == 0
+        market.profile = market.profile.with_overrides(slippage_pct=0)
+        return original(*args, **kwargs)
 
-    monkeypatch.setattr(engine.aq, "run_backtest", legacy)
+    monkeypatch.setattr(aq, "backtest", native)
     assert zero == run(0)

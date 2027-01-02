@@ -42,7 +42,7 @@ def workspace():
 
 
 @pytest.fixture
-def site(workspace):
+def site(workspace, request):
     tmp_path = workspace
     env = {k: v for k, v in os.environ.items() if not k.startswith("OIP_")}
     db = tmp_path / "synthetic.db"
@@ -57,9 +57,11 @@ def site(workspace):
         OIP_CHILD="1",  # skip the checkout's .env
         DATABASE_URL=f"sqlite+aiosqlite:///{db.as_posix()}",
         OIP_ENV="test",
+        OIP_TEST_USERNAME_REGISTRATION="1",
         OIP_SECRET_KEY=secrets.token_hex(32),
         OIP_COOKIE_SECURE="0",
         OIP_PUBLIC_URL=url,
+        OIP_ENGINE_DIR=os.environ["OIP_ENGINE_DIR"],
         OIP_DATA_DIR=str(tmp_path / "synthetic"),
         OIP_STRATEGY_DIR=str(tmp_path / "strategies"),
         OIP_LOG_DIR=str(tmp_path / "logs"),
@@ -68,17 +70,26 @@ def site(workspace):
         OIP_TIME_START="2025-03-03",
         OIP_ASOF="2025-03-28",
         OIP_DISPATCH="local",
+        OIP_DAILY_WORKERS="1",
         OIP_GENERATOR_CMD="",
     )
+
+    if getattr(request, "param", False):
+        env["OIP_GUEST_ENABLED"] = "1"
 
     def run(*args):
         subprocess.run(
             [sys.executable, *args], cwd=ROOT, env=env, check=True, timeout=120
         )
 
-    run("-m", "oip.data.synthetic")
+    charts = getattr(request, "param", None) == "charts"
+    if charts:
+        env["OIP_ASOF"] = "2026-01-07"
+        run("-m", "oip.data.synthetic", "--extended")
+    else:
+        run("-m", "oip.data.synthetic")
     run("-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head")
-    run("scripts/seed_official.py")
+    run("scripts/seed_official.py", "--fixtures")
     with sqlite3.connect(db) as conn:
         conn.execute("UPDATE strategies SET hidden=0, code_public=1 WHERE official=1")
     conn.close()
@@ -86,7 +97,20 @@ def site(workspace):
     def daily(day):
         run("-m", "oip.daily", "run", "--date", day)
 
-    daily("2025-03-14")
+    daily("2026-01-07" if charts else "2025-03-14")
+    if charts:
+        env["OIP_CHART_DIR"] = str(tmp_path / "charts")
+        run("backend/tests/chart_samples.py", str(tmp_path))
+    models = getattr(request, "param", None) == "models"
+    if models:
+        env.update(
+            OIP_AI_URL="https://studio.invalid/v1",
+            OIP_AI_KEY=secrets.token_urlsafe(32),
+            OIP_AI_VAULT_KEY=secrets.token_urlsafe(32),
+            OIP_AI_MODEL="glm-5.3-flash",
+            OIP_AI_MODELS="glm-5.3-flash,qwen4:35b",
+            OIP_AI_CREDITS_ENABLED="1",
+        )
     with ExitStack() as stack:
 
         def start(*args):
@@ -96,14 +120,14 @@ def site(workspace):
 
         server = start(
             "uvicorn",
-            "oip.app:app",
+            "ui_tests.model_app:app" if models else "oip.app:app",
             "--host",
             "127.0.0.1",
             "--port",
             str(port),
             "--no-access-log",
         )
-        worker = start("oip.worker")
+        worker = start("ui_tests.model_app" if models else "oip.worker")
         deadline = time.monotonic() + 40
         with httpx.Client(trust_env=False) as client:
             while time.monotonic() < deadline:
@@ -148,6 +172,27 @@ def browser_page(site, request):
         finally:
             browser.close()
             assert not errors, errors
+
+
+def legacy_credentials(page, url):
+    """Provision an existing handle using only the isolated test API."""
+    data = {"username": "t_" + secrets.token_hex(8), "password": secrets.token_hex(16)}
+    headers = {"X-OIP": "browser"}
+    assert (
+        page.request.post(url + "/api/auth/register", headers=headers, data=data).status
+        == 201
+    )
+    assert page.request.post(url + "/api/auth/logout", headers=headers).status == 204
+    return data
+
+
+def legacy_login(page, data):
+    page.locator("#account").click()
+    field = page.get_by_label("Email", exact=True)
+    field.fill(data["username"])
+    page.locator("#pass").fill(data["password"])
+    page.locator("#authSubmit").click()
+    expect(page.locator("#modal")).not_to_be_visible()
 
 
 def download(page, kind):
@@ -258,8 +303,23 @@ def check_directory(page):
         expect(ranked.locator('[data-metric="annual_turnover"]')).to_have_text(
             "3764.584%"
         )
-        expect(find("#pilotHead th")).to_have_count(13)
-        for count in (10, 13):
+        expect(find("#pilotHead th")).to_have_count(15)
+        assert find("#pilotHead th").evaluate_all(
+            "cells=>cells.slice(0,3).map(x=>x.dataset.metric)"
+        ) == ["name", "signal_type", "rebalance_frequency"]
+        assert page.evaluate("Object.values(cadenceNames())") == (
+            ["每日", "3 日", "5 日", "每周", "每月"]
+            if lang == "zh-CN"
+            else ["Daily", "3-day", "5-day", "Weekly", "Monthly"]
+        )
+        for field in ("signal_type", "rebalance_frequency"):
+            cell = find(f'#pilotHead [data-metric="{field}"]')
+            cell.locator("button").click()
+            expect(cell).to_have_attribute("aria-sort", "ascending")
+            cell.locator("button").click()
+            expect(cell).to_have_attribute("aria-sort", "descending")
+        find('#pilotHead [data-metric="sharpe"] button').click()
+        for count in (12, 15):
             expect(find("#pilotHead th:visible")).to_have_count(count)
             expect(find('#pilotHead [data-metric="cost_initial"]')).to_be_visible()
             page.evaluate("document.fonts.ready")
@@ -307,28 +367,26 @@ def test_workflow(site, browser_page):
         )
         route.fulfill(json=strategies)
 
+    opened = []
+    p.on("request", lambda r: opened.append(r.url.split("?")[0].split("/")[-1]))
     p.route("**/api/strategies", directory_data)
     visit("Explore")
     trend = find("tr[onclick]").filter(has_text="Moving average")
     expect(trend).to_be_visible(timeout=15000)
     check_directory(p)
+    assert "shared" not in opened and "code" not in opened
     p.unroute("**/api/strategies", directory_data)
-    password = secrets.token_hex(10)
-    for create in (True, False):
-        find("#account").click()
-        if create:
-            p.get_by_role("button", name="Register", exact=True).click()
-        find("#username").fill("synthetic_user")
-        find("#pass").fill(password)
-        find("#loginForm .dark").click()
-        expect(find("#modal")).not_to_be_visible()
-        if create:
+    existing = legacy_credentials(p, url)
+    for first in (True, False):
+        legacy_login(p, existing)
+        if first:
             find("#account").click()
             find('[onclick="logout()"]').click()
             expect(find("#modal")).not_to_be_visible()
     trend.click()
     expect(find(".factLine")).to_be_visible()
     check_plot_labels(p)
+    expect(find(".detailTop .strategyBadges")).to_contain_text("Daily")
     expect(find('#runOutput [data-range="3Y"]')).to_have_count(0)
     expect(find("#runOutput .presets button")).to_have_count(1)
     expect(find(".signals")).to_contain_text("2025-03-14")
@@ -339,7 +397,7 @@ def test_workflow(site, browser_page):
     shared = download(p, "curve")
     assert shared[0][:2] == ["Date", "NAV"] and shared[-1][0] == "2025-03-14"
     assert "sz.000001" in download(p, "held")[1]
-    find('[onclick="backendAction(openPaper)"]').click()
+    find('[onclick="trialAction(openPaper)"]').click()
     expect(find("#paperPreview")).to_contain_text("Historical max drawdown")
     assert p.evaluate(
         "Number($('paperForm').dataset.drawdown) === activeRun.result.metrics.full.max_drawdown"
@@ -411,7 +469,13 @@ def test_workflow(site, browser_page):
     find("#language").select_option("en")
     visit("Compare/s:trend,s:rotation")
     expect(find("#overlap tbody tr")).to_have_count(1)
-    assert p.evaluate("instrument('sz.000001', {'sz.000001': 'A'})") == "000001 A"
+    assert p.evaluate("""()=>{
+        const row=document.createElement('td');
+        row.innerHTML=instrument('sz.000001', {'sz.000001': 'A'});
+        const link=row.querySelector('a');
+        return [row.textContent,link.dataset.instrument,link.hash];
+    }""") == ["000001 A", "SZ.000001", "#Markets/SZ.000001"]
+    assert "<a" not in p.evaluate("instrument('sh.000300')")
     find("#overlap select").select_option(index=1)
     expect(find("#overlap")).not_to_have_attribute("aria-busy", "true")
     assert len(download(p, "curve")[0]) == 4
@@ -420,9 +484,11 @@ def test_workflow(site, browser_page):
     visit("A-Shares/trend")
     find('[aria-label="Make private copy"]').first.click()
     expect(find(".s-row [aria-current=true]:visible")).to_be_visible()
+    assert "code" not in opened
     find('[data-do="mode:dev"]').click()
     editor = find("textarea.s-code")
     editor.fill(editor.input_value() + "\n# synthetic edit\n")
+    assert opened.count("code") == 1
     find(".s-memo").fill("synthetic revision")
     find('[data-do="saveRun"]:visible').first.click()
     expect(find("#modal")).not_to_be_visible()
@@ -562,12 +628,7 @@ def test_backtest_recovery_and_drafts(site, browser_page):
     find = page.locator
     page.goto(url + "/#Explore")
     expect(find("#pilotRows .planname").first).to_be_visible(timeout=15000)
-    find("#account").click()
-    page.get_by_role("button", name="Register", exact=True).click()
-    find("#username").fill("draft_tester")
-    find("#pass").fill(secrets.token_hex(10))
-    find("#loginForm .dark").click()
-    expect(find("#modal")).not_to_be_visible()
+    legacy_login(page, legacy_credentials(page, url))
     page.goto(url + "/#A-Shares/rotation")
     find('[aria-label="Make private copy"]').first.click()
     find('[data-do="mode:dev"]').click()
@@ -681,9 +742,29 @@ def test_range_race_and_home_disclosure(site, browser_page):
     url, _ = site
     page = browser_page
     find = page.locator
+    paths = []
+    page.on("request", lambda r: paths.append(r.url.split("?")[0].split("/")[-1]))
     page.route("**/api/daily", lambda route: route.fulfill(json={"ai": True}))
     page.goto(url)
     check_colors(find("#demoBacktest"), "green", "red")
+    expect(find("#homeStrategies .thumb svg").first).to_be_visible()
+    assert "shared" not in paths and "code" not in paths
+    order, labels = page.evaluate("""() => {
+        const candidates=Array.from({length:8},(_,i)=>({
+            id:'p'+i, name:'Z'+i, official:true, kind:'cross',
+            category:i%2?'Market timing':'Asset allocation',
+            featured_rank:i<2?null:8-i
+        }));
+        const chosen=homeSelection(candidates);
+        const tag=v=>{
+            const node=document.createElement('div');
+            node.innerHTML=identity(v);
+            return node.querySelector('small').textContent;
+        };
+        return [chosen.map(v=>v.id),chosen.map(tag)];
+    }""")
+    assert order == ["p7", "p6", "p5", "p4", "p3", "p2"]
+    assert labels == ["Official · Market timing", "Official · Asset allocation"] * 3
     expect(find("#askForm button")).to_have_attribute("aria-label", "Generate strategy")
     expect(find("#askInput")).to_have_attribute(
         "placeholder", "Describe an idea for an AI draft"
@@ -907,3 +988,217 @@ def test_local_fonts_and_print(site, browser_page):
     page.evaluate("document.fonts.ready")
     expect(page.locator(".hero h1")).to_have_css("font-weight", "600")
     assert page.evaluate("""document.fonts.check('600 42px "OIP Serif"', 'Every')""")
+
+
+def test_scope_filters_and_navigation(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.goto(url + "/#Explore")
+    find = p.locator
+    expect(find("#pilotRows .planname")).to_have_count(2)
+    p.select_option("#language", "zh-CN")
+    expect(find('#marketFilter option[value="AShareETF"]')).to_have_text("A股ETF")
+    assert p.evaluate("tagLabel('ETF')") == "A股ETF"
+    p.select_option("#language", "en")
+    expect(find('#marketFilter option[value="AShareETF"]')).to_have_text("A-share ETF")
+    p.select_option("#marketFilter", "AShare")
+    p.select_option("#sourceFilter", "official")
+    row = find("#pilotRows tr[onclick]").first
+    decided = p.evaluate(
+        "pilotCatalog.find(v=>v.signal_type && v.official && !v.hidden)"
+    )
+    assert decided
+    p.select_option("#signalTypeFilter", decided["signal_type"])
+    p.select_option("#frequencyFilter", decided["rebalance_frequency"])
+    find("#pilotSearch").fill(decided["name"])
+    expect(find("#pilotRows .planname")).to_have_count(1)
+    label = row.locator('td[data-metric="signal_type"] span')
+    label.focus()
+    expect(find("#hint")).to_be_visible()
+    p.keyboard.press("Escape")
+    row.locator(".planname").click()
+    expect(find(".detailTop .strategyBadges")).to_be_visible()
+    find(".detailTop button").first.click()
+    expect(find("#pilotSearch")).to_have_value(decided["name"])
+    expect(find("#pilotRows .planname")).to_have_count(1)
+    p.set_viewport_size({"width": 390, "height": 844})
+    expect(find("#filterCount")).to_have_text("4")
+    expect(find("#marketFilter")).not_to_be_visible()
+    find("#filterToggle").click()
+    expect(find("#marketFilter")).to_be_visible()
+    p.select_option("#marketFilter", "AShareETF")
+    expect(find("#pilotRows .planname")).to_have_count(0)
+    find("#clearPilotFilters").click()
+    expect(find("#pilotSearch")).to_have_value("")
+    expect(find("#clearPilotFilters")).to_be_hidden()
+    expect(find("#pilotRows .planname")).to_have_count(2)
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+def test_rebalance_descriptions(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.goto(url + "/#Explore")
+    expect(page.locator("#pilotRows .planname").first).to_be_visible()
+    descriptions = [
+        ("1d", "每个交易日开盘时调仓", "open of every trading day"),
+        ("3d", "资金分成3份，每天调一份，3日调仓", "3 equal parts"),
+        ("5d", "资金分成5份，每天调一份，5日调仓", "5 equal parts"),
+        (
+            "weekly:last",
+            "每周最后一个交易日收盘后计算，次日开盘调仓",
+            "last trading day of each week",
+        ),
+        (
+            "monthly:last",
+            "每月最后一个交易日收盘后计算，次日开盘调仓",
+            "last trading day of each month",
+        ),
+        ("1d", "每个交易日检查一次，需要买卖时在次日开盘调仓", "only when needed"),
+    ]
+    for lang in ("en", "zh-CN"):
+        page.select_option("#language", lang)
+        expect(page.locator("#pilotRows .planname").first).to_be_visible()
+        for i, (key, cn, en) in enumerate(descriptions):
+            sample = {
+                "official": True,
+                "id": "single_broad_timing_510500" if i == 5 else "sample",
+                "rebalance_frequency": key,
+                "tags": [],
+            }
+            hint, badge, profile = page.evaluate(
+                "v => [cadenceHint(v), cadenceTag(v), plainProfile(v)]", sample
+            )
+            assert hint == cn if lang == "zh-CN" else en in hint
+            assert hint in badge and hint in profile
+            assert (
+                page.evaluate("v => cadenceHint({...v,official:false})", sample) == ""
+            )
+
+
+def test_oos_cohorts_and_markers(site, browser_page):
+    url, _ = site
+    p = browser_page
+    cutoff = "2025-03-04"
+
+    def update(item):
+        metrics = item["metrics"]
+        metrics.update(
+            oos_start=cutoff,
+            min_oos_observations=1,
+            oos=dict(metrics["full"], start=cutoff, observations=8),
+        )
+
+    def listing(route):
+        data = route.fetch().json()
+        for index, item in enumerate(data):
+            result = item["shared"]
+            update(result)
+            result["snapshot"]["benchmark"] = f"distinct-{index}"
+            result["snapshot"]["market_sha256"] = str(index)
+        route.fulfill(json=data)
+
+    def shared(route):
+        data = route.fetch().json()
+        update(data)
+        route.fulfill(json=data)
+
+    def compare(route):
+        data = route.fetch().json()
+        data["oos_start"] = cutoff
+        route.fulfill(json=data)
+
+    p.route("**/api/strategies", listing)
+    p.route("**/api/strategies/*/shared", shared)
+    p.route("**/api/comparison?*", compare)
+    p.goto(url + "/#Explore")
+    section = p.locator("#pilotRows .cohort")
+    expect(section).to_have_count(1)
+    expect(section).to_contain_text(cutoff)
+    section.locator("[data-tip]").focus()
+    expect(p.locator("#hint")).to_contain_text("own benchmark")
+    expect(p.locator(".miniCell .oosMark")).to_have_count(2)
+    p.evaluate(
+        "pilotCatalog[0].shared.metrics.initial_cash+=100; $('pilotSearch').dispatchEvent(new Event('input'))"
+    )
+    expect(section).to_have_count(2)
+    p.goto(url + "/#A-Shares/trend")
+    expect(p.locator("#navPlot .oosMark")).to_have_count(1)
+    p.goto(url + "/#Compare/s:trend,s:rotation")
+    expect(p.locator("#compareChart .oosMark")).to_have_count(1)
+    expect(p.locator("#compareChart")).to_contain_text(cutoff)
+
+
+def test_pixiu_smile_sizes_and_motion(site, browser_page):
+    url, _ = site
+    page = browser_page
+    page.goto(url + "/#Explore")
+    expect(page.locator("#pilotRows .planname").first).to_be_visible()
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate("""() => {
+        document.querySelector('#app').innerHTML = '<div class="busy" id="pets">'+
+        [40,46,112].map(n=>`<span style="--pet:${n}px">${pixiu()}</span>`).join('')+'</div>';
+    }""")
+    for theme in ("light", "dark"):
+        page.evaluate("v=>document.documentElement.dataset.theme=v", theme)
+        for index, side in enumerate([40, 46, 112]):
+            icon = page.locator("#pets svg.pixiu").nth(index)
+            expect(icon.locator(".teeth")).to_have_count(0)
+            mouth = icon.locator(".cut.smile")
+            expect(mouth).to_have_attribute(
+                "d", "M31 138H48V154H66V169H134V154H152V138H169"
+            )
+            assert round(icon.bounding_box()["width"]) == side
+            assert mouth.evaluate("""mouth=>{
+                const style=getComputedStyle(mouth),matrix=new DOMMatrix(style.transform);
+                return style.stroke!==getComputedStyle(mouth.closest('svg').querySelector('.stone')).fill &&
+                  style.animationName==='petSmile' && matrix.a===1 && matrix.d===1 && Math.abs(matrix.f)<=1.51;
+            }""")
+    page.emulate_media(reduced_motion="reduce")
+    expect(page.locator("#pets .smile").first).to_have_css("animation-name", "none")
+
+
+def test_backtest_limit_messages_and_five_result_batch(site, browser_page):
+    page = browser_page
+    url, _ = site
+    page.goto(url + "/#Explore")
+    expect(page.locator("#pilotSearch")).to_be_visible()
+    queued = set()
+    submitted = []
+    simultaneous = []
+
+    def serve(route):
+        if route.request.method == "POST":
+            if len(queued) >= 2:
+                route.fulfill(
+                    status=429,
+                    json={
+                        "code": "backtest_active",
+                        "limit": 2,
+                        "detail": "Up to 2 queued or running backtests at once.",
+                        "detail_zh": "排队和运行中的回测合计最多 2 个。",
+                    },
+                )
+                return
+            job = route.request.post_data_json["version_id"]
+            submitted.append(job)
+            queued.add(job)
+            simultaneous.append(len(queued))
+            route.fulfill(status=202, json={"id": job})
+        else:
+            job = route.request.url.split("/")[-1]
+            queued.discard(job)
+            route.fulfill(json={"id": job, "status": "succeeded"})
+
+    page.route("**/api/backtests**", serve)
+    batch = """async()=> (await runBatch(Array.from({length:5},(_,n)=>({version_id:'v'+n})),new AbortController().signal,()=>{})).map(j=>j.id)"""
+    assert page.evaluate(batch) == submitted == [f"v{i}" for i in range(5)]
+    assert max(simultaneous) == 2 and not queued
+    queued.update(["other", "busy"])
+    submit = """async()=>{try{await submitJob({version_id:'extra'},new AbortController().signal,()=>{})}catch(e){return [e.status,e.message]}}"""
+    assert page.evaluate(submit) == [
+        429,
+        "Up to 2 queued or running backtests at once.",
+    ]
+    page.select_option("#language", "zh-CN")
+    assert page.evaluate(submit) == [429, "排队和运行中的回测合计最多 2 个。"]

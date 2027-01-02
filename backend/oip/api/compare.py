@@ -8,8 +8,18 @@ from statistics import StatisticsError, correlation
 
 from sqlalchemy import and_, or_, select
 
-from oip.api.handlers import missing, owned, personal_metrics, summary, visible
+from oip.api.handlers import (
+    execution,
+    job_error,
+    missing,
+    owned,
+    personal_metrics,
+    summary,
+    visible,
+)
+from oip.api.previews import miniature
 from oip.config import strategy_dir
+from oip.data.securities import resolve
 from oip.db import Close, Job, Project, Result, Session, Shared, Version
 from oip.metrics import range_offset, summarize
 from oip.series import read
@@ -49,7 +59,7 @@ async def annotate(id, user, body):
 async def history(user, strategy=None, q="", before=None, favorite=False):
     async with Session() as db:
         query = (
-            select(Job, Version, Project, Result.metrics)
+            select(Job, Version, Project, Result.metrics, Result.files)
             .join(Version, Job.version_id == Version.id)
             .join(Project, Version.strategy_id == Project.id)
             .outerjoin(Result, Result.job_id == Job.id)
@@ -73,22 +83,32 @@ async def history(user, strategy=None, q="", before=None, favorite=False):
             query = older(query, last)
         query = query.order_by(Job.created.desc(), Job.id.desc()).limit(PAGE + 1)
         rows = (await db.execute(query)).all()
+    charts = await asyncio.to_thread(
+        lambda: {
+            job.id: miniature(files.get("curve"), job.id, metrics)
+            for job, _, _, metrics, files in rows[:PAGE]
+            if metrics and files
+        }
+    )
     return {
         "items": [
             {
-                **summary(job),
+                **summary(job, version),
                 "favorite": job.favorite,
                 "memo": job.memo,
                 "metrics": personal_metrics(metrics) if metrics else None,
+                "curve": charts.get(job.id, []),
                 "created": job.created.isoformat() + "Z",
                 "strategy_id": project.id if open_to(user, project) else None,
                 "color_id": project.id,
                 "version_id": version.id,
                 "name": project.name,
                 "revision": version.revision,
-                "note": version.note if project.owner == user else None,
+                "note": version.note
+                if project.owner == user and not version.locked
+                else None,
             }
-            for job, version, project, metrics in rows[:PAGE]
+            for job, version, project, metrics, _ in rows[:PAGE]
         ],
         "more": len(rows) > PAGE,
     }
@@ -120,9 +140,9 @@ async def load(db, key, user):
         if not job:
             return missing
         stored = await db.get(Result, id)
-        if job.status != "succeeded" or not stored:
-            return {"detail": job.error or job.status}, 409
         version = await db.get(Version, job.version_id)
+        if job.status != "succeeded" or not stored:
+            return {"detail": job_error(job, version) or job.status}, 409
         project = await db.get(Project, version.strategy_id)
         metrics, snapshot = stored.metrics, job.snapshot
         params = job.inputs["params"]
@@ -132,13 +152,14 @@ async def load(db, key, user):
 
     return {
         "about": {
+            **execution(version),
             "key": key,
             "strategy_id": project.id if open_to(user, project) else None,
             "color_id": project.id,
             "version_id": version.id,
             "name": project.name,
             "revision": version.revision,
-            "params": params,
+            "params": {} if version.locked else params,
             "shared": kind == "s",
         },
         "metrics": metrics,
@@ -177,9 +198,13 @@ def align(found, start):
     first, items, moves, bases = days[0], [], [], []
     for item, (points, trades, curve) in zip(found, data):
         part = [points[d] for d in days]
+        # Comparison starts at the common close. Strip the pre-window opening
+        # marker so both chart and statistics use this same denominator.
+        if "opening_nav" in part[0]:
+            part[0] = {k: v for k, v in part[0].items() if k != "opening_nav"}
         metrics = item["metrics"]
         # Runs from before the accounting change do not record slippage on each fill.
-        exact = metrics.get("accounting_version") == "fills-v1"
+        exact = metrics.get("accounting_version") in ("fills-v1", "aqtrader-v1")
         within = [
             t
             for t in trades
@@ -203,6 +228,8 @@ def align(found, start):
                 "start": curve[0]["date"],
                 "end": curve[-1]["date"],
                 "nav": [round(n, 6) for n in nav],
+                "benchmark": item["snapshot"]["benchmark"],
+                "base": [round(n, 6) for n in bases[-1]],
                 "metrics": {
                     **full["full"],
                     "trades": len(within),
@@ -232,9 +259,9 @@ def align(found, start):
         "end": days[-1],
         "oos_start": boundary,
         "synthetic": any(x["snapshot"].get("synthetic") for x in found),
-        "benchmark": found[0]["snapshot"]["benchmark"],
+        "benchmark": None if checks["benchmark"] else found[0]["snapshot"]["benchmark"],
         "dates": days,
-        "base": [round(n, 6) for n in bases[0]],
+        "base": [] if checks["benchmark"] else [round(n, 6) for n in bases[0]],
         "items": items,
         "correlation": [[related(a, b) for b in moves] for a in moves],
         "differs": [k for k, different in checks.items() if different],
@@ -268,7 +295,11 @@ async def result_rows(item, kind, user=None):
         if isinstance(found, tuple):
             return found
     try:
-        return {"rows": await asyncio.to_thread(found["document"], kind)}
+        rows = await asyncio.to_thread(found["document"], kind)
+        groups = rows.values() if kind == "positions" else (rows,)
+        symbols = {i["symbol"] for group in groups for i in group}
+        names = resolve(found["snapshot"].get("market"), symbols)
+        return {"rows": rows, "names": names}
     except (KeyError, OSError, json.JSONDecodeError):
         return {"detail": "Result files unavailable. Check storage or run again."}, 503
 
@@ -327,6 +358,7 @@ def overlap(found, start, day):
             names |= f["document"]("snapshot").get("names") or {}
         except (KeyError, OSError, json.JSONDecodeError):
             pass  # The codes are enough
+        names = resolve(f.get("snapshot", {}).get("market"), shared, names)
     return {
         "day": day,
         "pairs": pairs,

@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 
 import httpx
+import pytest
 from oip.api.handlers import digest
 from oip.app import app
 from oip.db import DeviceSession, Session, Version, now
@@ -17,12 +18,24 @@ def client():
     )
 
 
+async def create_legacy(c, data):
+    # The public UI and all other requests keep the default closed state.
+    with pytest.MonkeyPatch.context() as config:
+        config.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
+        return await c.post("/api/auth/register", json=data)
+
+
 async def register(c):
     login = {"username": secrets.token_hex(6), "password": secrets.token_hex(12)}
-    r = await c.post("/api/auth/register", json=login)
+    r = await create_legacy(c, login)
     assert r.status_code == 201, r.text
     assert "httponly" in r.headers["set-cookie"].lower()
     return login
+
+
+async def relogin(browser, credentials):
+    """Fixture role changes now require an actual sign-in as the new role."""
+    assert (await browser.post("/api/auth/login", json=credentials)).status_code == 200
 
 
 async def test_edit_profile():
@@ -37,7 +50,7 @@ async def test_edit_profile():
         }
         assert (await a.patch(url + "/rotation", json=fields)).status_code == 404
         clone = (await a.post(url + "/rotation/copy")).json()
-        assert clone["tags"] and clone["rebalance_frequency"] == "daily"
+        assert clone["tags"] and clone["rebalance_frequency"] == "1d"
         assert clone["rebalance_threshold"] == 0 and clone["oos_start"] == "2026-12-20"
         path = url + "/" + clone["id"]
         assert (await b.patch(path, json=fields)).status_code == 404
@@ -60,11 +73,10 @@ async def test_account():
             await c.post("/api/auth/register", headers={"X-OIP": ""})
         ).status_code == 403
         creds = await register(c)
-        assert (await c.post("/api/auth/register", json=creds)).status_code == 409
-        assert (await c.get("/api/me")).json() == {
-            "username": creds["username"],
-            "name": None,
-        }
+        assert (await create_legacy(c, creds)).status_code == 409
+        me = (await c.get("/api/me")).json()
+        assert me["username"] == creds["username"] and me["default_name"]
+        assert me["name"] == "用户" + me["public_id"][-4:]
         token = c.cookies["oip"]
         assert (await c.post("/api/auth/logout")).status_code == 204
         assert (
@@ -94,7 +106,7 @@ def inputs(v):
     }
 
 
-async def test_isolation_and_worker():
+async def test_isolation_and_worker(example_investable):
     async with client() as a, client() as b:
         url = "/api/strategies"
         listing = (await a.get(url)).json()
@@ -124,7 +136,7 @@ async def test_isolation_and_worker():
         response = await a.post("/api/backtests", json=payload)
         assert response.status_code == 202, response.text
         assert response.json()["status"] == "queued"
-        assert response.json()["snapshot"]["engine"]["initial_cash"] == 1_000_000
+        assert response.json()["snapshot"]["engine"]["initial_cash"] == 10_000_000
         path = "/api/backtests/" + response.json()["id"]
         assert (await b.get(path)).status_code == 404
         import asyncio
@@ -148,7 +160,11 @@ async def test_isolation_and_worker():
         assert result["snapshot"]["missing_symbols"] == ["sz.000099"]
         assert result["snapshot"]["engine"] == response.json()["snapshot"]["engine"]
         day = (await a.get(path + "/result?day=2025-03-04")).json()
-        assert day["positions"][0]["quantity"] == day["trades"][0]["quantity"] == 100
+        # Size the order at the prior synthetic close after the cash reserve.
+        expected = example_investable * 0.95 / 16.70
+        assert (
+            day["positions"][0]["quantity"] == day["trades"][0]["quantity"] == expected
+        )
         assert (await a.get(private)).json()["latest"]["id"] == job["id"]
 
 

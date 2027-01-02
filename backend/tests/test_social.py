@@ -38,6 +38,7 @@ def world(monkeypatch):
 
     def answer(request):
         host = request.url.host
+        state.setdefault("routes", []).append((request.method, host, request.url.path))
         if host == "api.github.com":
             assert request.headers["authorization"] == "Bearer secret-token"
             login = {"id": int(state["who"]), "login": state["login"]}
@@ -79,16 +80,60 @@ async def visit(c, world, provider, code="ok", path=None, **change):
     return r.headers["location"].split("=")[1]
 
 
-async def test_every_provider_signs_in(world):
+async def test_google_disclosure_matches_scope_and_stored_identity(world, monkeypatch):
+    """Even unsolicited profile claims must not populate the local account."""
+    monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
+    world["claims"] = {
+        "name": "Unrequested profile",
+        "email": "unused@example.invalid",
+        "email_verified": True,
+        "hd": "example.invalid",
+        "picture": "https://example.invalid/unused",
+    }
+    world["who"] = "synthetic-google-subject"
+    async with client() as c:
+        start = await c.post("/api/auth/google/start")
+        assert start.status_code == 200
+        target = urlsplit(start.json()["url"])
+        assert target.hostname == "accounts.google.com"
+        query = parse_qs(target.query)
+        assert query["scope"] == ["openid email"]
+        assert query.get("include_granted_scopes") != ["true"]
+        world["nonce"] = query["nonce"][0]
+        finish = await c.get(
+            "/api/auth/google/callback",
+            params={"state": query["state"][0], "code": "ok"},
+        )
+        assert finish.headers["location"].endswith("login=new")
+        assert world["routes"] == [("POST", "oauth2.googleapis.com", "/token")]
+        me = (await c.get("/api/me")).json()
+        assert not me.get("email") and me["name"] != "Unrequested profile"
+        async with Session() as db:
+            identity = await db.get(Identity, ("google", world["who"]))
+            assert identity is not None
+            assert set(Identity.__table__.columns.keys()) == {
+                "provider",
+                "subject",
+                "created",
+                "user_id",
+            }
+            local = await db.get(User, identity.user_id)
+            assert local.email == "unused@example.invalid" and local.email_verified
+            assert local.nickname != "Unrequested profile"
+            assert "unused" not in local.username
+
+
+async def test_every_provider_signs_in(world, monkeypatch):
+    monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
     async with client() as c:
         assert set((await c.get("/api/auth/providers")).json().values()) == {True}
         for n, provider in enumerate(social.PROVIDERS):
             world["who"] = str(100 + n)
-            assert await visit(c, world, provider) == "new"
+            expected = "verify_email" if provider == "google" else "new"
+            assert await visit(c, world, provider) == expected
             name = (await c.get("/api/me")).json()["username"]
-            assert re.fullmatch(r"[a-z0-9_]{2,32}", name)
-            # Only a GitHub login is public already.
-            assert (name == "some_dev") == (provider == "github")
+            assert re.fullmatch(r"u-[a-f0-9]{24}", name)
+            assert (await c.get("/api/me")).json()["name"].startswith("用户")
             await c.post("/api/auth/logout")
             assert await visit(c, world, provider) == "ok"
             assert (await c.get("/api/me")).json()["username"] == name
@@ -133,7 +178,7 @@ async def test_answers_that_do_not_fit(world):
         assert r.status_code == 409 and r.json()["site"] == "http://localhost"
 
 
-async def test_link_and_unlink(world):
+async def test_link_and_unlink(world, monkeypatch):
     async with client() as c, client() as other:
         login = await register(c)
         world["who"] = "300"
@@ -151,12 +196,13 @@ async def test_link_and_unlink(world):
         assert (await c.post("/api/me/logins/github/unlink")).status_code == 200
         assert (await c.post("/api/me/logins/github/unlink")).status_code == 404
         # The last way in stays.
+        monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
         world["who"] = "301"
         world["login"] = login["username"]  # Taken, so the new account gets another
         await other.post("/api/auth/logout")
         assert await visit(other, world, "github") == "new"
         name = (await other.get("/api/me")).json()["username"]
-        assert name.startswith(login["username"] + "_")
+        assert login["username"] not in name and name.startswith("u-")
         assert (await other.post("/api/me/logins/github/unlink")).status_code == 409
         async with Session() as db:
             made = await db.scalar(select(User).where(User.username == name))
@@ -178,3 +224,23 @@ async def test_configuration(world, monkeypatch):
     async with client() as c:
         assert (await c.get("/api/auth/providers")).json()["google"] is False
         assert (await c.post("/api/auth/google/start")).status_code == 503
+
+
+@pytest.mark.parametrize("mode", ["development", "production", "test"])
+async def test_only_existing_social_accounts_can_login_without_mail(
+    world, monkeypatch, mode
+):
+    monkeypatch.setenv("OIP_MAIL_HOST", "127.0.0.1")
+    async with client() as c:
+        world["who"] = f"existing-{mode}"
+        assert await visit(c, world, "google") == "verify_email"
+        await c.post("/api/auth/logout")
+        monkeypatch.setenv("OIP_ENV", mode)
+        if mode == "test":
+            monkeypatch.setenv("OIP_TEST_USERNAME_REGISTRATION", "1")
+        monkeypatch.setenv("OIP_MAIL_HOST", "")
+        assert await visit(c, world, "google") == "ok"
+        await c.post("/api/auth/logout")
+        world["who"] = f"new-{mode}"
+        assert await visit(c, world, "google") == "closed"
+        assert (await c.get("/api/me")).status_code == 401

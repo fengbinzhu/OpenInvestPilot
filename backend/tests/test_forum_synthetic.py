@@ -2,12 +2,13 @@ from datetime import timedelta
 
 from oip.db import Post, Project, Session, User, now
 from sqlalchemy import select, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 async def test_forum():
     async with client() as a, client() as b, client() as guest:
-        name = (await register(a))["username"]
+        credentials = await register(a)
+        name = credentials["username"]
         await register(b)
         async with Session.begin() as db:
             await db.execute(
@@ -24,7 +25,11 @@ async def test_forum():
             assert (await a.post("/api/me/name", json={"name": bad})).status_code == 400
         for good, kept in (("  ", None), ("7", "7"), (" 量化  小王🚀 ", "量化 小王🚀")):
             saved = await a.post("/api/me/name", json={"name": good})
-            assert saved.json() == {"username": name, "name": kept}
+            profile = saved.json()
+            assert profile["username"] == name and profile["default_name"] == (
+                kept is None
+            )
+            assert profile["name"] == (kept or "用户" + profile["public_id"][-4:])
         assert (await a.get("/api/me")).json()["name"] == "量化 小王🚀"
 
         made = await a.post("/api/posts", json=post)
@@ -53,7 +58,7 @@ async def test_forum():
             {"id": official.id, "label": official.name}
         ]
         assert [r["text"] for r in seen["replies"]] == ["Agreed"]
-        assert seen["post"]["username"] == name and seen["replies"][0]["name"] is None
+        assert "username" not in seen["post"] and seen["replies"][0]["default_name"]
 
         # Popular beats newer; the strategy filter leaves other posts out.
         other = (await a.post("/api/posts", json={"text": "Plain"})).json()["id"]
@@ -96,6 +101,7 @@ async def test_forum():
             await db.execute(
                 update(User).where(User.username == name).values(is_admin=True)
             )
+        await relogin(a, credentials)
         remove = f"/api/posts/{answer.json()['id']}/delete"
         assert (await a.post(remove)).status_code == 200
         assert (await a.get(f"/api/posts/{id}")).json()["replies"] == []
@@ -166,3 +172,66 @@ async def test_long_thread_and_own_totals(monkeypatch):
         assert (await a.post(f"/api/posts/{id}/delete")).status_code == 200
         totals = {"posts": 0, "replies": 0, "likes": 0}
         assert (await b.get(mine)).json() == totals
+
+
+async def test_reserved_names_and_author_badges_track_current_role():
+    async with client() as a, client() as b:
+        credentials = await register(a)
+        await register(b)
+        for name in (
+            "官 方",
+            "我是管理員",
+            "管\u200d理 员",
+            "admin",
+            "aＤｍ iＮ",
+            "Official 账户",
+            "OpenＩＮＶＥＳＴ Pilot",
+            "O.p.e.n-Investpilot",
+            "平台OIP",
+        ):
+            response = await a.post("/api/me/name", json={"name": name})
+            assert (
+                response.status_code == 400
+                and response.json()["code"] == "reserved_nickname"
+            )
+        assert (
+            await a.post("/api/me/name", json={"name": "Badminton"})
+        ).status_code == 200
+
+        async def update_role(enabled):
+            async with Session.begin() as db:
+                await db.execute(
+                    update(User)
+                    .where(User.username == credentials["username"])
+                    .values(is_admin=enabled)
+                )
+            await relogin(a, credentials)
+
+        await update_role(True)
+        assert (await a.post("/api/me/name", json={"name": "平台管理员"})).json()[
+            "name"
+        ] == "平台管理员"
+        post = (await a.post("/api/posts", json={"text": "Hello"})).json()["id"]
+        assert (
+            await b.post(
+                "/api/posts", json={"text": "hello", "parent_id": post, "admin": True}
+            )
+        ).status_code == 400
+        for caller in a, b:
+            assert (
+                await caller.post("/api/posts", json={"text": "hi", "parent_id": post})
+            ).status_code == 201
+        path = "/api/posts/" + post
+        for caller in a, b:
+            data = (await caller.get(path)).json()
+            assert data["post"]["admin"] is True
+            assert data["post"]["name"] == "平台管理员"
+            assert sorted(item["admin"] for item in data["replies"]) == [False, True]
+        mine = (await b.get("/api/posts/own?replies=true")).json()["items"][0]
+        assert mine["parent"]["admin"] and not mine["admin"]
+        await update_role(False)
+        for route in (path, "/api/posts", "/api/posts/own?replies=true"):
+            response = await b.get(route)
+            assert "平台管理员" not in str(response.json())
+            if "post" in response.json():
+                assert response.json()["post"]["admin"] is False

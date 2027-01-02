@@ -11,12 +11,20 @@ from tempfile import TemporaryDirectory
 import pytest
 
 _external = tuple(
-    os.getenv(k) for k in ("OIP_DATA_DIR", "OIP_OFFICIAL_DIR", "OIP_REFERENCE_DIR")
+    os.getenv(k) for k in ("OIP_DATA_DIR", "OIP_LIBRARY_ROOT", "OIP_ENGINE_DIR")
 )
 
 
 @pytest.fixture
-def external_market():
+def external_market(monkeypatch):
+    if not all(_external):
+        pytest.skip(
+            "Set OIP_ENGINE_DIR, OIP_DATA_DIR and OIP_LIBRARY_ROOT for real feeds"
+        )
+    for k, v in zip(
+        ("OIP_DATA_DIR", "OIP_LIBRARY_ROOT", "OIP_ENGINE_DIR"), _external, strict=True
+    ):
+        monkeypatch.setenv(k, v)
     return _external
 
 
@@ -34,16 +42,27 @@ os.environ.update(
     OIP_DATA_DIR=str(root / "synthetic"),
     OIP_STRATEGY_DIR=str(root / "projects"),
     OIP_COLUMNS="{}",
-    OIP_SLIPPAGE_BPS="5",
+    OIP_SLIPPAGE_BPS="",
     OIP_USD_CNY="1",
-    OIP_BENCHMARK="sh.000300",
     OIP_CACHE_DIR=str(root / "cache"),
     OIP_OFFICIAL_DIR="",
+    OIP_LIBRARY_ROOT="",
+    OIP_CHART_DIR="",
+    OIP_AI_URL="",
+    OIP_AI_MODELS="",
+    OIP_AI_VAULT_KEY="",
+    OIP_AI_CREDITS_ENABLED="0",
+    OIP_AI_INITIAL_CREDITS="2000",
+    OIP_AI_TOKENS_PER_CREDIT="10",
+    OIP_AI_SITE_DAILY="0",
+    OIP_AI_KEY="",
+    OIP_AI_MODEL="",
     OIP_PROFILE_DIR="",
     OIP_ASOF="",
     OIP_DAILY_WORKERS="2",
     OIP_AUTH_LIMIT="300",
     OIP_ENV="test",
+    OIP_TEST_USERNAME_REGISTRATION="0",
     OIP_CHILD="1",
     OIP_MAIL_HOST="",
     OIP_MAIL_DAILY="500",
@@ -53,6 +72,14 @@ os.environ.update(
     OIP_GENERATOR_CMD="",
     OIP_DISPATCH="local",
 )
+
+
+@pytest.fixture
+def example_investable():
+    # Adjusted-mode synthetic fills allow fractional quantities. Reserve the
+    # test market's cash margin, commission and percentage slippage in advance.
+    margin, commission, slippage = 0.0005, 0.0005, 0.0005
+    return 10_000_000 * (1 - (margin + commission + slippage))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -74,7 +101,9 @@ def setup():
         cwd=ROOT,
         check=True,
     )
-    subprocess.run([sys.executable, "scripts/seed_official.py"], cwd=ROOT, check=True)
+    subprocess.run(
+        [sys.executable, "scripts/seed_official.py", "--fixtures"], cwd=ROOT, check=True
+    )
     yield
     import logging
 

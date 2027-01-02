@@ -31,6 +31,7 @@ from oip.db import (
     now,
     uid,
 )
+from oip.people import display_identity
 from oip.runtime import beat, setup
 
 log = logging.getLogger(__name__)
@@ -50,13 +51,19 @@ async def quota(db):
     await db.execute(stmt)
     row = await db.get(MailQuota, 1)
     if row.day != today:
-        row.day, row.used = today, 0
+        row.day, row.used, row.rebalance_used = today, 0, 0
     return row
 
 
-def reserve(row):
-    if row.used >= int(os.getenv("OIP_MAIL_DAILY", "500")):
+def reserve(row, *, rebalance=False):
+    """The same locked counter covers every delivery, including retries."""
+    total = int(os.getenv("OIP_MAIL_DAILY", "400"))
+    if row.used >= total:
         return False
+    if rebalance:
+        if row.rebalance_used >= total * 7 // 10:
+            return False
+        row.rebalance_used += 1
     row.used += 1
     return True
 
@@ -98,12 +105,13 @@ def account_message(to, kind, language, code=None):
         "reset": ("Reset your password", "重置密码验证码"),
         "bind": ("Verify your new email", "绑定邮箱验证码"),
         "exists": ("You already have an account", "你已经有账号"),
+        "google_linked": ("Google sign-in added", "已新增 Google 登录方式"),
         "password": ("Password changed", "密码已修改"),
         "changed": ("Email changed", "邮箱已更换"),
         "removed": ("Email removed", "邮箱已移除"),
         "test": ("Test email", "测试邮件"),
     }
-    title = titles[kind][0 if en else 1]
+    title = titles["exists" if kind == "exists_google" else kind][0 if en else 1]
     if code:
         note = (
             "This code expires in 10 minutes. Do not share it. If you didn't request it, ignore this email."
@@ -113,7 +121,19 @@ def account_message(to, kind, language, code=None):
         text = f"{title}\n\n{code}\n\n{note}"
         html = f'<p style="font-size:32px;letter-spacing:4px"><b>{code}</b></p><p>{note}</p>'
     else:
-        if kind == "exists":
+        if kind == "google_linked":
+            note = (
+                "Google sign-in was added to your OpenInvestPilot account. If you did not do this, contact the site administrator immediately."
+                if en
+                else "你的 OpenInvestPilot 账号已新增 Google 登录方式。如非本人操作，请立即联系网站管理员。"
+            )
+        elif kind == "exists_google":
+            note = (
+                "Sign in with Google, or use Forgot password to set a password. If this wasn't you, ignore this email."
+                if en
+                else "你可以使用 Google 登录，或通过找回密码设置密码。如非本人操作，请忽略这封邮件。"
+            )
+        elif kind == "exists":
             note = (
                 "Sign in or reset your password. If this wasn't you, ignore this email."
                 if en
@@ -139,7 +159,7 @@ def signature(account):
 def digest_message(account, row):
     en = account.mail_language == "en"
     site = os.environ["OIP_PUBLIC_URL"].rstrip("/")
-    token = f"{account.id}.{signature(account)}"
+    token = f"s_{account.mail_subscription}.{signature(account)}"
     link = f"{site}/api/mail/unsubscribe?token={token}"
     subject = ("Rebalancing" if en else "换仓提醒") + f" · {row.day}"
     disclaimer = (
@@ -148,17 +168,26 @@ def digest_message(account, row):
         else "仅供参考，不构成投资建议。"
     )
     view, stop = ("View", "Unsubscribe") if en else ("查看", "退订换仓邮件")
-    text, html = [subject], []
+    name = display_identity(account)["name_en" if en else "name"]
+    greeting = f"Hello {name}," if en else f"{name}，你好！"
+    text, html = [greeting, subject], [f"<p>{escape(greeting)}</p>"]
     for item in row.items:
         name = item["name"]
         buys, sells = item["buys"], item["sells"]
         counts = (
             f"Buys: {buys} · Sells: {sells}" if en else f"买入 {buys} · 卖出 {sells}"
         )
+        labels = item.get("instruments") or {}
+        for side, label in (
+            ("buy", "Buy" if en else "买入"),
+            ("sell", "Sell" if en else "卖出"),
+        ):
+            if names := labels.get(side):
+                counts += f" · {label} " + (", " if en else "、").join(names)
         url = f"{site}/#A-Shares/{item['id']}"
         text.append(f"{name}\n{counts}\n{view} {url}")
         html.append(
-            f'<p><b>{escape(name)}</b><br>{counts} · <a href="{escape(url)}">{view}</a></p>'
+            f'<p><b>{escape(name)}</b><br>{escape(counts)} · <a href="{escape(url)}">{view}</a></p>'
         )
     text.extend([disclaimer, f"{stop} {link}"])
     html.append(f'<p>{disclaimer}</p><a href="{escape(link)}">{stop}</a>')
@@ -245,7 +274,7 @@ async def claim():
             row.due, row.lease, row.status = None, None, "skipped"
         elif row.attempts > len(RETRIES):
             row.due, row.lease, row.status = None, None, "failed"
-        elif not reserve(budget):
+        elif not reserve(budget, rebalance=True):
             row.due = datetime.combine(
                 budget.day + timedelta(days=1), datetime.min.time()
             )

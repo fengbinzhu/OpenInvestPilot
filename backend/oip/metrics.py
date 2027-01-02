@@ -7,6 +7,8 @@ from itertools import pairwise
 from math import isclose, sqrt
 from statistics import mean, stdev
 
+from oip.data.securities import named_items
+
 YEAR = 252
 MIN_OOS = 60
 
@@ -28,10 +30,9 @@ def classify(item):
     )
 
 
-def present(signal):
-    return dict(
-        signal, items=[dict(item, level=classify(item)) for item in signal["items"]]
-    )
+def present(signal, market=None):
+    items = named_items(signal["items"], market)
+    return dict(signal, items=[dict(item, level=classify(item)) for item in items])
 
 
 def trailing(points, months):
@@ -57,6 +58,15 @@ def range_metrics(curve, start):
 
 def period(points):
     """First point is the opening valuation. Do not carry a pre-period peak."""
+    if points and "opening_nav" in points[0]:
+        points = [
+            {
+                "date": points[0]["date"],
+                "nav": points[0]["opening_nav"],
+                "benchmark": 1.0,
+            },
+            *points,
+        ]
     if len(points) < 2:
         return None
     first, last = points[0], points[-1]
@@ -100,9 +110,21 @@ def period(points):
     }
 
 
+def out_of_sample(curve, cutoff):
+    """Use the closing valuation on or before the cutoff as the denominator."""
+    if not cutoff:
+        return None
+    index = bisect_right([p["date"] for p in curve], cutoff)
+    if not index:
+        return period(curve)
+    # Even if the base is the first trading day, exclude its opening return.
+    base = {k: v for k, v in curve[index - 1].items() if k != "opening_nav"}
+    return period([base, *curve[index:]])
+
+
 def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
     full = period(curve)
-    if len(curve) == 1:
+    if len(curve) == 1 and "opening_nav" not in curve[0]:
         full = {
             "start": curve[0]["date"],
             "end": curve[0]["date"],
@@ -112,17 +134,12 @@ def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
             "max_drawdown": 0.0,
             "sharpe": None,
         }
-    oos = None
-    if oos_start:
-        # The last close on or before finalization is only a base, not an OOS return.
-        index = bisect_right([p["date"] for p in curve], oos_start)
-        oos = period(curve[max(0, index - 1) :])
     average = mean(p["nav"] for p in curve) * cash
     cost = sum(t["fee"] + t["slippage"] for t in trades)
     volume = sum(abs(t.get("quantity", 0) * t.get("price", 0)) for t in trades)
     scale = YEAR / len(curve)
     return {
-        "accounting_version": "fills-v1",
+        "accounting_version": "aqtrader-v1",
         "annual_turnover": volume * scale / (2 * average),
         "annual_trades": len(trades) * scale,
         "total_cost": cost,
@@ -139,6 +156,6 @@ def summarize(curve, trades, cash, fees, slippage_bps, oos_start):
         "oos_start": oos_start,
         "min_oos_observations": MIN_OOS,
         "full": full,
-        "oos": oos,
+        "oos": out_of_sample(curve, oos_start),
         **{k: full[k] for k in ("cumulative", "excess", "max_drawdown", "sharpe")},
     }

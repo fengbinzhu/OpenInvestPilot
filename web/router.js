@@ -14,19 +14,19 @@ function navSpots(){
     const root=$('studio');
     if(!root)return null;
     const all=q=>[...root.querySelectorAll(q)].find(shown),compass=all('.s-act [data-do="site:Explore"]'),fold=all('[data-do=fold]');
-    for(const key of ['Home','Explore','Forum','My Pilot']){
-      // Developer mode only has the Explore icon, so the other entries have nowhere to go and just fade.
+    for(const key of ['Home','Explore','Markets','Forum','My Pilot']){
+      // The developer rail has compact icons instead of labels.
       const el=all('.s-item[data-do="site:'+key+'"]');
-      if(el)add(key,el);else if(!compass)add(key,fold,true);else if(key==='Explore')add(key,compass,true);
+      if(el)add(key,el);else if(!compass)add(key,fold,true);else add(key,all('.s-act [data-do="site:'+key+'"]'),true);
     }
     add('Studio',root.querySelector('.s-mode'),true);
-  }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Forum','Studio','My Pilot'][i],el));
+  }else [...$('nav').children].forEach((el,i)=>add(['Home','Explore','Markets','Forum','Studio','My Pilot'][i],el));
   return Object.keys(spots).length?spots:null;
 }
 function flyNav(from,into){
   const to=navSpots();
   if(!to)return;
-  const names={Home:['home',tr('Home','首页')],Explore:['compass',tr('Explore','策略广场')],Forum:['users',tr('Forum','论坛')],Studio:['work',tr('Studio','工作台')],'My Pilot':['pilot',tr('My Pilot','我的领航员')]};
+  const names={Home:['home',tr('Home','首页')],Explore:['compass',tr('Explore','策略广场')],Markets:['candles',tr('Markets','行情')],Forum:['users',tr('Forum','论坛')],Studio:['work',tr('Studio','工作台')],'My Pilot':['pilot',tr('My Pilot','我的领航员')]};
   const calm=reducedMotion.matches||!document.body.animate,time=720;
   let last=0;
   if(!calm){
@@ -68,68 +68,182 @@ function navTip(spots){
   const close=()=>{tip.remove();document.removeEventListener('pointerdown',close)};
   document.addEventListener('pointerdown',close);setTimeout(close,7000);
 }
-function render(){
+let marketView=null,marketSymbol='SH.600036',marketStyles;
+const validMarketCode=code=>/^(?:SH|SZ)\.[0-9]{6}$/i.test(code)&&!/^(?:sh\.000|sz\.399)/i.test(code);
+let scripts;
+function chartLibrary(){
+  if(!scripts)scripts=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='/web/vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.js';
+    script.integrity='sha256-xGyM8Ozm27LIJyIKw8T1MLg5dms/h+xgTG5KRYf0jL0=';
+    script.onload=()=>window.LightweightCharts?.version()==='5.4.0'?resolve(window.LightweightCharts):script.onerror();
+    script.onerror=()=>{scripts=null;script.remove();reject()};
+    document.head.append(script);
+  });
+  return scripts;
+}
+
+let marketModules;
+function prepareMarkets(){
+  if(!marketStyles)marketStyles=new Promise((resolve,reject)=>{
+    const styles=document.createElement('link');
+    styles.rel='stylesheet';styles.href='/web/markets.css';
+    styles.onload=resolve;
+    styles.onerror=()=>{marketStyles=null;styles.remove();reject()};
+    document.head.append(styles);
+  });
+  if(!marketModules){
+    // Let dependent modules and the verified local bundle share a network trip.
+    for(const file of ['candles','market-data','market-info','market-line','market-inspect']){
+      const link=document.createElement('link');
+      link.rel='modulepreload';link.href='/web/'+file+'.js';document.head.append(link);
+    }
+    marketModules=import('/web/markets.js').catch(error=>{marketModules=null;throw error});
+  }
+  chartLibrary().catch(()=>{});
+  return Promise.all([marketModules,marketStyles]);
+}
+function warmMarkets(e){
+  if(e.pointerType==='touch'||navigator.connection?.saveData||matchMedia('(prefers-reduced-data: reduce)').matches)return;
+  if(e.target.closest?.('[data-market-nav],[data-do="site:Markets"]'))prepareMarkets().catch(()=>{});
+}
+document.addEventListener('pointerover',warmMarkets);
+document.addEventListener('focusin',warmMarkets);
+async function openMarkets(serial,options){
+  const finish=loadingState($('app'),'detail');
+  try{
+    const [{mountMarkets}]=await prepareMarkets();
+    await finish();
+    if(serial===viewSerial)marketView=mountMarkets($('app'),marketSymbol,options);
+  }catch{
+    await finish();
+    if(serial===viewSerial)$('app').innerHTML=`<p>${tr('Chart unavailable.','行情暂不可用。')} <button class="sb" onclick="location.reload()">${tr('Retry','重试')}</button></p>`;
+  }
+}
+function paintAccount(){
+  const button=$('account'),cta=$('cta');
+  if(identityPending){
+    button.disabled=!identityFailed;
+    button.setAttribute('aria-busy',String(!identityFailed));
+    button.textContent=identityFailed?tr('Retry','重试'):'';
+    button.setAttribute('aria-label',identityFailed?tr('Retry sign-in check','重新检查登录状态'):tr('Loading','加载中'));
+    return;
+  }
+  for(const el of [button,cta]){
+    el.disabled=false;
+    el.removeAttribute('aria-busy');
+    el.removeAttribute('data-pending');
+    el.removeAttribute('aria-label');
+  }
+  const name=displayName(account);
+  button.className=name?'user':'guest';
+  button.innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:tr('Log in','登录');
+  button.title=name||'Log in · 登录';
+  cta.innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
+  paintBell();
+}
+function pageMetadata(){
+  const labels={
+    'A-Shares':tr('Strategy details','策略详情'),Compare:tr('Compare','对比'),
+    Notifications:tr('Notifications','提醒'),Privacy:tr('Privacy Policy','隐私说明'),
+    Terms:tr('Terms of Use','使用条款'),Feedback:tr('Feedback','反馈'),
+    Missing:tr('Page not found','页面不存在')
+  };
+  const name=labels[page]||tr(page,zh[page]);
+  document.title=name+' · OpenInvestPilot';
+  const description=document.querySelector('meta[name=description]');
+  description.content=currentLang==='en'?description.dataset.en:description.dataset.zh;
+  for(const tag of document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"]'))tag.content=document.title;
+  for(const tag of document.querySelectorAll('meta[property="og:description"],meta[name="twitter:description"]'))tag.content=description.content;
+}
+async function render(){
+  pageMetadata();
+  pendingFollows.clear();
+  stopLoading($('app'));
+  const marketOptions=page==='Markets'?(marketView?.options()||history.state?.marketOptions):null;
+  marketView?.dispose();marketView=null;
   const leaving=document.body.classList.contains('studioOn'),flight=navSpots();
   document.querySelectorAll('.flyer,.navTip').forEach(n=>n.remove());
   $('app').inert=false;entering=null;
-  $('searchDialog').close();stopScene();stopTune();miniObserver?.disconnect();listCurves.clear();++requestDay;
+  $('searchDialog').close();stopScene();stopTune();++requestDay;
   clearTimeout(pollTimer);stopTracking();
   if($('versionChoice'))$('modal').close();
   const serial=++viewSerial;
   // Stay in the open section of My Pilot when the page is drawn again.
   if(page==='My Pilot'&&!pilot)openTab??=find('#app [id^=tab-][aria-pressed=true]')?.id.slice(4)||null;
   const current=page==='A-Shares'?'Explore':page==='Compare'?compareKeys.some(k=>k[0]==='b')?'My Pilot':'Explore':page;
-  const menus=[['Home','home'],['Explore','compass'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
-  $('nav').innerHTML=menus.map(([n,icon])=>`<button class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
-  const name=account?.username||'';
-  $('account').className=name?'user':'guest';
-  $('account').innerHTML=name?`<span class="avatar">${esc(name.slice(0,1).toUpperCase())}</span><span class="username">${esc(name)}</span>${ic('down')}`:'Log in';
-  $('cta').innerHTML=(name?tr('Open Studio','进入工作台'):tr('Get started','开始使用'))+ic('arrow');
-  $('footLinks').innerHTML=find('header .brand').outerHTML+[['doc','Terms','Terms'],['shield','Privacy','Privacy'],['chat','Feedback',tr('Feedback','反馈')]].map(([i,k,n])=>'<button class="sb" onclick="go(\''+k+'\')">'+ic(i)+n+'</button>').join('');
-  $('account').title=name||'Log in · 登录';
-  $('searchToggle').innerHTML=ic('search');paintBell();paintBasket();
+  const menus=[['Home','home'],['Explore','compass'],['Markets','candles'],['Forum','users'],['Studio','work'],['My Pilot','pilot']];
+  $('nav').innerHTML=menus.map(([n,icon])=>`<button ${n==='Markets'?'data-market-nav':''} class="${n===current?'on':''}" ${n===current?'aria-current="page"':''} onclick="go('${n}')">${ic(icon)}${n}</button>`).join('');
+  paintAccount();
+  $('footLinks').innerHTML=find('header .brand').outerHTML+
+    `<a href="/terms">${ic('doc')}${tr('Terms','使用条款')}</a>
+     <a href="/privacy">${ic('shield')}${tr('Privacy','隐私说明')}</a>
+     <button class="sb" onclick="go('Feedback')">${ic('chat')}${tr('Feedback','反馈')}</button>`;
+  delete document.documentElement.dataset.choosingLanguage;
+  $('searchToggle').innerHTML=ic('search');paintBasket();
   const remote=page!=='Home';
-  const target=remote?'#'+page.replace(' ','-')+(pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
+  const target=remote?'#'+page.replace(' ','-')+(page==='Markets'?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
   const shell=remote&&page==='Studio';
-  // Entering Studio keeps the old page, dimmed, until the shell can be drawn, so the menu has a place to fly to.
+  // Keep the header until the new Studio shell can receive its navigation.
   if(shell&&!leaving&&flight)entering=flight;
-  document.body.classList.toggle('studioOn',shell&&!entering);
+  document.body.classList.toggle('studioOn',shell&&!entering&&!identityPending);
   $('app').inert=!!entering;
   if(!entering)$('app').className=shell||page==='Home'?'':'wrap';
   if(leaving&&!shell)$('app').textContent='';
   if(leaving&&!shell&&flight)requestAnimationFrame(()=>{if(serial===viewSerial)flyNav(flight,false)});
-  if(!shell)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
+  if(!shell&&serial>1)$('app').animate?.([{opacity:0.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:reducedMotion.matches?0:220,easing:'ease-out'});
+  if(page==='Missing'){
+    $('app').innerHTML=`<article class="publicDoc missingPage"><strong>404</strong><h1>${tr('Page not found','页面不存在')}</h1><a href="/">${tr('Back to home','返回首页')}</a></article>`;
+    return;
+  }
   if(location.hash!==target)history.pushState(null,'',target||location.pathname+location.search);
-  if(!account&&membersOnly.includes(page))return showError({status:401},serial);
+  if(page==='Forum'&&!pilot)return forumPage(serial);
+  const privateRoute=membersOnly.includes(page)||(page==='Compare'&&compareKeys.some(key=>key[0]==='b'));
+  if(identityPending&&(privateRoute||page==='A-Shares'||page==='Feedback')){
+    // The main view is already in place. Only continue this route if it
+    // hasn't been superseded while access was being checked.
+    const live=['Studio','My Pilot','A-Shares'].includes(page);
+    const finish=loadingState($('app'),page==='Studio'?'editor':pilot||page==='Compare'?'detail':'rows');
+    await identityReady;
+    if(serial!==viewSerial)return;
+    if(live&&(!privateRoute||account))return livePage(serial,false,finish);
+    await finish();
+    if(serial!==viewSerial)return;
+    if(privateRoute&&!account)return readRoute();
+  }
+  if(!account&&privateRoute)return showError({status:401},serial);
+  if(page==='Markets')return openMarkets(serial,marketOptions);
   if(page==='Feedback')return feedbackPage(serial);
   if(page==='Forum')return forumPage(serial);
   if(page==='Compare')return comparePage(serial);
   if(page==='Notifications')return inboxPage(serial);
-  if(page==='Terms'||page==='Privacy'){$('app').innerHTML=legalPage(page);return}
+  if(page==='Terms'||page==='Privacy')return legalPage(page,serial);
   if(remote)return livePage(serial);
   $('app').innerHTML=landing();
+  if(serial===1)find('.home').classList.add('firstVisit');
   initScene();featured(serial);
 }
 function readRoute(){
   const [slug,id,about]=location.hash.slice(1).split('/');
   const link=location.hash;
   pilot=null;forum.strategy=null;
-  page=['Explore','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):'Home';
+  page=['Explore','Markets','Studio','My-Pilot','A-Shares','Forum','Compare','Notifications','Terms','Privacy','Feedback'].includes(slug)?(slug==='My-Pilot'?'My Pilot':slug):!slug||slug==='Home'?'Home':'Missing';
   if(page==='Compare'){
     compareKeys=validKeys(decodeURIComponent(id||''));compareView.range='All';
     // Own backtests need the account they belong to.
-    if(!account&&compareKeys.some(k=>k[0]==='b')){
+    if(!identityPending&&!account&&compareKeys.some(k=>k[0]==='b')){
       const keys=compareKeys;
       page='Home';render();
       return backendAction(()=>{compareKeys=keys;go('Compare')},link);
     }
   }
+  if(page==='Markets')marketSymbol=validMarketCode(id)?id.toUpperCase():'SH.600036';
   if(page==='Notifications')inboxView.name=inboxViews()[id]?id:'all';
   if(page==='My Pilot')openTab=pilotTabs.includes(id)?id:'papers';
-  const known=/^[a-z0-9-]{1,36}$/;
+  const known=/^[a-z0-9_-]{1,36}$/;
   if(page==='Forum'&&id==='strategy'){if(known.test(about||''))forum.strategy=about}
   else if(['Studio','My Pilot','A-Shares','Forum'].includes(page)&&!(page==='My Pilot'&&pilotTabs.includes(id))&&known.test(id||''))pilot=id;
-  if(!account&&membersOnly.includes(page)){
+  if(!identityPending&&!account&&membersOnly.includes(page)){
     // Show the home page behind the login dialog and continue to the link afterwards.
     const to=page,at=pilot,about=forum.strategy;
     page='Home';pilot=forum.strategy=null;
@@ -137,6 +251,65 @@ function readRoute(){
     render();
     return backendAction(()=>{pilot=at;forum.strategy=about;go(to,true)},link);
   }
-  render();
+  const saved=history.state?.marketReturn;
+  const ready=render();
+  if(saved&&saved.hash===location.hash)restoreInstrument(saved,ready,viewSerial);
 }
 window.addEventListener('hashchange',readRoute);
+
+// Preserve the selected trading day and the clicked row's position, including
+// tables inside expanded signal panels. Modified clicks still open a normal link.
+document.addEventListener('click',event=>{
+  const link=event.target.closest('a[data-instrument]');
+  if(!link||event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||event.button)return;
+  const code=link.dataset.instrument;
+  if(!validMarketCode(code))return;
+  event.preventDefault();event.stopPropagation();
+  const peers=[...document.querySelectorAll(`a[data-instrument="${code}"]`)];
+  const day=$('dayPicker')?.value,box=link.closest('.scroll,details p');
+  const saved={hash:location.hash,day,code,ordinal:peers.indexOf(link),top:link.getBoundingClientRect().top,y:scrollY,
+    opened:[...$('app').querySelectorAll('details')].flatMap((el,i)=>el.open?[i]:[]),
+    wallet:link.closest('[data-pane]')?.dataset.pane,
+    logged:link.closest('#walletLog')?walletView.items.length:0,
+    left:box?.scrollLeft||0,scroll:box?.scrollTop||0};
+  history.replaceState({...history.state,marketReturn:saved},'',location.href);
+  marketSymbol=code;
+  go('Markets');
+},true);
+async function restoreInstrument(saved,ready,serial){
+  await ready;
+  if(serial!==viewSerial)return;
+  if(saved.wallet&&$('walletChart')){
+    await walletView.ready;
+    if(serial!==viewSerial)return;
+    if(walletView.tab!==saved.wallet)await walletTab(saved.wallet);
+    // A trade can be several pages into the history. Restore only the pages
+    // that were actually open, and stop immediately on navigation or an error.
+    while(serial===viewSerial&&walletView.items.length<Math.min(saved.logged,walletView.count)){
+      const previous=walletView.items.length;
+      await walletLog();
+      if(walletView.items.length===previous)break;
+    }
+  }
+  if(serial!==viewSerial)return;
+  if(saved.day&&$('dayPicker')&&activeRun?.curve){
+    const i=activeRun.curve.findIndex(p=>p.date===saved.day);
+    if(i>=0)await selectDay(i);
+  }
+  if(serial!==viewSerial)return;
+  $('app').querySelectorAll('details').forEach((el,i)=>{if(saved.opened.includes(i))el.open=true});
+  // The view entrance moves the whole app a few pixels. Measure after it
+  // settles so repeated round trips do not gradually shift the selected row.
+  await Promise.allSettled($('app').getAnimations().map(a=>a.finished));
+  await new Promise(requestAnimationFrame);
+  if(serial!==viewSerial)return;
+  const links=document.querySelectorAll(`a[data-instrument="${saved.code}"]`);
+  const target=links[saved.ordinal];
+  if(target){
+    const box=target.closest('.scroll,details p');
+    if(box){box.scrollLeft=saved.left;box.scrollTop=saved.scroll}
+    target.focus({preventScroll:true});
+    scrollTo({top:scrollY+target.getBoundingClientRect().top-saved.top,behavior:'instant'});
+  }else scrollTo({top:saved.y,behavior:'instant'});
+  history.replaceState({...history.state,marketReturn:null},'',location.href);
+}

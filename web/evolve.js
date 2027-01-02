@@ -1,7 +1,8 @@
 // Self-evolution in the Studio. The switch sits at the message box, the work runs on the server.
 // One card in the chat follows the job, also after a reload.
 'use strict';
-const evolveProblem=e=>({
+const backtestError=e=>e==='Backtest limit reached for the last 24 hours. Try again later.'?tr(e,'过去 24 小时的回测次数已达上限，请稍后再试。'):e;
+const evolveProblem=e=>e==='credits'?tr('Your remaining credits are insufficient for this round.','剩余额度不足以完成这一轮进化。'):modelProblem(e)||({
   'AI is not configured':tr('The AI service is not connected.','AI 服务还没有接入。'),
   'Another evolution is still running':tr('You already have an evolution running. Wait for it or cancel it first.','你已有一个自进化任务在运行，请等它完成或先取消。'),
   'Daily limit':tr('You have used all evolutions for today.','今天的自进化次数已用完。'),
@@ -13,7 +14,7 @@ const evolveProblem=e=>({
   'Backtest timed out':tr('Backtest timed out','回测超时'),
   'No edit matched the code':tr('The AI gave no usable change','AI 没有给出可用的改动'),
   'The answer contained no strategy code':tr('The AI gave no usable change','AI 没有给出可用的改动')
-})[e]||(e.startsWith('Use at least')?tr('Use at least 120 trading days to evolve and 60 to test.','进化区间至少 120 个交易日，检验区间至少 60 个。'):faultLine(e));
+})[e]||(e.startsWith('Use at least')?tr('Use at least 120 trading days to evolve and 60 to test.','进化区间至少 120 个交易日，检验区间至少 60 个。'):faultLine(backtestError(e)));
 const evolveActive=e=>['queued','running'].includes(e?.status);
 const evolveSpan=([a,b])=>a.slice(0,7).replace('-','.')+'–'+b.slice(0,7).replace('-','.');
 
@@ -58,7 +59,7 @@ async function loadEvolution(serial){
   const state=ws,id=ws.v?.id||'';
   try{
     const info=await api('/evolutions'+(ws.v?.mine?'?strategy='+id:''));
-    if(state!==ws)return;
+    if(state!==ws||serial!==viewSerial)return;
     const [e]=info.jobs;
     ws.evolve.info=info;ws.evolve.train??=info.train;ws.evolve.test??=info.test;
     if(e)showEvolution(id,e);
@@ -110,8 +111,12 @@ function evolutionCard(e){
   const step={thinking:tr('looking at earlier rounds','正在分析之前的结果'),writing:tr('writing code','正在改代码'),testing:tr('backtesting','正在回测'),repairing:tr('repairing the code','正在修正代码')}[e.step];
   const title=e.status==='queued'?tr('Waiting in line','排队中')+(e.position>1?` · ${e.position}`:''):e.status==='running'?e.step==='checking'?tr('Backtesting the best round','正在检验最好的一轮'):done<0?tr('Backtesting the original','正在回测原策略'):tr('Round ','第 ')+now+' / '+e.rounds+tr('',' 轮')+(step?' · '+step:''):{succeeded:tr('Evolution finished','自进化完成'),failed:tr('Evolution failed','自进化失败'),cancelled:tr('Evolution cancelled','自进化已取消')}[e.status];
   let html=`<div class="s-chip s-change s-evo"><div>${ic('loop')}<b role="status">${title}</b>${active?'<i class="evoLive"></i>':''}<span class="s-gap"></span>${tip('info',tr('Evolution ','进化 ')+evolveSpan(e.train)+tr(', test ','，检验 ')+evolveSpan(e.test)+(e.goal?'\n'+tr('Direction: ','方向：')+e.goal:'')+(active?'\n'+tr('Runs in the background. You can leave this page.','在后台运行，可以离开这个页面。'):''))}${active?sb('evo:cancel.'+e.id,tr('Cancel','取消')):''}</div>`;
+  if(e.model?.model)html+=`<small class="muted modelName">${esc(modelLabel(e.model.model))}</small>`;
   if(e.items.length)html+=evolutionBars(e,score);
-  if(e.status==='failed')html+=`<p class="bad">${esc(evolveProblem(e.error||''))}</p>`;
+  if(e.status==='failed'){
+    const reason=e.stopped||e.error||'';
+    html+=`<p class="bad">${esc(evolveProblem(modelProblem(reason)?reason:e.error||''))}</p>${creditAction(reason)}`;
+  }
   if(e.stopped==='service')html+=`<p class="muted">${tr('The AI service stopped answering, so it ended after ','AI 服务中途没有响应，只完成了 ')}${done}${tr(' rounds.',' 轮。')}</p>`;
   if(e.status==='succeeded')html+=evolutionResult(e,score,act);
   return html+'</div>';
@@ -144,9 +149,16 @@ function evolutionResult(e,score,act){
 }
 
 async function startEvolve(goal){
-  const state=ws,{v,src,evolve}=ws,note=text=>say(v.id,()=>`<p class="bad">${esc(text)}</p>`);
-  if(evolve.starting)return;
-  if(!src.editable)return say(v.id,()=>`<p>${tr('This strategy is read only. Evolution works on a private copy.','这个策略只读，自进化会在你的私有副本上进行。')}</p>${ws.v?.id===v.id?`<div class="s-acts">${sb('evolveCopy:'+encodeURIComponent(goal),tr('Copy and evolve','复制并开始自进化'),'s-btn main')}</div>`:''}`);
+  if(!aiOn())return;
+  const state=ws,{v,src,evolve}=ws,note=(text,reason)=>say(v.id,()=>`<p class="bad">${esc(text)}</p>${creditAction(reason)}`);
+  if(!v||evolve.starting)return;
+  // A saved private strategy can start from its version id alone. Only
+  // reopen the editor when there is an unsaved draft to restore first.
+  if(!src&&state.drafts.has(v.version_id)){
+    studioActions.panel('code');
+    if(!await openSource()||state!==ws||ws.v!==v)return;
+  }
+  if(v.official||v.community||ws.src&&!ws.src.editable)return say(v.id,()=>`<p>${tr('This strategy is read only. Evolution works on a private copy.','这个策略只读，自进化会在你的私有副本上进行。')}</p>${ws.v?.id===v.id?`<div class="s-acts">${sb('evolveCopy:'+encodeURIComponent(goal),tr('Copy and evolve','复制并开始自进化'),'s-btn main')}</div>`:''}`);
   if(!evolve.info)return note(tr('Still loading. Try again in a moment.','还在加载，请稍后再试。'));
   if(dirty()){
     // Saving opens the new version, which then starts the evolution.
@@ -157,11 +169,13 @@ async function startEvolve(goal){
   }
   evolve.starting=true;
   try{
-    const e=await api('/versions/'+v.version_id+'/evolve',{goal,train:evolve.train,test:evolve.test,lang:currentLang==='en'?'en':'zh'});
+    const selection=await modelRevision();
+    if(state!==ws||v!==ws.v)return;
+    const e=await api('/versions/'+v.version_id+'/evolve',{selection,goal,train:evolve.train,test:evolve.test,lang:currentLang==='en'?'en':'zh'});
     if(state!==ws)return;
     evolve.on=false;paintEvolve();
     showEvolution(v.id,e);
-  }catch(e){if(state===ws)note(evolveProblem(e.message))}
+  }catch(e){if(modelProblem(e.message))refreshModels();if(state===ws)note(evolveProblem(e.message),e.message)}
   finally{evolve.starting=false}
 }
 studioActions.evolveCopy=async goal=>{

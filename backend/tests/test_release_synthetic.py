@@ -7,7 +7,7 @@ from oip.config import ROOT
 from oip.db import AuthAttempt, Session, User
 from oip.runtime import validate
 from sqlalchemy import delete, update
-from test_api import client, register
+from test_api import client, register, relogin
 
 
 @pytest.mark.parametrize(
@@ -53,9 +53,42 @@ async def test_page_files():
         # Only the signed confirmation page needs this script.
         assert "/web/unsubscribe.js" not in files
         files.append("/web/unsubscribe.js")
+        documents = ["/web/privacy.html", "/web/terms.html", "/web/document.js"]
+        assert set(documents).isdisjoint(files)
+        files.extend(documents)
+        files.extend(
+            "/web/" + name
+            for name in (
+                "apple-touch-icon.png",
+                "share.png",
+                "favicon.ico",
+                "robots.txt",
+            )
+        )
+        # Market code and its charting library stay off the initial page.
+        markets = [
+            "/web/markets.js",
+            "/web/candles.js",
+            "/web/market-info.js",
+            "/web/market-data.js",
+            "/web/market-inspect.js",
+            "/web/market-line.js",
+            "/web/markets.css",
+            "/web/vendor/lightweight-charts-5.4.0/lightweight-charts.standalone.production.js",
+        ]
+        assert set(markets).isdisjoint(files)
+        files.extend(markets)
+        # Account-specific model management stays out of public page loads.
+        models = ["/web/models.js", "/web/models.css"]
+        assert set(models).isdisjoint(files)
+        files.extend(models)
+        marks = sorted((ROOT / "web/institutions").iterdir())
+        assert len(marks) == 12
+        assert "!web/institutions/*" in (ROOT / ".dockerignore").read_text()
+        files.extend(f"/web/institutions/{m.name}" for m in marks)
         assert {p.name for p in (ROOT / "web").iterdir()} == {
             f.split("/")[2] for f in files
-        }
+        } | {"404.html"}
         assert "/web/favicon.svg" in files
         assert "/web/fonts/fonts.css" in files
         preloads = re.findall(r'<link rel="preload" href="([^"]+)"', page.text)
@@ -64,9 +97,14 @@ async def test_page_files():
 
         types = {
             "css": "text/css",
+            "html": "text/html",
             "js": "text/javascript",
             "svg": "image/svg+xml",
             "woff2": "font/woff2",
+            "ico": "image/x-icon",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "txt": "text/plain",
         }
         for file in files:
             reply = await c.get(file)
@@ -110,7 +148,8 @@ async def test_auth_rate_limit(monkeypatch, route):
 async def test_feedback():
     path = "/api/feedback"
     async with client() as a, client() as b, client() as guest:
-        name = (await register(a))["username"]
+        credentials = await register(a)
+        name = credentials["username"]
         await register(b)
         item = {"kind": "idea", "text": " <b>More charts</b> "}
         assert (await guest.post(path, json=item)).status_code == 401
@@ -122,12 +161,19 @@ async def test_feedback():
         assert (await a.post(path, json=item)).status_code == 429
         own = (await a.get(path)).json()
         assert not own["all"] and len(own["items"]) == 5
+        assert all(
+            "public_id" not in item and "author" not in item for item in own["items"]
+        )
         assert own["items"][0]["text"] == "<b>More charts</b>"
         assert (await b.get(path)).json()["items"] == []
         async with Session.begin() as db:
             await db.execute(
                 update(User).where(User.username == name).values(is_admin=True)
             )
+        await relogin(a, credentials)
         assert (await b.post(path, json=item)).status_code == 201
         seen = (await a.get(path)).json()
-        assert seen["all"] and len({x["author"] for x in seen["items"]}) == 2
+        assert seen["all"] and {x["public_id"] for x in seen["items"]} == {
+            (await a.get("/api/me")).json()["public_id"],
+            (await b.get("/api/me")).json()["public_id"],
+        }
