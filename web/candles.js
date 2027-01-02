@@ -198,7 +198,10 @@ export function makePlot(L,data,showMacd,indicate,requestPast){
       lo.style.top=boundary(hi.offsetTop+18,1,h-lo.offsetHeight)+'px';
   }
   function lastRange(){
-    const desired=boundary(Math.round(target.clientWidth/7.5),30,160);
+    const width=target.clientWidth;
+    const desired=data.interval==='1w'?boundary(Math.floor((width-50)/7),12,104)
+      :data.interval==='1M'?boundary(Math.floor((width-50)/10),12,60)
+      :boundary(Math.round(width/7.5),30,160);
     return {from:Math.max(-.5,bars.length-desired-.5),to:bars.length+.9};
   }
   function latest(){

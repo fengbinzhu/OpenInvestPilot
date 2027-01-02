@@ -57,7 +57,7 @@ def test_daily_splits_warmup_and_cumulative_volume(files):
     assert end["vma5"] == 30000
     assert start["open"] != read(d, "1m")["bars"][0]["open"]
     for period in ("1w", "1M"):
-        (record,) = read(d, period)["bars"]
+        record = read(d, period)["bars"][-1]
         assert record["partial"]
         assert record["open"] == start["open"] and record["high"] == end["high"]
         assert record["volume"] == 75000 and record["turnover"] == 0.84
@@ -126,7 +126,7 @@ def test_period_close_uses_next_scheduled_session(files):
         calendar.write_text("\n".join(days[: days.index(DAY) + 1] + ["2026-02-02"]))
     build(directory, DAY, rebuild=True)
     for interval in ("1w", "1M"):
-        (bar,) = read(directory, interval)["bars"]
+        bar = read(directory, interval)["bars"][-1]
         assert "partial" not in bar
         assert bar["time"] == DAY
 
@@ -522,7 +522,7 @@ def test_daily_archive_pages_and_first_window(files, frame):
     from oip.charts.series import cursor
 
     assert cursor("2016-01-04", frame) == "2016-01-04"
-    recent = read(d, frame)
+    recent = read(d, frame, limit=480 if frame == "1d" else 1)
     assert (
         recent["before"] == recent["bars"][0]["time"]
         and recent["before"] >= "2026-01-01"
@@ -634,3 +634,26 @@ def test_archive_halts_delist_and_etf_open(files):
     prices[-3, 0] = 60
     with pytest.raises(ChartError, match="extremes"):
         build(d, DAY, rebuild=True)
+
+
+@pytest.mark.parametrize("interval,page_size", [("1w", 128), ("1M", 80)])
+def test_first_period_page_spans_checkpoint_and_retains_exact_indicators(
+    files, interval, page_size
+):
+    _, d = files
+    # A one-bar page exercises the original post-checkpoint calculation.
+    recent = read(d, interval, limit=1)
+    prior = read(d, interval, before=recent["before"])
+    complete = read(d, interval, limit=page_size)
+    assert complete["bars"] == prior["bars"] + recent["bars"]
+    assert complete["before"] is None
+    assert prior["bars"][-1]["time"] == "2025-12-31"
+    assert recent["bars"][0]["previous"] == prior["bars"][-1]["close"]
+    head = read(d, interval, limit=2)
+    assert head["bars"] == complete["bars"][-2:]
+    assert head["before"] == "2025-12-31"
+    rest = read(d, interval, before=head["before"], limit=page_size)
+    assert rest["bars"] + head["bars"] == complete["bars"]
+    assert rest["before"] is None
+    new = read(d, interval, "SH.600519", limit=page_size)
+    assert len(new["bars"]) == 1 and new["before"] is None

@@ -132,18 +132,18 @@ def daily_bars(directory, venue, pos, frequency, asof, *, archive=False):
     for part in venue["archive" if archive else "parts"]:
         matrix = store.read_days(directory, part, pos)
         for day, (op, hi, lo, cl, vol, _, turn, factor) in zip(
-            part["days"], matrix, strict=True
+            part["days"], matrix.tolist(), strict=True
         ):
             if math.isfinite(cl):
                 rows.append(
                     (
                         day,
-                        float(op),
-                        float(hi),
-                        float(lo),
-                        float(cl),
+                        op,
+                        hi,
+                        lo,
+                        cl,
                         round(vol * factor),
-                        float(turn) if math.isfinite(turn) else None,
+                        turn if math.isfinite(turn) else None,
                         False,
                     )
                 )
@@ -318,7 +318,7 @@ def history(directory, data, symbol, interval, before, limit):
             state[:] = np.nan
         floor = MINUTE_START
     else:
-        # Keep the original first page and its indicator checkpoint. The
+        # Calculate the recent segment using its saved checkpoint. The
         # first week of trading in 2026 starts on Monday 5 January, so no
         # weekly or monthly candle straddles this boundary.
         floor = DAILY_START
@@ -338,6 +338,17 @@ def history(directory, data, symbol, interval, before, limit):
                     rows = [r for r in rows if r[0] < before]
                 state[:] = np.nan
     candles = indicators(rows, state, quote["factor"], limit)
+    if more and interval in ("1w", "1M") and len(candles) < limit:
+        # Fill a long-period page across the checkpoint in one response.
+        # Keep the exact same EMA/MA history on each side as on separate
+        # pages, including when the caller asks for just one extra candle.
+        older = daily_bars(directory, venue, pos, interval, data["asof"], archive=True)
+        missing = limit - len(candles)
+        candles = (
+            indicators(older, np.full_like(state, np.nan), quote["factor"], missing)
+            + candles
+        )
+        more = len(older) > missing
     if candles and (
         candles[0]["time"][:10] < floor or candles[-1]["time"][:10] > data["asof"]
     ):

@@ -237,7 +237,8 @@ def audit(args):
                             args.previous, old, s, interval, None, 480
                         )
                         assert (
-                            prior["bars"] == page["bars"]
+                            prior["bars"]
+                            == [b for b in page["bars"] if b["time"] >= "2026-01-01"]
                             and prior["quote"] == page["quote"]
                         )
                     rows = page["bars"] + rows

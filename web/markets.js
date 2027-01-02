@@ -228,7 +228,7 @@ export function mountMarkets(app,initial,previous){
     for(const id of ['mkCross','mkHighest','mkLowest','mkPast','mkMobile'])$(id).hidden=true;
   }
   function path(cursor){
-    return barsPath(symbol,interval)+(cursor?'&before='+encodeURIComponent(cursor):'');
+    return barsPath(symbol,interval,cursor?480:undefined)+(cursor?'&before='+encodeURIComponent(cursor):'');
   }
   async function more(retry=false){
     if(!before||older||!plot||removed||(pastFailed&&!retry))return;

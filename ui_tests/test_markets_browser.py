@@ -789,3 +789,96 @@ def test_long_daily_history_is_gesture_driven(site, browser_page):
     )
     assert len(loads) == 1 and "before=2026-01-05" in loads[0]
     assert p.evaluate("center()") < center
+
+
+@pytest.mark.parametrize("browser_page", [{}, {"has_touch": True}], indirect=True)
+def test_candles_follow_pointer_and_restore_period_range(site, browser_page):
+    """Provide a long first page even for the three-day synthetic instrument."""
+    p = browser_page
+    track_plot(p)
+    touch = p.evaluate("navigator.maxTouchPoints>0")
+    if touch:
+        p.set_viewport_size({"width": 390, "height": 860})
+    p.add_init_script("""(()=>{
+      localStorage.setItem('oip-language',navigator.maxTouchPoints?'zh-CN':'en');
+      Object.defineProperty(navigator,'connection',{value:{saveData:true},configurable:true});
+      const direct=window.fetch;
+      window.firstPages=[];
+      window.fetch=async(url,opts)=>{
+        const r=await direct(url,opts),u=new URL(url,location.href);
+        if(!u.pathname.endsWith('/SH.600036/bars'))return r;
+        firstPages.push(u.search);
+        const data=await r.json(),n=Number(u.searchParams.get('limit')),source=data.bars.at(-1);
+        const frame=data.interval,minutes={'1m':1,'5m':5,'15m':15,'1h':60};
+        data.bars=Array.from({length:n},(_,i)=>{
+          const d=new Date('2026-01-07T15:00Z'),j=n-i-1;
+          if(frame==='1M')d.setUTCMonth(d.getUTCMonth()-j);
+          else if(minutes[frame])d.setUTCMinutes(-minutes[frame]*j);
+          else d.setUTCDate(d.getUTCDate()-j*(frame==='1w'?7:1));
+          return {...source,time:d.toISOString().slice(0,minutes[frame]?16:10)};
+        });
+        data.before=null;
+        return Response.json(data);
+      };
+      window.windowDates=()=>stats.chart.timeScale().getVisibleRange();
+    })()""")
+    p.goto(site[0] + "/#Markets/SH.600036")
+    figure = p.locator("#mkFigure")
+    cdp = p.context.new_cdp_session(p) if touch else None
+
+    def drag(start, end):
+        box = figure.bounding_box()
+        w = p.evaluate("stats.chart.timeScale().width()")
+        y = box["y"] + 83
+        for index, fraction in enumerate((start, (start + end) / 2, end, end)):
+            x = box["x"] + w * fraction
+            if cdp:
+                cdp.send(
+                    "Input.dispatchTouchEvent",
+                    {
+                        "type": ("touchStart", "touchMove", "touchMove", "touchEnd")[
+                            index
+                        ],
+                        "touchPoints": []
+                        if index == 3
+                        else [{"id": 1, "x": x, "y": y}],
+                    },
+                )
+            else:
+                p.mouse.move(x, y)
+                if index == 0:
+                    p.mouse.down()
+                elif index == 3:
+                    p.mouse.up()
+
+    for index, frame in enumerate(["1d", "1m", "5m", "15m", "1h", "1w", "1M"], 1):
+        if index > 1:
+            p.locator(f'[data-interval="{frame}"]').evaluate("el=>el.click()")
+        expect(figure).to_have_attribute("data-frame", frame)
+        expect(figure).to_have_attribute(
+            "aria-label", re.compile("向右拖动" if touch else "Drag right")
+        )
+        p.wait_for_function(
+            "stats.price && range() && range().to>stats.price.data().length-1"
+        )
+        latest = p.evaluate("windowDates()")
+        size = p.evaluate("stats.price.data().length")
+        assert size == {"1w": 128, "1M": 80}.get(frame, 480)
+        assert p.evaluate("firstPages.length") == index
+        if frame in ("1w", "1M"):
+            span = p.evaluate("span()") - 1.4
+            goal = 104 if frame == "1w" else 60
+            if touch:
+                assert 18 <= span < goal
+            else:
+                assert abs(span - goal) < 1
+        drag(0.15, 0.72)
+        p.wait_for_function("t=>windowDates().to<t", arg=latest["to"])
+        earlier = p.evaluate("windowDates()")
+        assert earlier["from"] < latest["from"]
+        drag(0.72, 0.52)
+        p.wait_for_function("t=>windowDates().to>t", arg=earlier["to"])
+        p.locator("#mkLatest").click()
+        p.wait_for_function(
+            "r=>windowDates().from===r.from&&windowDates().to===r.to", arg=latest
+        )
