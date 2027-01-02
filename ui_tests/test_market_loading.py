@@ -151,6 +151,10 @@ def test_navigation_data_saver_offline_and_reduced_motion(site, browser_page):
     assert not p.evaluate("requests.length")
     p.evaluate("budget.saveData=true")
     nav.click()
+    expect(f("#marketOverview")).to_be_visible()
+    f("#moQuery").fill("600036")
+    expect(f("#moOption0")).to_be_visible()
+    f("#moQuery").press("Enter")
     expect(f(".load-candles.visible")).to_be_attached()
     assert f(".load-candles").evaluate(
         "e=>getComputedStyle(e,'::after').display==='none'"

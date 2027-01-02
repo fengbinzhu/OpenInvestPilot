@@ -57,7 +57,7 @@ def test_daily_splits_warmup_and_cumulative_volume(files):
     assert end["vma5"] == 30000
     assert start["open"] != read(d, "1m")["bars"][0]["open"]
     for period in ("1w", "1M"):
-        (record,) = read(d, period)["bars"]
+        record = read(d, period)["bars"][-1]
         assert record["partial"]
         assert record["open"] == start["open"] and record["high"] == end["high"]
         assert record["volume"] == 75000 and record["turnover"] == 0.84
@@ -126,7 +126,7 @@ def test_period_close_uses_next_scheduled_session(files):
         calendar.write_text("\n".join(days[: days.index(DAY) + 1] + ["2026-02-02"]))
     build(directory, DAY, rebuild=True)
     for interval in ("1w", "1M"):
-        (bar,) = read(directory, interval)["bars"]
+        bar = read(directory, interval)["bars"][-1]
         assert "partial" not in bar
         assert bar["time"] == DAY
 
@@ -301,7 +301,8 @@ async def test_publication_gate_validation_and_etag(files, monkeypatch):
             "interval=3d",
             "limit=0",
             "limit=601",
-            "before=2025-12-31",
+            "before=2016-01-03",
+            "interval=1m&before=2025-12-31T15:00",
             "before=2026-02-30",
             "interval=5m&before=2026-01-06T11:31",
             "file=other",
@@ -513,3 +514,146 @@ async def test_market_fallback_only_when_current_search_has_no_matches(files):
         miss = await search("无此名称", "AShareETF", fallback=True)
         assert miss["market"] == "AShareETF" and miss["total"] == 0
         assert (await search("基金", offset=1, fallback=True))["market"] == "AShare"
+
+
+@pytest.mark.parametrize("frame", ["1d", "1w", "1M"])
+def test_daily_archive_pages_and_first_window(files, frame):
+    _, d = files
+    from oip.charts.series import cursor
+
+    assert cursor("2016-01-04", frame) == "2016-01-04"
+    recent = read(d, frame, limit=480 if frame == "1d" else 1)
+    assert (
+        recent["before"] == recent["bars"][0]["time"]
+        and recent["before"] >= "2026-01-01"
+    )
+    full = read(d, frame, before=recent["before"])
+    assert not full["before"]
+    older = full["bars"]
+    assert older[-1]["time"] == "2025-12-31"
+    assert older[0]["previous"] is None and older[0]["diff"] == 0
+    assert "ma5" not in older[0] and "vma5" not in older[0]
+    if frame == "1d":
+        assert older[0]["time"] == "2025-10-01"
+        for n in (5, 10, 20, 30):
+            assert f"ma{n}" not in older[n - 2]
+            assert f"ma{n}" in older[n - 1]
+        assert recent["bars"][0]["previous"] == older[-1]["close"]
+    all_bars = []
+    before = None
+    for _ in range(40):
+        result = read(d, frame, before=before, limit=3)
+        all_bars = result["bars"] + all_bars
+        if result["before"] is None:
+            break
+        assert not before or result["before"] < before
+        before = result["before"]
+    assert all_bars == older + recent["bars"]
+    assert read(d, frame, before=older[0]["time"])["bars"] == []
+    assert not read(d, frame, "SH.600519")["before"]
+    assert not read(d, frame, "SH.600519", before=DAY)["bars"]
+
+
+def test_upgrade_v1_without_minutes_or_early_switch(files, monkeypatch):
+    _, d = files
+    old = json.loads(store.resource(d, store.pointer(d)["active"]).read_bytes())
+    old["format"] = 1
+    for venue in old["markets"].values():
+        for block in venue.pop("archive"):
+            venue["verified"].pop(block["daily"], None)
+    prior = store.activate(d, old)
+    assert store.current(d, DAY)["format"] == 1
+    page = read(d)
+    assert not page["before"]
+
+    def forbid(*args):
+        pytest.fail("immutable blocks should not be rebuilt")
+
+    monkeypatch.setattr(Feed, "minutes", forbid)
+    with monkeypatch.context() as fault:
+
+        def fail(*args, **kwargs):
+            raise ChartError("staging")
+
+        from oip.charts import overview
+
+        fault.setattr(overview, "prepare", fail)
+        with pytest.raises(ChartError, match="staging"):
+            build(d, DAY)
+    assert store.pointer(d)["active"] == prior and read(d) == page
+    assert build(d, DAY)["changed"]
+    new = store.current(d, DAY)
+    assert new["format"] == 2 and read(d)["bars"] == page["bars"]
+    assert store.pointer(d)["previous"] == prior
+    for key in ("parts", "seed", "quotes"):
+        assert new["markets"]["AShare"][key] == old["markets"]["AShare"][key]
+    assert not build(d, DAY)["changed"]
+    p = store.resource(d, new["markets"]["AShare"]["archive"][0]["daily"])
+    p.write_bytes(b"broken")
+    assert store.current(d, DAY, probe=True)["revision"] == prior
+
+
+def test_increment_does_not_rewrite_history(files, monkeypatch):
+    _, d = files
+    data = store.current(d, DAY)
+    orig = Feed.daily
+
+    def recent(feed, start, end):
+        assert start >= feed.start
+        return orig(feed, start, end)
+
+    monkeypatch.setattr(Feed, "daily", recent)
+    assert build(d, LATER)["changed"]
+    for market, v in store.current(d, LATER)["markets"].items():
+        assert v["archive"] == data["markets"][market]["archive"]
+        assert all("minute" not in b for b in v["archive"])
+
+
+def test_archive_halts_delist_and_etf_open(files):
+    raw, d = files
+    f = raw / "AShareETF/data/cache"
+    basic = raw / "AShareETF/data/raw/etf_basic.csv"
+    basic.write_text(
+        basic.read_text().replace(
+            "SZ.159991,测试基金,2025-10-01,,",
+            "SZ.159991,测试基金,2025-10-01,2025-12-31,",
+        )
+    )
+    valid = np.load(f / "status/is_tradable.npy", mmap_mode="r+")
+    valid[2:20, 0] = 0
+    prices = np.load(f / "dailyK_adjusted/open.npy", mmap_mode="r+")
+    prices[1, 0] = 30
+    result = build(d, DAY, rebuild=True)
+    assert result["counts"]["AShareETF"]["historical_open_outside"] == 1
+    before = read(d, "1d", "SH.510010")["before"]
+    bars = read(d, "1d", "SH.510010", before=before)["bars"]
+    assert bars[1]["open"] == 15 and bars[1]["high"] < 15
+    assert bars[2]["time"] > "2025-10-20" and bars[2]["previous"] == bars[1]["close"]
+    with pytest.raises(LookupError):
+        read(d, "1d", "SZ.159991")
+    prices[-3, 0] = 60
+    with pytest.raises(ChartError, match="extremes"):
+        build(d, DAY, rebuild=True)
+
+
+@pytest.mark.parametrize("interval,page_size", [("1w", 128), ("1M", 80)])
+def test_first_period_page_spans_checkpoint_and_retains_exact_indicators(
+    files, interval, page_size
+):
+    _, d = files
+    # A one-bar page exercises the original post-checkpoint calculation.
+    recent = read(d, interval, limit=1)
+    prior = read(d, interval, before=recent["before"])
+    complete = read(d, interval, limit=page_size)
+    assert complete["bars"] == prior["bars"] + recent["bars"]
+    assert complete["before"] is None
+    assert prior["bars"][-1]["time"] == "2025-12-31"
+    assert recent["bars"][0]["previous"] == prior["bars"][-1]["close"]
+    head = read(d, interval, limit=2)
+    assert head["bars"] == complete["bars"][-2:]
+    assert head["before"] == "2025-12-31"
+    rest = read(d, interval, before=head["before"], limit=page_size)
+    assert rest["bars"] + head["bars"] == complete["bars"]
+    assert rest["before"] is None
+    new = read(d, interval, "SH.600519", limit=page_size)
+    assert len(new["bars"]) == 1 and new["before"] is None

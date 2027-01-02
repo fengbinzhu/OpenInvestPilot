@@ -63,6 +63,17 @@ SHOW GRANTS FOR 'oip'@'%';
 SHOW GRANTS FOR 'oip_migrate'@'%';
 ```
 
+## 已上线的外部 MySQL 站点
+
+已建库的生产站用主机上的 `/pan1/web/site.sh` 管理。下文自带数据库的首启示例只适用于新建的独立环境。生产项目为 `oip`，按顺序使用基础配置、`deploy/external-mysql.yml` 和 `deploy/production.yml`。迁移任务单独运行，普通启停不会启动内置数据库、重跑迁移或重新登记策略。
+
+- 保持 `OIP_DB_TLS=verify_identity`，分别用业务和迁移客户端核对内网、证书链、主机名、目标库及授权。新空库建表前确认默认字符集和排序规则为 `utf8mb4` 与 `utf8mb4_0900_ai_ci`。迁移后检查表和所有有字符集的列。已有数据的库不要照搬空库操作。
+- 发行包从本地 Git 提交导出，镜像标记为 `oip-release:<完整提交号>`。主机工具依赖 `tools/site_ops.py`、`tools/check-env.py`、`tools/prepare-release.py`、受控的 Python 环境和 Docker 组权限。服务配置文件仅属主可读写。除脚本按版本切换两行外，运维期间避免并发编辑。
+- 首发先停预览，再启动后台。验收时固定交易日和行情版本，逐条核对净值、持仓、成交及指标。周线晚到时同一交易日可能对应不同的输入，保留原结果并在断网环境重算核实。确认图表就绪、真实加密备份及隔离恢复成功后再开放入口。
+- 生产 Nginx 只发布 80 和 443。用公有证书核验源站域名，以正常系统信任链另查公网域名。替换源站证书使用主机 `tools/install-cert.sh`，不要把证书私钥纳入仓库、镜像、日志或工单。
+
+后续更新和失败处理见[主机运维命令](operations.md#主机运维命令)。
+
 ## 构建和首启
 
 先在受控环境执行[组装与核验](dev-setup.md)。在独立配置中设置 `OIP_ENGINE_HASH` 为引擎路径最后的 64 位目录名。不要把 `OIP_ENGINE_DIR` 当作主机整棵引擎仓库来挂载。迁移程序会完成 Alembic 升级和官方库的幂等登记。升级已有项目务必先停写、备份、核实权限及迁移版本。
@@ -228,3 +239,42 @@ cd /pan1/web
 ```
 
 预览 API 和本地进化工作进程分别运行 `ai_tools.py preview-api` 与 `ai_tools.py preview-worker`。两者只读取 `/pan1/web/preview-ai.env`，文件不存在时清空继承的模型变量，正常启动并关闭 AI。同步后，平台调用会使用同一上游服务的配额，预览的数据库计数独立。重启后使用注册账号在账户的“模型”页确认选择，参见[模型配置与计费](ai-chat.md#配置)。
+
+### 行情总览升级
+
+仅 daily 增加 A 股 `data/raw/index` 的只读目录挂载。检查该目录、两市缓存及已发布日期，确认 daily 具备图表目录写权限。首次升级在行情采集时间以外，从本次发布目录执行以下命令。命令使用当前数据库已发布日，沿用既有 K 线块。
+
+```bash
+docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml exec -T daily python -m oip.charts.build --refresh-overview
+```
+
+检查 `/api/health` 中的图表日期和 `/api/markets/overview?market=AShare`、`market=AShareETF`。指数文件按日期升序读取，缺少或未到发布日时不展示。补录指数后可重复以上命令。每日由 daily 在策略发布后更新，失败保留上一版。公开持仓统计每次响应均重新按公开权限筛选。总览属于可再生投影，无需新备份或表迁移。只有网页服务的预览环境需手动刷新投影。
+
+核验时在 daily 容器中运行以下只读命令，将日期替换为当前已发布交易日。工具检查指数挂载，按原始数据独立核对指数、分布、成交额、行业和各榜单。日期后可以再传入早于发布日的交易日逐日核对。缺少个别指数文件不会阻塞核验。
+
+```bash
+docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml exec -T daily python scripts/verify_market_overview.py /charts 2026-12-31
+```
+
+### 日、周、月 K 历史升级
+
+日线从 2016-01-04 或实际上市交易日起展示。周线、月线按交易日期合成，以期间最后一根实际交易日为标签。分时、五日和分钟线仍从 2026-01-01 起提供。2026 年前已经退市的证券保持隐藏。早期样本不满均线窗口时不输出数值。历史 ETF 有少数源记录的开盘价超出当日高低区间，归档保留原始四价，构建统计中的 `historical_open_outside` 记录数量。原有近期行情的校验保持不变。
+
+1. 沿用现有行情挂载和数据库，不需要迁移表。预留至少约 1.1 GiB 的额外净空间及临时文件余量，检查图表目录可写。记录当前已发布日，备份现有 `/charts/CURRENT`、`overview/CURRENT`、`related/CURRENT` 指针，保留关联的不可变文件。避开北京时间 18:20 至 19:25。
+2. 按正常流程升级获准版本。新版 API 可读格式 1 和 2。由 daily 的自动轮询或以下命令完成升级。若构建锁正在使用，等正在运行的构建完成再验证。已有图表无需 `--rebuild`。
+
+```bash
+dc=(docker compose -p oip --env-file /pan1/web/service.env -f deploy/docker-compose.yml -f deploy/external-mysql.yml -f deploy/production.yml)
+"${dc[@]}" exec -T daily python -m oip.charts.build
+"${dc[@]}" exec -T daily python -m oip.charts.build --verify
+```
+
+3. 新增的历史日线按每块最多 64 个交易日落盘，原有近期日线、分钟线和预热状态继续复用。两个市场通过校验后切换价格目录指针。之后每日仅追加新交易日。检查健康接口与已发布日期相同，再用 `SH.600036` 的日 K 接口跟随 `before` 一直请求到 2016-01-04，确认周 K 和月 K 可继续翻页，分钟线仍无 2026 年前的数据。
+4. 如果升级失败，先核实旧指针仍可读，排查磁盘空间、输入数据及文件完整性。保留旧文件，修正原因后重复默认命令。如果已切换到格式 2 且需要回滚旧代码，先暂停写入，在维护窗口恢复同一快照的配套投影指针和价格指针并核对日期，确保旧版可读取格式 1，不能让旧写入器继续更新格式 2。
+
+可选的独立核验在挂载了原始 CSV 的隔离工作树运行。将 `--charts` 和 `--previous` 指向待验及旧版副本，指定共同的已发布日期。脚本只读，不需要为线上容器增加挂载。
+
+```bash
+PYTHONPATH=backend OIP_DATA_DIR=/pan1 python scripts/verify_chart_history.py \
+  --raw-root /pan1 --charts "$charts" --previous "$previous" --asof "$asof"
+```

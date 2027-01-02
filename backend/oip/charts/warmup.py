@@ -1,4 +1,4 @@
-"""Warm indicators without retaining any pre-2026 candles in the chart store."""
+"""Snapshot indicator state at the minute cutoff for fast, stable recent pages."""
 
 import numpy as np
 
@@ -50,7 +50,7 @@ def daily_seeds(feed, states):
     carry = {
         frame: (np.full(feed.n, np.nan), np.zeros(feed.n)) for frame in ("1w", "1M")
     }
-    for start in range(0, feed.start, 32):
+    for start in range(feed.daily_start, feed.start, 32):
         end = min(start + 32, feed.start)
         closes = feed.field("dailyK_adjusted/close", start, end)
         volume = feed.field("dailyK_adjusted/volume", start, end)

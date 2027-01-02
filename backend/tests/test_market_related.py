@@ -259,3 +259,57 @@ def test_read_only_exact_day_and_twentieth_trading_session(tmp_path):
         "marks": [],
     }
     assert related.project(pub, "2025-12-09", {STOCK}) == {}
+
+
+async def test_overview_rechecks_public_weights_and_etags(release):
+    async with Session.begin() as db:
+        await db.merge(DailyState(id=1, asof=date.fromisoformat(DAY)))
+        await public(db, "ov-official", 0.3, official=True, community=False)
+        await public(db, "ov-community", 0.2)
+        await public(db, "ov-private", 0.8, community=False)
+        await public(db, "ov-hidden", 0.4, hidden=True)
+        await public(db, "ov-withdrawn", 0.9, withdrawn=True)
+        await public(db, "ov-deleted", 0.6, deleted=datetime(2026, 1, 1))
+    await related.refresh(release, DAY)
+    url = "/api/markets/overview"
+    async with client() as anon, client() as guest, client() as member:
+        await register(member)
+        assert (await guest.post("/api/auth/guest")).status_code == 201
+        viewers = [anon, guest, member]
+        headers = []
+        for viewer in viewers:
+            r = await viewer.get(url)
+            assert r.status_code == 200
+            data = r.json()
+            assert [(row["symbol"], row["count"]) for row in data["holders"]] == [
+                (STOCK, 2)
+            ]
+            assert not any(
+                x in r.text
+                for x in (
+                    "internal-only",
+                    "secret-field",
+                    "code_ref",
+                    "private",
+                    "withdrawn",
+                )
+            )
+            h = {"If-None-Match": r.headers["etag"]}
+            assert (await viewer.get(url, headers=h)).status_code == 304
+            headers.append(h)
+        async with Session.begin() as db:
+            (await db.get(Project, "ov-community")).withdrawn = True
+        for viewer, h in zip(viewers, headers, strict=True):
+            out = await viewer.get(url, headers=h)
+            assert out.status_code == 200 and out.json()["holders"] == []
+        async with Session.begin() as db:
+            await public(db, "ov-replacement", 0.1)
+        await related.refresh(release, DAY)
+        assert (await anon.get(url)).json()["holders"][0]["count"] == 2
+        assert (await anon.get(url + "?market=invalid")).status_code == 400
+        assert (
+            await anon.get("/api/markets?group_id=71&industry=71")
+        ).status_code == 400
+        assert (await anon.get("/api/markets?group_id=71")).json()["total"] == 3
+        assert (await anon.get("/api/markets?group_id=99")).json()["total"] == 0
+        assert (await anon.get(url + "?market=AShareETF")).json()["limits"] is None

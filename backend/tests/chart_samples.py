@@ -91,6 +91,10 @@ def sample_feed(root, market):
     put("1minK_adjusted/amount", minute * volume)
     put("dailyK_adjusted/technical/volume_ratio_5", np.full_like(close, 0.77))
     if etf:
+        put("category/sub_category", np.zeros_like(close, dtype=np.int16))
+        (cache / "category/category_code.csv").write_text(
+            "field,code,value\nsub_category,0,broad\n"
+        )
         for name, number in [
             ("NAV", 4.0647),
             ("discount_rate", 0.0566),
@@ -114,6 +118,9 @@ def sample_feed(root, market):
         industry = np.full_like(close, 71, dtype=np.int16)
         industry[:, 3] = -1
         put("industry/SW_L2", industry)
+        put("industry/SW_L1", industry)
+        put("dailyK_adjusted/limit_up", np.full_like(close, np.nan))
+        put("dailyK_adjusted/limit_down", np.full_like(close, np.nan))
         (cache / "industry/SW_code.csv").write_text(
             "level,code,name\nL1,71,一级\nL2,71,汽车零部件\n"
         )

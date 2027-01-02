@@ -8,7 +8,7 @@ import numpy as np
 
 from oip.data import securities
 
-from . import MINUTE_ENDS, MINUTES, START, ChartError, store
+from . import DAILY_START, MINUTE_ENDS, MINUTE_START, MINUTES, ChartError, store
 from .feed import period_key
 
 # After 420 warm-up bars the contribution of the initial EMA26 is below 1e-14.
@@ -31,7 +31,7 @@ def cursor(value, interval):
             raise ValueError("Invalid intraday cursor")
     elif date.fromisoformat(value).isoformat() != value:
         raise ValueError("Invalid daily cursor")
-    if value[:10] < START:
+    if value[:10] < (MINUTE_START if interval in MINUTES else DAILY_START):
         raise ValueError("Invalid history range")
     return value
 
@@ -63,7 +63,16 @@ def find_market(data, symbol):
 
 
 def quote_page(
-    data, market, q, offset, limit, fallback=False, industry=None, *, overview=None
+    data,
+    market,
+    q,
+    offset,
+    limit,
+    fallback=False,
+    industry=None,
+    group_id=None,
+    *,
+    overview=None,
 ):
     venue = data["markets"][market]
     # Labels can change without a price publication. Keep the immutable
@@ -71,6 +80,13 @@ def quote_page(
     names = securities.lookup(market)
     key = securities.search_key(q)
     rows = venue["quotes"]
+    if group_id is not None:
+        details = overview["quotes"] if overview else {}
+        rows = [
+            item
+            for item in rows
+            if details.get(item["symbol"], {}).get("group") == group_id
+        ]
     if industry is not None:
         details = overview["quotes"] if overview else {}
         rows = [
@@ -88,7 +104,13 @@ def quote_page(
                 securities.label(names, item["symbol"], item["name"])
             )
         ]
-        if fallback and industry is None and not rows and not offset:
+        if (
+            fallback
+            and group_id is None
+            and industry is None
+            and not rows
+            and not offset
+        ):
             other = "AShareETF" if market == "AShare" else "AShare"
             alternate = quote_page(data, other, q, 0, limit)
             if alternate["total"]:
@@ -105,23 +127,23 @@ def quote_page(
     }
 
 
-def daily_bars(directory, venue, pos, frequency, asof):
+def daily_bars(directory, venue, pos, frequency, asof, *, archive=False):
     rows = []
-    for part in venue["parts"]:
+    for part in venue["archive" if archive else "parts"]:
         matrix = store.read_days(directory, part, pos)
         for day, (op, hi, lo, cl, vol, _, turn, factor) in zip(
-            part["days"], matrix, strict=True
+            part["days"], matrix.tolist(), strict=True
         ):
             if math.isfinite(cl):
                 rows.append(
                     (
                         day,
-                        float(op),
-                        float(hi),
-                        float(lo),
-                        float(cl),
+                        op,
+                        hi,
+                        lo,
+                        cl,
                         round(vol * factor),
-                        float(turn) if math.isfinite(turn) else None,
+                        turn if math.isfinite(turn) else None,
                         False,
                     )
                 )
@@ -286,21 +308,49 @@ def history(directory, data, symbol, interval, before, limit):
     market, venue = find_market(data, symbol)
     quote = venue["quotes_by_symbol"][symbol]
     pos = venue["positions"][symbol]
+    state = store.read_seed(directory, venue, pos, interval).copy()
+    more = False
     if interval in MINUTES:
         rows, at_start = minute_bars(
             directory, venue, pos, MINUTES[interval], before, limit
         )
+        if not at_start:
+            state[:] = np.nan
+        floor = MINUTE_START
     else:
-        rows = daily_bars(directory, venue, pos, interval, data["asof"])
-        if before:
-            rows = [r for r in rows if r[0] < before]
-        at_start = True
-    state = store.read_seed(directory, venue, pos, interval).copy()
-    if not at_start:
-        state[:] = np.nan
+        # Calculate the recent segment using its saved checkpoint. The
+        # first week of trading in 2026 starts on Monday 5 January, so no
+        # weekly or monthly candle straddles this boundary.
+        floor = DAILY_START
+        rows = []
+        if not before or before > MINUTE_START:
+            rows = daily_bars(directory, venue, pos, interval, data["asof"])
+            if before:
+                rows = [r for r in rows if r[0] < before]
+        if venue.get("archive") and math.isfinite(state[0]):
+            if rows:
+                more = True
+            else:
+                rows = daily_bars(
+                    directory, venue, pos, interval, data["asof"], archive=True
+                )
+                if before:
+                    rows = [r for r in rows if r[0] < before]
+                state[:] = np.nan
     candles = indicators(rows, state, quote["factor"], limit)
+    if more and interval in ("1w", "1M") and len(candles) < limit:
+        # Fill a long-period page across the checkpoint in one response.
+        # Keep the exact same EMA/MA history on each side as on separate
+        # pages, including when the caller asks for just one extra candle.
+        older = daily_bars(directory, venue, pos, interval, data["asof"], archive=True)
+        missing = limit - len(candles)
+        candles = (
+            indicators(older, np.full_like(state, np.nan), quote["factor"], missing)
+            + candles
+        )
+        more = len(older) > missing
     if candles and (
-        candles[0]["time"][:10] < START or candles[-1]["time"][:10] > data["asof"]
+        candles[0]["time"][:10] < floor or candles[-1]["time"][:10] > data["asof"]
     ):
         raise ChartError("Chart publication out of range")
     return {
@@ -310,5 +360,5 @@ def history(directory, data, symbol, interval, before, limit):
         "revision": data["revision"],
         "quote": public_quote(data["asof"], quote, securities.lookup(market)),
         "bars": candles,
-        "before": candles[0]["time"] if len(rows) > limit else None,
+        "before": candles[0]["time"] if more or len(rows) > limit else None,
     }

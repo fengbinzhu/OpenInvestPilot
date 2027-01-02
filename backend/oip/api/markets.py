@@ -87,11 +87,22 @@ async def response(user, **params):
 
 
 async def instruments(
-    market="AShare", q="", offset=0, limit=40, fallback=False, industry=None, user=None
+    market="AShare",
+    q="",
+    offset=0,
+    limit=40,
+    fallback=False,
+    industry=None,
+    group_id=None,
+    user=None,
 ):
+    if industry is not None and group_id is not None:
+        return {"detail": "Choose one group"}, 400
     if industry is not None and market != "AShare":
         return {"detail": "Industry filter requires A-shares"}, 400
-    return await response(user, search=(market, q, offset, limit, fallback, industry))
+    return await response(
+        user, search=(market, q, offset, limit, fallback, industry, group_id)
+    )
 
 
 async def bars(symbol, interval="1d", limit=480, before=None, user=None):
@@ -126,3 +137,20 @@ async def related(symbol, user=None):
     except LookupError:
         return {"detail": "Instrument unavailable"}, 404
     return conditional(data, user, revisions)
+
+
+async def overview(market="AShare", user=None):
+    from oip.charts import breadth, related
+
+    directory = chart_dir()
+    asof = await watermark()
+    if directory and asof:
+        try:
+            snapshot = await asyncio.to_thread(breadth.current, directory, asof)
+            public = await related.released(asof)
+            data = await asyncio.to_thread(breadth.page, snapshot, market, public)
+            # The body is the complete visible state. No digest of hidden rows.
+            return conditional(data, user)
+        except (KeyError, OSError, TypeError, ValueError):
+            pass
+    return {"detail": "Market overview unavailable"}, 503

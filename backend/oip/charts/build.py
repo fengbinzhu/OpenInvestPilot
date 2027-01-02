@@ -19,6 +19,29 @@ from .feed import Feed
 from .warmup import seed
 
 BLOCK_DAYS = 5
+ARCHIVE_DAYS = 64
+
+
+def archive(directory, feed, old):
+    """Build once. There are no pre-cutoff minute blocks or minute projections."""
+    expected = feed.days[feed.daily_start : feed.start]
+    if "archive" in old:
+        if [d for p in old["archive"] for d in p["days"]] != expected:
+            raise ChartError("Historical calendar changed; rebuild required")
+        return old["archive"]
+    blocks = []
+    for start in range(feed.daily_start, feed.start, ARCHIVE_DAYS):
+        end = min(start + ARCHIVE_DAYS, feed.start)
+        daily = feed.daily(start, end)
+        blocks.append(
+            {
+                "days": feed.days[start:end],
+                "width": feed.n,
+                "daily": store.put_dense(directory, daily.transpose(1, 0, 2)),
+            }
+        )
+        del daily
+    return blocks
 
 
 def summaries(feed, old, initial):
@@ -72,6 +95,14 @@ def append(directory, feed, old):
     begin = feed.start + len(days)
     if known != feed.symbols[: len(known)] or days != feed.days[feed.start : begin]:
         raise ChartError("Feed axes changed; a verified rebuild is required")
+    history = archive(directory, feed, old)
+    if parts and begin == len(feed.days):
+        # An in-place v1 upgrade only attaches historical prices. Preserve
+        # the exact quotes, indicators and minute references users have seen.
+        return {
+            key: old[key]
+            for key in ("parts", "symbols", "seed", "seed_width", "next_day", "quotes")
+        } | {"archive": history}
     initial = None
     if parts:
         state_digest = old["seed"]
@@ -101,6 +132,7 @@ def append(directory, feed, old):
     if not rows or not parts or parts[-1]["days"][-1] != feed.asof:
         raise ChartError("No published sessions")
     return {
+        "archive": history,
         "parts": parts,
         "symbols": feed.symbols,
         "seed": state_digest,
@@ -125,7 +157,7 @@ def build(directory, asof, *, rebuild=False, refresh_overview=False):
             baseline = store.catalog(directory, prior)
             if baseline["asof"] > asof:
                 raise ChartError("Publication cannot move backwards")
-            if baseline["asof"] == asof:
+            if baseline["asof"] == asof and baseline["format"] == store.FORMAT:
                 attached = overview.prepare(directory, baseline, force=refresh_overview)
                 if attached:
                     projections.prune(directory / "overview")
@@ -156,7 +188,29 @@ def build(directory, asof, *, rebuild=False, refresh_overview=False):
 
         def prepare(staged):
             previous = baseline or (store.catalog(directory, prior) if prior else None)
-            overview.prepare(directory, staged, previous, force=True)
+            upgrade = baseline.get("asof") == asof
+            folder = directory / "overview"
+            digest, current = (
+                projections.find(folder, baseline) if upgrade else (None, None)
+            )
+            if (
+                current
+                and not refresh_overview
+                and overview.ready(folder, current, staged)
+            ):
+                projections.publish(
+                    folder, dict(current, source=staged["revision"]), digest
+                )
+            else:
+                overview.prepare(directory, staged, previous, force=True)
+            if upgrade:
+                with FileLock(str(directory / ".related.lock"), timeout=0):
+                    folder = directory / "related"
+                    digest, current = projections.find(folder, baseline)
+                    if current:
+                        projections.publish(
+                            folder, dict(current, source=staged["revision"]), digest
+                        )
             if feeds.read_feeds() != markers:
                 raise ChartError("Market input changed while staging")
 

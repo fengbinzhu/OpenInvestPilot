@@ -2,7 +2,9 @@
 // Personal data, strategy relations, cursors and search pages never enter the LRU.
 const lifetime=5*60*1000,capacity=40;
 export const saveData=()=>!!navigator.connection?.saveData||matchMedia('(prefers-reduced-data: reduce)').matches;
-export const barsPath=(code,interval,count=480)=>`/${code}/bars?interval=${interval}&limit=${count}`;
+// Leave a small scroll margin beyond the initial visible range.
+const pageSize={'1w':128,'1M':80};
+export const barsPath=(code,interval,count=pageSize[interval]??480)=>`/${code}/bars?interval=${interval}&limit=${count}`;
 
 async function fetchPage(path,signal,previous,warm){
   const headers=previous?.etag?{'If-None-Match':previous.etag}:{};

@@ -135,6 +135,10 @@ def test_market_navigation_and_history(site, browser_page):
     expect(find("#pilotRows .planname")).to_have_count(2)
     assert p.evaluate("!window.LightweightCharts")
     find("#nav button").nth(2).click()
+    expect(find("#marketOverview")).to_be_visible()
+    find("#moQuery").fill("600036")
+    expect(find("#moOption0")).to_be_visible()
+    find("#moQuery").press("Enter")
     expect(find("#mkName")).to_have_text("招商银行")
     expect(find("#mkNotice")).to_be_hidden()
     expect(find("#mkHighest")).to_be_visible()
@@ -624,3 +628,257 @@ def test_public_positions_and_daily_fill_markers(site, browser_page):
     expect(f("#mkRetryRelated")).to_be_visible()
     expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600519")
     expect(f("#mkNotice")).to_be_hidden()
+
+
+def test_overview_tabs_group_keyboard_and_history(site, browser_page):
+    url, _ = site
+    p = browser_page
+    observed = []
+    p.on(
+        "request",
+        lambda r: observed.append(r.url) if "/api/markets/overview" in r.url else None,
+    )
+    p.goto(url + "/#Markets")
+    f = p.locator
+    expect(f(".moTable tbody tr").first).to_be_visible()
+    expect(f(".moBin")).to_have_count(11)
+    assert not f("#mkFigure").count()
+    start = len(observed)
+    f('.mo [data-key="volume_ratio"]').click()
+    expect(f('.mo [data-key="volume_ratio"]')).to_have_attribute("aria-pressed", "true")
+    assert len(observed) == start
+    assert "较昨日" not in f(".moAmount").inner_text()
+    assert "vs previous session" in f(".moAmount").inner_text()
+    f(".moTile").first.focus()
+    f(".moTile").first.press("Enter")
+    expect(f("#mkSector")).to_be_visible()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
+    f("#mkOverview").click()
+    expect(f('.mo [data-key="volume_ratio"]')).to_have_attribute("aria-pressed", "true")
+    p.go_forward()
+    expect(f("#mkSector")).to_be_visible()
+    p.go_back()
+    f('.mo [data-key="AShareETF"]').click()
+    expect(f(".moBin")).to_have_count(9)
+    p.set_viewport_size({"width": 1280, "height": 500})
+    old_y = f(".moTable .moLink").first.evaluate(
+        """el=>{el.scrollIntoView({block:'center',behavior:'instant'}); return scrollY}"""
+    )
+    assert old_y > 0
+    f(".moTable .moLink").first.click()
+    expect(f("#mkFigure")).to_have_attribute("data-frame", "1d")
+    p.go_back()
+    expect(f(".moBin")).to_have_count(9)
+    assert abs(p.evaluate("scrollY") - old_y) <= 1
+    f("#moQuery").fill("600036")
+    expect(f("#moOptions [role=option]").first).to_be_visible()
+    f("#moQuery").press("ArrowDown")
+    f("#moQuery").press("Enter")
+    expect(p).to_have_url(url + "/#Markets/SH.600036")
+    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
+    p.evaluate("go('Markets')")
+    expect(p).to_have_url(url + "/#Markets")
+    expect(f("#marketOverview")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "browser_page", [{"is_mobile": True, "has_touch": True}], indirect=True
+)
+def test_overview_mobile_touch_and_missing_projection(site, browser_page):
+    url, _ = site
+    p = browser_page
+    p.set_viewport_size({"width": 360, "height": 810})
+    p.goto(url + "/#Markets")
+    f = p.locator
+    assert "vs prior" in f(".moAmount").inner_text()
+    f(".moTile").first.tap()
+    expect(f(".moTouch")).to_be_visible()
+    f(".moTouch button").tap()
+    expect(f(".marketShell.choosing")).to_be_visible()
+    expect(f("#mkSector")).to_be_visible()
+    expect(f("#marketQuery")).not_to_be_focused()
+    f("#mkCloseFinder").click()
+    f("#mkSearch").tap()
+    expect(f("#marketQuery")).to_be_focused()
+    f("#mkCloseFinder").click()
+    p.route(
+        "**/api/markets/overview?*", lambda route: route.fulfill(status=503, body="{}")
+    )
+    f("#mkMobileOverview").tap()
+    expect(f(".moNotice button")).to_be_visible()
+    f("#moQuery").fill("600036")
+    f("#moOptions a").first.click()
+    expect(f("#mkFigure")).to_have_attribute("data-symbol", "SH.600036")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+@pytest.mark.parametrize("browser_page", [{}, {"has_touch": True}], indirect=True)
+def test_long_daily_history_is_gesture_driven(site, browser_page):
+    p = browser_page
+    track_plot(p)
+    touch = p.evaluate("navigator.maxTouchPoints>0")
+    if touch:
+        p.set_viewport_size({"width": 390, "height": 860})
+    p.add_init_script("localStorage.setItem('oip-language','en')")
+    loads = []
+    p.on("request", lambda r: loads.append(r.url) if "before=" in r.url else None)
+    p.goto(site[0] + "/#Markets/SH.600036")
+    figure = p.locator("#mkFigure")
+    expect(figure).to_have_attribute("data-frame", "1d")
+    expect(figure).to_have_attribute("aria-label", re.compile("Drag right"))
+    p.evaluate("""async()=>{
+      await document.fonts.ready;
+      window.center=()=>{const s=stats.chart.timeScale();return s.coordinateToTime(s.width()/2)};
+      document.addEventListener('pointermove',e=>{window.lastDailyX=e.clientX});
+      const get=window.fetch;
+      window.fetch=(url,options)=>{
+        const result=get(url,options);
+        return String(url).includes('before=') ?
+          new Promise(resolve=>{window.releaseDaily=()=>resolve(result)}):result;
+      }
+    }""")
+    assert not loads and p.evaluate("stats.price.data().length") == 3
+    box = figure.bounding_box()
+    width = p.evaluate("stats.chart.timeScale().width()")
+    y = box["y"] + 87
+    cdp = p.context.new_cdp_session(p) if touch else None
+
+    def point(kind, fraction):
+        x = box["x"] + width * fraction
+        if cdp:
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": kind,
+                    "touchPoints": []
+                    if kind == "touchEnd"
+                    else [{"id": 1, "x": x, "y": y}],
+                },
+            )
+        elif kind == "touchEnd":
+            p.mouse.up()
+        else:
+            p.mouse.move(x, y)
+            if kind == "touchStart":
+                p.mouse.down()
+
+    point("touchStart", 0.12)
+    point("touchMove", 0.39)
+    point("touchMove", 0.74)
+    # CDP may acknowledge touchMove while its pointer event is still queued.
+    # Compare the same stationary point on both sides of the prepend.
+    p.wait_for_function(
+        "x=>window.releaseDaily && Math.abs(window.lastDailyX-x)<1",
+        arg=box["x"] + width * 0.74,
+    )
+    expect(p.locator("#mkPast")).to_be_visible()
+    center = p.evaluate("center()")
+    p.evaluate("releaseDaily()")
+    p.wait_for_function("stats.price.data().length>60")
+    expect(p.locator("#mkPast")).to_be_hidden()
+    assert p.evaluate("center()") == center
+    point("touchEnd", 0.74)
+    p.locator("#mkFigure").press("Home")
+    p.wait_for_function("range().from<1")
+    for _ in range(2):
+        point("touchStart", 0.2)
+        point("touchMove", 0.7)
+        point("touchEnd", 0.7)
+    p.evaluate(
+        "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))"
+    )
+    assert len(loads) == 1 and "before=2026-01-05" in loads[0]
+    assert p.evaluate("center()") < center
+
+
+@pytest.mark.parametrize("browser_page", [{}, {"has_touch": True}], indirect=True)
+def test_candles_follow_pointer_and_restore_period_range(site, browser_page):
+    """Provide a long first page even for the three-day synthetic instrument."""
+    p = browser_page
+    track_plot(p)
+    touch = p.evaluate("navigator.maxTouchPoints>0")
+    if touch:
+        p.set_viewport_size({"width": 390, "height": 860})
+    p.add_init_script("""(()=>{
+      localStorage.setItem('oip-language',navigator.maxTouchPoints?'zh-CN':'en');
+      Object.defineProperty(navigator,'connection',{value:{saveData:true},configurable:true});
+      const direct=window.fetch;
+      window.firstPages=[];
+      window.fetch=async(url,opts)=>{
+        const r=await direct(url,opts),u=new URL(url,location.href);
+        if(!u.pathname.endsWith('/SH.600036/bars'))return r;
+        firstPages.push(u.search);
+        const data=await r.json(),n=Number(u.searchParams.get('limit')),source=data.bars.at(-1);
+        const frame=data.interval,minutes={'1m':1,'5m':5,'15m':15,'1h':60};
+        data.bars=Array.from({length:n},(_,i)=>{
+          const d=new Date('2026-01-07T15:00Z'),j=n-i-1;
+          if(frame==='1M')d.setUTCMonth(d.getUTCMonth()-j);
+          else if(minutes[frame])d.setUTCMinutes(-minutes[frame]*j);
+          else d.setUTCDate(d.getUTCDate()-j*(frame==='1w'?7:1));
+          return {...source,time:d.toISOString().slice(0,minutes[frame]?16:10)};
+        });
+        data.before=null;
+        return Response.json(data);
+      };
+      window.windowDates=()=>stats.chart.timeScale().getVisibleRange();
+    })()""")
+    p.goto(site[0] + "/#Markets/SH.600036")
+    figure = p.locator("#mkFigure")
+    cdp = p.context.new_cdp_session(p) if touch else None
+
+    def drag(start, end):
+        box = figure.bounding_box()
+        w = p.evaluate("stats.chart.timeScale().width()")
+        y = box["y"] + 83
+        for index, fraction in enumerate((start, (start + end) / 2, end, end)):
+            x = box["x"] + w * fraction
+            if cdp:
+                cdp.send(
+                    "Input.dispatchTouchEvent",
+                    {
+                        "type": ("touchStart", "touchMove", "touchMove", "touchEnd")[
+                            index
+                        ],
+                        "touchPoints": []
+                        if index == 3
+                        else [{"id": 1, "x": x, "y": y}],
+                    },
+                )
+            else:
+                p.mouse.move(x, y)
+                if index == 0:
+                    p.mouse.down()
+                elif index == 3:
+                    p.mouse.up()
+
+    for index, frame in enumerate(["1d", "1m", "5m", "15m", "1h", "1w", "1M"], 1):
+        if index > 1:
+            p.locator(f'[data-interval="{frame}"]').evaluate("el=>el.click()")
+        expect(figure).to_have_attribute("data-frame", frame)
+        expect(figure).to_have_attribute(
+            "aria-label", re.compile("向右拖动" if touch else "Drag right")
+        )
+        p.wait_for_function(
+            "stats.price && range() && range().to>stats.price.data().length-1"
+        )
+        latest = p.evaluate("windowDates()")
+        size = p.evaluate("stats.price.data().length")
+        assert size == {"1w": 128, "1M": 80}.get(frame, 480)
+        assert p.evaluate("firstPages.length") == index
+        if frame in ("1w", "1M"):
+            span = p.evaluate("span()") - 1.4
+            goal = 104 if frame == "1w" else 60
+            if touch:
+                assert 18 <= span < goal
+            else:
+                assert abs(span - goal) < 1
+        drag(0.15, 0.72)
+        p.wait_for_function("t=>windowDates().to<t", arg=latest["to"])
+        earlier = p.evaluate("windowDates()")
+        assert earlier["from"] < latest["from"]
+        drag(0.72, 0.52)
+        p.wait_for_function("t=>windowDates().to>t", arg=earlier["to"])
+        p.locator("#mkLatest").click()
+        p.wait_for_function(
+            "r=>windowDates().from===r.from&&windowDates().to===r.to", arg=latest
+        )

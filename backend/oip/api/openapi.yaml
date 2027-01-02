@@ -755,11 +755,22 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Account'}
         '401': {description: Missing or expired session}
+  /markets/overview:
+    get:
+      security: [{session: []}, {}]
+      operationId: oip.api.markets.overview
+      parameters:
+        - {in: query, name: market, schema: {type: string, enum: [AShare, AShareETF], default: AShare}}
+      responses:
+        '200': {description: Published market breadth and currently public holdings}
+        '304': {description: Unchanged after checking public strategy permissions}
+        '503': {description: No complete published overview}
   /markets:
     get:
       security: [{session: []}, {}]
       operationId: oip.api.markets.instruments
       parameters:
+        - {in: query, name: group_id, schema: {type: integer, minimum: 0, maximum: 9999}}
         - {in: query, name: industry, schema: {type: integer, minimum: 0, maximum: 9999}}
         - in: query
           name: fallback

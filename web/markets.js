@@ -12,7 +12,8 @@ const isFund=code=>/^(SH\.5|SZ\.(15|16|18))/.test(code);
 const sign=value=>value>0?'up':value<0?'down':'';
 const control=(id,icon,title)=>`<button type="button" class="ib" id="${id}" aria-label="${esc(title)}" data-tip="${esc(title)}">${ic(icon)}</button>`;
 const columns=()=>`<div class="mkFinderHead">
-  <input type="search" id="marketQuery" autocomplete="off" spellcheck="false" maxlength="60" placeholder="${tr('Name or ticker','名称或代码')}" aria-label="${tr('Search markets','搜索行情')}">
+  ${control('mkOverview','back',tr('Market overview','返回行情总览'))}
+  <input type="search" id="marketQuery"  autocomplete="off" spellcheck="false" maxlength="60" placeholder="${tr('Name or ticker','名称或代码')}" aria-label="${tr('Search markets','搜索行情')}">
   ${control("mkCloseFinder","close",tr("Close","关闭"))}</div>
   <div class="presets row mkVenues" role="group" aria-label="${tr('Market','市场')}">${['AShare','AShareETF'].map(key=>`<button class="sb" data-venue="${key}">${marketLabel(key)}</button>`).join('')}</div>
   <button type="button" class="sb" id="mkSector" hidden></button>
@@ -37,6 +38,7 @@ function shell(){
     <section id="mkBoard" class="panel mkBoard" aria-label="${tr('Market chart','行情图表')}">
       <div class="mkTop">
         <div class="mkQuote mkUntitled">
+          ${control('mkMobileOverview','back',tr('Market overview','返回行情总览'))}
           <h1 id="mkName"></h1>
           <div class="mkPrice"><strong id="mkPrice"></strong><span id="mkChange"></span><small hidden id="mkStatus"></small></div>
           <div class="mkIdentity"><small id="mkCode"></small><span id="mkContext" hidden></span></div>
@@ -60,7 +62,7 @@ function shell(){
       <div class="mkLegend"><div class="mkRead" id="mkMA"></div>
         <div id="mkMobile" aria-live="polite" hidden></div>
       </div>
-      <div id="mkFigure" tabindex="0" role="group" aria-label="${tr('Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.','蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。')}">
+      <div id="mkFigure" tabindex="0" role="group">
         <div id="mkCanvas"></div>
         <div id="mkVolumes" class="mkRead mkInside"></div>
         <div id="mkOsc" class="mkRead mkInside"></div>
@@ -97,7 +99,9 @@ export function mountMarkets(app,initial,previous){
   app.innerHTML=shell();
   const root=$('markets'),board=$('mkBoard'),finder=$('mkFinder'),input=$('marketQuery'),list=$('mkList');
   const status=$('mkNotice'),figure=$('mkFigure'),date=$('mkDate');
-  const candleLabel=figure.getAttribute('aria-label');
+  const candleLabel=tr(
+    'Candlesticks. Drag right for earlier bars and left for newer bars. Inspect with arrow keys, zoom with plus or minus, page with Page Up or Page Down. Home and End jump to the edges.',
+    '蜡烛图。向右拖动查看更早行情，向左拖动查看较新行情。方向键查看，加减键缩放，PageUp 和 PageDown 翻页，Home 和 End 跳到两端。');
   let chartDay,listRevision,rows=new Map(),painting=false;
   const options=()=>({symbol,interval,venue,offset,industry,macd,macdChanged,q:input.value});
   const afterPaint=prefetch(root,options,signal);
@@ -131,13 +135,14 @@ export function mountMarkets(app,initial,previous){
       else b.removeAttribute('aria-current');
     });
   }
-  function toggleFinder(open){
+  function toggleFinder(open,focusSearch=true){
     root.classList.toggle('choosing',open);
     board.inert=open&&narrow.matches;
     $('mkSearch').setAttribute('aria-expanded',String(open));
     if(open){
       if(!list.childElementCount)loadList();
-      input.focus();input.select();
+      if(focusSearch){input.focus();input.select()}
+      else $('mkCloseFinder').focus({preventScroll:true});
     }else if(narrow.matches)$('mkSearch').focus({preventScroll:true});
   }
   function mark(selector,attr,value){
@@ -156,7 +161,7 @@ export function mountMarkets(app,initial,previous){
     mark('[data-venue]','venue',venue);
     list.setAttribute('aria-busy','true');
     const params=new URLSearchParams({market:venue,offset,limit:size});
-    if(industry)params.set('industry',industry.id);
+    if(industry)params.set(industry.primary?'group_id':'industry',industry.id);
     if(input.value.trim()){params.set('q',input.value.trim());if(!industry)params.set('fallback','true')}
     try{
       const data=await request('?'+params,pending);
@@ -223,7 +228,7 @@ export function mountMarkets(app,initial,previous){
     for(const id of ['mkCross','mkHighest','mkLowest','mkPast','mkMobile'])$(id).hidden=true;
   }
   function path(cursor){
-    return barsPath(symbol,interval)+(cursor?'&before='+encodeURIComponent(cursor):'');
+    return barsPath(symbol,interval,cursor?480:undefined)+(cursor?'&before='+encodeURIComponent(cursor):'');
   }
   async function more(retry=false){
     if(!before||older||!plot||removed||(pastFailed&&!retry))return;
@@ -348,7 +353,14 @@ export function mountMarkets(app,initial,previous){
     group=null;showNumbers({},venue);showExtra(false);
     board.classList.add('missingStats');date.textContent='';
     updateCurrent();
-    refresh();related.load(symbol);
+    refresh();
+    const focus=state.focusRelated&&symbol===initial;
+    related.load(symbol).then(()=>{
+      if(focus&&!removed&&symbol===initial&&!$('mkRelated').hidden){
+        $('mkRelated').scrollIntoView({block:'center'});
+        $('mkRelated').querySelector('a')?.focus({preventScroll:true});
+      }
+    });
   }
   function select(code){
     if(!validMarketCode(code))return;
@@ -408,7 +420,7 @@ export function mountMarkets(app,initial,previous){
     if('sector' in d&&group){
       hideTip();industry=group;sectorChip();venue='AShare';offset=0;input.value='';
       const needsList=!narrow.matches||list.childElementCount;
-      if(narrow.matches)toggleFinder(true);else input.focus();
+      if(narrow.matches)toggleFinder(true,false);else sector.focus();
       if(needsList)loadList();
     }
     if(el===sector){industry=null;offset=0;sectorChip();loadList();input.focus()}
@@ -416,6 +428,10 @@ export function mountMarkets(app,initial,previous){
     if('retry' in d)refresh();
     if('retryPast' in d)more(true);
     if(el.id==='mkPrev'||el.id==='mkNext'){offset=Math.max(0,offset+(el.id==='mkPrev'?-size:size));loadList()}
+    if(['mkOverview','mkMobileOverview'].includes(el.id)){
+      if(history.state?.viaOverview)history.back();
+      else go('Markets');
+    }
     if(el.id==='mkSearch')toggleFinder(true);
     if(el.id==='mkCloseFinder')toggleFinder(false);
     if(el.id==='mkMACD'){macdChanged=true;macd=!macd;macdState()}
@@ -426,6 +442,7 @@ export function mountMarkets(app,initial,previous){
   macdState();
   startSymbol();
   if(!narrow.matches)loadList();
+  else if(state.openGroup)toggleFinder(true,false);
   return {options,dispose(){
     related.remove();quotes.onChange=null;quotes.cancel();stopLoading(list);stopLoading(status);
     removed=true;++serial;clearTimeout(debounce);

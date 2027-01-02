@@ -68,7 +68,7 @@ function navTip(spots){
   const close=()=>{tip.remove();document.removeEventListener('pointerdown',close)};
   document.addEventListener('pointerdown',close);setTimeout(close,7000);
 }
-let marketView=null,marketSymbol='SH.600036',marketStyles;
+let marketView=null,marketSymbol=null,marketStyles;
 const validMarketCode=code=>/^(?:SH|SZ)\.[0-9]{6}$/i.test(code)&&!/^(?:sh\.000|sz\.399)/i.test(code);
 let scripts;
 function chartLibrary(){
@@ -84,7 +84,7 @@ function chartLibrary(){
 }
 
 let marketModules;
-function prepareMarkets(){
+function marketSheet(){
   if(!marketStyles)marketStyles=new Promise((resolve,reject)=>{
     const styles=document.createElement('link');
     styles.rel='stylesheet';styles.href='/web/markets.css';
@@ -92,6 +92,10 @@ function prepareMarkets(){
     styles.onerror=()=>{marketStyles=null;styles.remove();reject()};
     document.head.append(styles);
   });
+  return marketStyles;
+}
+function prepareMarkets(){
+  marketSheet();
   if(!marketModules){
     // Let dependent modules and the verified local bundle share a network trip.
     for(const file of ['candles','market-data','market-info','market-line','market-inspect']){
@@ -110,6 +114,22 @@ function warmMarkets(e){
 document.addEventListener('pointerover',warmMarkets);
 document.addEventListener('focusin',warmMarkets);
 async function openMarkets(serial,options){
+  if(!marketSymbol){
+    const saved=history.state?.overview;
+    const app=$('app'),finish=loadingState(app,'detail');
+    const controller=new AbortController();
+    marketView={options:()=>null,dispose:()=>controller.abort()};
+    const first=fetch('/api/markets/overview?market='+(saved?.venue==='AShareETF'?'AShareETF':'AShare'),{signal:controller.signal}).catch(()=>null);
+    try{
+      const [module]=await Promise.all([import('/web/market-overview.js'),marketSheet()]);
+      if(serial!==viewSerial)return;
+      marketView=module.mountOverview(app,saved,first,finish,controller);
+    }catch{
+      await finish();
+      if(serial===viewSerial)showError(new Error(tr('Markets unavailable','行情暂不可用')),serial);
+    }
+    return;
+  }
   const finish=loadingState($('app'),'detail');
   try{
     const [{mountMarkets}]=await prepareMarkets();
@@ -183,7 +203,7 @@ async function render(){
   delete document.documentElement.dataset.choosingLanguage;
   $('searchToggle').innerHTML=ic('search');paintBasket();
   const remote=page!=='Home';
-  const target=remote?'#'+page.replace(' ','-')+(page==='Markets'?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
+  const target=remote?'#'+page.replace(' ','-')+(page==='Markets'&&marketSymbol?'/'+marketSymbol:pilot&&['A-Shares','Studio','My Pilot','Forum'].includes(page)?'/'+pilot:page==='Forum'&&forum.strategy?'/strategy/'+forum.strategy:page==='Compare'&&compareKeys.length?'/'+compareKeys.join(','):page==='My Pilot'&&openTab&&openTab!=='papers'?'/'+openTab:page==='Notifications'&&inboxView.name!=='all'?'/'+inboxView.name:''):'';
   const shell=remote&&page==='Studio';
   // Keep the header until the new Studio shell can receive its navigation.
   if(shell&&!leaving&&flight)entering=flight;
@@ -238,7 +258,7 @@ function readRoute(){
       return backendAction(()=>{compareKeys=keys;go('Compare')},link);
     }
   }
-  if(page==='Markets')marketSymbol=validMarketCode(id)?id.toUpperCase():'SH.600036';
+  if(page==='Markets')marketSymbol=validMarketCode(id)?id.toUpperCase():null;
   if(page==='Notifications')inboxView.name=inboxViews()[id]?id:'all';
   if(page==='My Pilot')openTab=pilotTabs.includes(id)?id:'papers';
   const known=/^[a-z0-9_-]{1,36}$/;
@@ -275,7 +295,7 @@ document.addEventListener('click',event=>{
     left:box?.scrollLeft||0,scroll:box?.scrollTop||0};
   history.replaceState({...history.state,marketReturn:saved},'',location.href);
   marketSymbol=code;
-  go('Markets');
+  go('Markets',true);
 },true);
 async function restoreInstrument(saved,ready,serial){
   await ready;
