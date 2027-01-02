@@ -216,3 +216,58 @@ def test_fixed_overview_and_vwap(external_market, market, symbol):
         ]
         assert stats["nav"] == 4.0647 and round(stats["premium"], 2) == 0.06
         assert stats["index_name"] == "沪深300"
+
+
+def test_published_breadth_bounds_and_limits(release):
+    from oip.charts import breadth
+
+    root, out = release
+    folder = root / "AShare/data/cache/dailyK_adjusted"
+    for field, idx in [("limit_up", 0), ("limit_down", 1)]:
+        v = np.load(folder / (field + ".npy"), mmap_mode="r+")
+        v[-3, idx] = np.load(folder / "close.npy")[-3, idx] + 0.002
+        v.flush()
+    build(out, DAY, refresh_overview=True)
+    d = breadth.current(out, DAY)[2]["breadth"]["AShare"]
+    assert d["limits"] == [1, 1]
+    assert d["bins"][0] == d["bins"][-1] == 1
+    assert STOCK in d["ranks"]["up"]
+    assert "SH.600519" not in d["ranks"]["up"]
+    assert "SH.600519" in d["ranks"]["amount"]
+    assert "SH.600000" not in d["ranks"]["amount"]
+    assert "SZ.000001" not in d["ranks"]["amount"]
+    assert (
+        breadth.distribution(
+            np.array([-7, -5, -3, -0.01, 0, 0.01, 3, 5, 7]), None, None
+        )
+        == [1] * 9
+    )
+
+
+def test_index_missing_stale_future_and_history(tmp_path):
+    from oip.charts import breadth
+
+    assert not breadth.benchmarks(tmp_path, DAY)
+    (tmp_path / "SSE.csv").write_text("date,close\n2026-01-05,4\n")
+    (tmp_path / "SZCOMP.csv").write_text(
+        "date,close\n2026-01-05,4\n2026-01-06,5\n2026-01-07,20\n"
+    )
+    assert breadth.benchmarks(tmp_path, DAY) == {
+        "SZCOMP": {"points": [4, 5], "change": 25}
+    }
+
+
+def test_holders_sort_and_threshold():
+    from oip.charts.breadth import public_holders
+
+    weights = {
+        s: {"p": {"weight": v}, "q": {"weight": 0.1}}
+        for s, v in [("z", 0.2), ("b", 0.3), ("a", 0.3)]
+    }
+    quotes = {s: {"delisted": False} for s in weights}
+    assert [v["symbol"] for v in public_holders(weights, {"p": 1, "q": 2}, quotes)] == [
+        "a",
+        "b",
+        "z",
+    ]
+    assert not public_holders(weights, {"p": 1, "q": 1}, quotes)
