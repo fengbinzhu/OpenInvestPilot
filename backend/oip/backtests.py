@@ -124,15 +124,20 @@ async def consume(db, job):
         raise LimitReached(EXHAUSTED)
 
 
+def searches(job=Job):
+    """Keep persisted holdout jobs compatible while routing them to the ordinary slot."""
+    return (job.kind == "evolve") & job.inputs["check_for"].as_string().is_(None)
+
+
 def waiting(evolution=False, *, available=False, position=None):
     """Oldest head per owner first. Move a served owner behind existing waiters."""
-    same_queue = Job.kind == "evolve" if evolution else Job.kind != "evolve"
+    same_queue = searches() if evolution else ~searches()
     history = aliased(Job)
     last = (
         select(func.max(history.started))
         .where(
             history.owner == Job.owner,
-            history.kind == "evolve" if evolution else history.kind != "evolve",
+            searches(history) if evolution else ~searches(history),
         )
         .correlate(Job)
         .scalar_subquery()

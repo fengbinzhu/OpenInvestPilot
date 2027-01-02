@@ -128,11 +128,10 @@ async def start(id, user, body, **kwargs):
             return missing
         if await protected(db, body.get("goal")):
             return {"detail": "Restricted content"}, 403
-        mine = select(func.count()).where(Job.kind == "evolve", Job.owner == user)
+        mine = select(func.count()).where(backtests.searches(), Job.owner == user)
         if await db.scalar(mine.where(Job.status.in_(ACTIVE))):
             return {"detail": "Another evolution is still running"}, 409
         recent = mine.where(
-            Job.inputs["check_for"].as_string().is_(None),
             Job.created > now() - timedelta(days=1),
             Job.status != "failed",
         )
@@ -220,12 +219,10 @@ def check_status(child):
 async def check(id, n, user, **kwargs):
     async with Session.begin() as db:
         await credits.lock(db, user)
-        job = await db.scalar(owned(user).where(Job.id == id))
+        job = await db.scalar(owned(user).where(Job.id == id).with_for_update())
         item = completed(job, n)
         if not item or item.get("error"):
             return missing
-        if job.status in ACTIVE:
-            return {"detail": "Evolution still running"}, 409
         if result := checkpoints.automatic(job.snapshot, n):
             return {
                 "status": "failed" if result.get("error") else "succeeded",
@@ -235,6 +232,13 @@ async def check(id, n, user, **kwargs):
         if ref := links.get(str(n)):
             child = await db.get(Job, ref)
             return check_status(child) if child and child.owner == user else missing
+        if job.status in ACTIVE and (
+            n == 0
+            or (
+                job.snapshot.get("step") == "checking" and n == job.snapshot.get("best")
+            )
+        ):
+            return {"detail": "Automatic test pending"}, 409
         child = Job(
             owner=user,
             kind="evolve",

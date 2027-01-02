@@ -84,13 +84,13 @@ async def claim():
         # A worker that died keeps its rounds. The job continues where it stopped.
         await db.execute(
             update(Job)
-            .where(Job.kind == "evolve", Job.status == "running", Job.deadline < now())
+            .where(backtests.searches(), Job.status == "running", Job.deadline < now())
             .values(status="queued", slot=None)
         )
         await db.execute(
             update(Job)
             .where(
-                Job.kind == "evolve",
+                backtests.searches(),
                 Job.status == "queued",
                 ~Job.version_id.in_(ai_versions()),
             )
@@ -379,10 +379,17 @@ class Run:
         )
         self.state["best"] = best["n"]
         await self.save("checking")
+        # Once "checking" is visible, the API won't enqueue another test of
+        # the winner. A manual check started earlier already owns its result.
+        async with Session() as db:
+            inputs = await db.scalar(select(Job.inputs).where(Job.id == self.job.id))
+            if inputs is None:
+                raise Stopped()
+            checks = inputs.get("checks", {})
         result = self.state.setdefault("test_result", {}) or {}
         self.state["test_result"] = result
         for name, item in (("base", items[0]), ("best", best)):
-            if name in result:
+            if name in result or str(item["n"]) in checks:
                 continue
             if name == "best" and best is items[0]:
                 break
@@ -503,13 +510,18 @@ async def finish(run, status, error=None):
 
 async def once():
     """Run one evolution. Returns False when nothing is waiting."""
-    from oip.api.purge import leftovers
-
     found = await claim()
     if not found:
         return False
-    run = Run(*found)
-    log.info("Claimed evolution", extra={"job": run.job.id})
+    log.info("Claimed evolution", extra={"job": found[0].id})
+    return await execute_claimed(*found)
+
+
+async def execute_claimed(job, version):
+    """Shared cancellation, admission recovery and lease for either worker."""
+    from oip.api.purge import leftovers
+
+    run = Run(job, version)
     work, alive = asyncio.create_task(run.work()), asyncio.create_task(run.alive())
     try:
         await asyncio.wait({work, alive}, return_when=asyncio.FIRST_COMPLETED)

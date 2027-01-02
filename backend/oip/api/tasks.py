@@ -15,7 +15,8 @@ async def place(db, job):
     """Position in the line. Evolutions have a line of their own."""
     if job.status != "queued":
         return None
-    return await db.scalar(waiting(job.kind == "evolve", position=job.id))
+    search = job.kind == "evolve" and not job.inputs.get("check_for")
+    return await db.scalar(waiting(search, position=job.id))
 
 
 def running(user):

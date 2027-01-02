@@ -337,9 +337,9 @@ paths:
         - {name: n, in: path, required: true, schema: {type: integer, minimum: 0, maximum: 20}}
       responses:
         '200': {description: Previously requested check}
-        '202': {description: Holdout queued}
+        '202': {description: Holdout queued for the ordinary backtest worker}
         '404': {description: Round unavailable}
-        '409': {description: Evolution still running}
+        '409': {description: Automatic test pending}
         '429': {description: Backtest quota exceeded}
   /evolutions/{id}/cancel:
     post:

@@ -456,7 +456,8 @@ async def test_round_checks_saves_and_legacy(monkeypatch, quick):
         before = len(quick)
         pair = await asyncio.gather(c.post(checks), c.post(checks))
         assert sorted(r.status_code for r in pair) == [200, 202]
-        assert await evolve.once()
+        assert not await evolve.once()
+        assert await worker.once()
         assert (await c.post(checks)).json()["result"]["trades"] == 2
         assert len(quick) == before + 1 and not await evolve.once()
         state = (await c.get(url)).json()
@@ -518,7 +519,7 @@ async def test_cancelled_checkpoints_keep_previous_saves(monkeypatch, quick):
             await c.post(url + "/adopt", json={"round": 2, "note": "After"})
         ).status_code == 201
         assert (await c.post(url + "/rounds/2/check")).status_code == 202
-        assert await evolve.once()
+        assert await worker.once()
         assert (await c.get(url)).json()["status"] == "cancelled"
 
 
@@ -540,3 +541,95 @@ async def test_failed_round_not_adoptable(monkeypatch, quick):
         assert (
             await c.post(url + "/adopt", json={"round": 1, "note": "Invalid"})
         ).status_code == 404
+
+
+@pytest.mark.parametrize("same_user", [True, False], ids=["own", "other"])
+async def test_manual_holdout_does_not_wait_for_search(quick, monkeypatch, same_user):
+    Writer(monkeypatch)
+    async with client() as c, client() as other:
+        await register(c)
+        await register(other)
+        _, first = await begin(c, rounds=2)
+        assert await evolve.once()
+        path = "/api/evolutions/" + first.json()["id"] + "/rounds/1/check"
+        _, second = await begin(c if same_user else other, rounds=1)
+        assert second.status_code == 202
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = evolve.Run.round
+
+        async def hold(self, *args):
+            entered.set()
+            await release.wait()
+            return await original(self, *args)
+
+        monkeypatch.setattr(evolve.Run, "round", hold)
+        search = asyncio.create_task(evolve.once())
+        try:
+            await asyncio.wait_for(entered.wait(), 10)
+            assert (await other.post(path)).status_code == 404
+            assert (await c.post(path)).status_code == 202
+            before = len(quick)
+            assert await asyncio.wait_for(worker.once(), 10)
+            assert not search.done()
+            assert (await c.post(path)).json()["status"] == "succeeded"
+            assert len(quick) == before + 1 and not await worker.once()
+        finally:
+            release.set()
+            assert await search
+
+
+async def test_manual_check_during_own_search_reuses_winner(monkeypatch, quick):
+    Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        _, r = await begin(c, rounds=1)
+        url = "/api/evolutions/" + r.json()["id"]
+        original = evolve.Run.round
+
+        async def checked(self, *args):
+            await original(self, *args)
+            assert (await c.post(url + "/rounds/1/check")).status_code == 202
+            assert await worker.once()
+
+        monkeypatch.setattr(evolve.Run, "round", checked)
+        assert await evolve.once()
+        final = (await c.get(url)).json()
+        assert final["status"] == "succeeded" and final["best"] == 1
+        assert final["checks"]["1"]["result"]["trades"] == 2
+        assert quick.count(("1", BODY["test"][0])) == 1
+        assert (await c.post(url + "/rounds/1/check")).status_code == 200
+
+
+async def test_expired_manual_holdout_resumes_without_second_charge(monkeypatch, quick):
+    from oip.db import BacktestUse
+    from sqlalchemy import func, select
+
+    Writer(monkeypatch)
+    async with client() as c:
+        await register(c)
+        _, r = await begin(c, rounds=2)
+        assert await evolve.once()
+        path = "/api/evolutions/" + r.json()["id"] + "/rounds/1/check"
+        assert (await c.post(path)).status_code == 202
+        # Simulate a worker killed after it consumed the ticket but before finishing.
+        child, version = await worker.claim(60)
+        assert child.slot == 1
+
+        async def interrupt(*args):
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr(worker, "compute", interrupt)
+            with pytest.raises(asyncio.CancelledError):
+                await evolve.Run(child, version).work()
+        total = select(func.count()).where(BacktestUse.owner == child.owner)
+        async with Session.begin() as db:
+            row = await db.get(Job, child.id)
+            assert row.snapshot["admitted_evaluation"]
+            row.deadline = now() - timedelta(seconds=1)
+            count = await db.scalar(total)
+        assert not await evolve.once()
+        assert await worker.once()
+        assert (await c.post(path)).json()["status"] == "succeeded"
+        async with Session() as db:
+            assert await db.scalar(total) == count
