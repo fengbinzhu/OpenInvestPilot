@@ -1,8 +1,10 @@
 """Daily breadth and ranks. Only the projection writer reads market arrays."""
 
 import csv
+import logging
 import math
 from collections import defaultdict, deque
+from datetime import date
 
 import numpy as np
 
@@ -18,12 +20,24 @@ def benchmarks(folder, day):
         history = deque(maxlen=60)
         try:
             with (folder / f"{name}.csv").open(encoding="utf-8-sig", newline="") as f:
-                for row in csv.DictReader(f):
+                rows = csv.DictReader(f, strict=True)
+                if not {"date", "close"}.issubset(rows.fieldnames or ()):
+                    raise ValueError
+                last = ""
+                for row in rows:
+                    stamp = row["date"]
+                    if (
+                        not stamp
+                        or stamp <= last
+                        or date.fromisoformat(stamp).isoformat() != stamp
+                    ):
+                        raise ValueError
+                    last = stamp
                     if row["date"] > day:
                         break
                     price = float(row["close"])
                     if not math.isfinite(price) or price <= 0:
-                        raise ChartError("Invalid index close")
+                        raise ValueError
                     history.append(price)
                     if row["date"] == day:
                         if len(history) >= 2:
@@ -32,8 +46,13 @@ def benchmarks(folder, day):
                                 "change": round((price / history[-2] - 1) * 100, 6),
                             }
                         break
+                if not last:
+                    raise ValueError
         except FileNotFoundError:
             continue
+        except (OSError, ValueError, TypeError, KeyError, csv.Error):
+            result.pop(name, None)
+            logging.getLogger(__name__).warning("Skipping unavailable index %s", name)
     return result
 
 

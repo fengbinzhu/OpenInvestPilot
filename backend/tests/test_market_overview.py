@@ -293,3 +293,44 @@ def test_overview_empty_primary_industry_and_resumed_security(release):
     assert d["items"][STOCK]["change"] is None
     assert doc["quotes"][STOCK]["industry"]["id"] == 71
     assert "group" not in doc["quotes"][STOCK]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"date,close\n2026-01-05,\n",
+        b"date,close\n2026-01-05,PRIVATE_VALUE\n",
+        b"date,wrong\n2026-01-05,2\n",
+        b"",
+        b"\xff\xfe\xfa",
+        None,
+    ],
+)
+def test_bad_index_isolated_at_publication(release, caplog, monkeypatch, bad):
+    from pathlib import Path
+
+    from oip.charts import breadth
+
+    raw, out = release
+    folder = raw / "AShare/data/raw/index"
+    folder.mkdir(parents=True, exist_ok=True)
+    broken = folder / "CSI300.csv"
+    broken.write_bytes(bad or b"")
+    if bad is None:
+        original = Path.open
+
+        def denied(path, *args, **kwargs):
+            if path == broken:
+                raise PermissionError("PRIVATE_VALUE")
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", denied)
+    (folder / "CSI500.csv").write_text(f"date,close\n{DAY},4\n{LATER},5\n")
+    build(out, LATER)
+    doc = breadth.current(out, LATER)[2]
+    assert "CSI300" not in doc["benchmarks"]
+    assert doc["benchmarks"]["CSI500"]["change"] == 25
+    assert doc["breadth"]["AShare"]["groups"]
+    assert get(out, period="1d", asof=LATER)["asof"] == LATER
+    assert "Skipping unavailable index CSI300" in caplog.text
+    assert "PRIVATE_VALUE" not in caplog.text and str(folder) not in caplog.text
