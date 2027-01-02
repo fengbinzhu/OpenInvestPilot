@@ -365,8 +365,7 @@ function bindStudio(){
   if(grip)grip.onpointerdown=e=>{
     grip.setPointerCapture(e.pointerId);
     grip.onpointermove=m=>{
-      const flipped=!devMode()&&$('studio').classList.contains('hasRounds');
-      const width=flipped?m.clientX-grip.parentNode.getBoundingClientRect().left:innerWidth-m.clientX;
+      const width=innerWidth-m.clientX;
       ws[devMode()?'chat':'width']=devMode()?Math.max(290,Math.min(innerWidth-700,width)):Math.max(360,Math.min(innerWidth-600,width));
       studioWidths();
     };

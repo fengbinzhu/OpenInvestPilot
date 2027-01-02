@@ -53,6 +53,13 @@ async def estimates(db, user, strategy):
         and settings.credits_enabled()
     ):
         data["tokens_per_credit"] = credits.scale()
+        data["remaining_tokens"] = (
+            account.tokens
+            if account and account.tokens is not None
+            else settings.number("OIP_AI_INITIAL_CREDITS") * credits.scale()
+        )
+    else:
+        data["free"] = True
     return data
 
 

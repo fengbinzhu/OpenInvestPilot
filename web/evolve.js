@@ -28,7 +28,7 @@ function paintEvolve(){
   const hint=tr(`Improve the strategy for ${rounds} rounds in the background.`,`在后台改进 ${rounds} 轮。`);
   const estimate=$('roundEstimate');
   estimate.hidden=!on;
-  estimate.textContent=roundEstimate(rounds);
+  estimate.innerHTML=roundEstimate(rounds);
   b.innerHTML=ic('loop')+tr('Evolve','自进化');
   b.setAttribute('aria-pressed',on);b.dataset.tip=hint;
   $('evolveSettings').hidden=!on;
@@ -52,7 +52,7 @@ studioActions.evolveSettings=()=>{
   const slider=form.elements.rounds;
   slider.oninput=()=>{
     $('roundNumber').textContent=slider.value;
-    $('planEstimate').textContent=roundEstimate(+slider.value);
+    $('planEstimate').innerHTML=roundEstimate(+slider.value,true);
   };
   slider.oninput();
   $('evolveReset').onclick=()=>{
@@ -142,9 +142,8 @@ function evolutionCard(e){
   const title=e.status==='queued'?tr('Waiting in line','排队中')+(e.position>1?` · ${e.position}`:''):e.status==='running'?e.step==='checking'?tr('Backtesting the best round','正在检验最好的一轮'):done<0?tr('Backtesting the original','正在回测原策略'):tr('Round ','第 ')+now+' / '+e.rounds+tr('',' 轮')+(step?' · '+step:''):{succeeded:tr('Evolution finished','自进化完成'),failed:tr('Evolution failed','自进化失败'),cancelled:tr('Evolution cancelled','自进化已取消')}[e.status];
   let html=`<div class="s-chip s-change s-evo"><div>${ic('loop')}<b role="status">${title}</b>${active?'<i class="evoLive"></i>':''}<span class="s-gap"></span>${tip('info',tr('Evolution ','进化 ')+evolveSpan(e.train)+tr(', test ','，检验 ')+evolveSpan(e.test)+(e.goal?'\n'+tr('Direction: ','方向：')+e.goal:'')+(active?'\n'+tr('Runs in the background. You can leave this page.','在后台运行，可以离开这个页面。'):''))}${active?sb('evo:cancel.'+e.id,tr('Cancel','取消')):''}</div>`;
   if(e.model?.model)html+=`<small class="muted modelName">${esc(modelLabel(e.model.model))}</small>`;
-  const last=e.items.at(-1);
-  html+=`<progress value="${Math.max(0,done)}" max="${e.rounds}"></progress><small>${Math.max(0,done)} / ${e.rounds}${last?` · ${roundTitle(last.n)} ${last.error?tr('Failed','失败'):`<span class="${signed(last.cumulative)}">${percentShort(last.cumulative)}</span>`}`:''}</small>`;
-  if(last)html+=sb('evo:compare.'+e.id,tr('View comparison','查看对比'),'s-btn');
+  html+=`<progress value="${Math.max(0,done)}" max="${e.rounds}"></progress><small class="roundSummary">${Math.max(0,done)} / ${e.rounds}${e.items.length?' · '+roundSummary(e):''}</small>`;
+  if(e.items.length)html+=sb('evo:compare.'+e.id,tr('View comparison','查看对比'),'s-btn');
   if(e.status==='failed'){
     const reason=e.stopped||e.error||'';
     html+=`<p class="bad">${esc(evolveProblem(modelProblem(reason)?reason:e.error||''))}</p>${creditAction(reason)}`;
