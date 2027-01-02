@@ -7,7 +7,7 @@ import os
 from datetime import date, timedelta
 from time import perf_counter
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 from sqlalchemy import select, update
 
 from oip import corrections, shutdown
@@ -360,7 +360,16 @@ async def process(
     directory = strategy_dir()
     directory.mkdir(exist_ok=True, parents=True)
     lock = FileLock(str(directory / ".daily.lock"), thread_local=False)
-    await asyncio.to_thread(lock.acquire)
+    # Waiting for the other scheduler must not strand a blocking executor
+    # thread during shutdown (for example queue waiting on daily).
+    while not shutdown.requested():
+        try:
+            lock.acquire(timeout=0)
+            break
+        except Timeout:
+            await shutdown.pause(0.2)
+    else:
+        return 0
     try:
         count = await replay(start, end, explicit, only_accounts, watch)
     finally:

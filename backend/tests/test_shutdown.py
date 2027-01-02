@@ -20,7 +20,9 @@ async def test_sigterm(tmp_path, role, mode):
     env = {**os.environ, "TMPDIR": str(tmp_path)}
     env.pop("OIP_TEST_DATABASE_URL", None)
     script = Path(__file__).with_name("shutdown_probe.py")
-    env["PYTHONPATH"] = os.pathsep.join((str(script.parents[1]), str(script.parents[2])))
+    env["PYTHONPATH"] = os.pathsep.join(
+        (str(script.parents[1]), str(script.parents[2]))
+    )
     p = await asyncio.create_subprocess_exec(
         sys.executable,
         str(script),
@@ -74,3 +76,17 @@ async def test_requeue_original_admission(monkeypatch):
             await db.scalars(select(BacktestUse.id).filter_by(owner=owner))
         ) == [job.id]
         retry.status = "cancelled"
+
+
+async def test_waiting_for_other_publisher_can_stop(tmp_path, monkeypatch):
+    from filelock import FileLock
+    from oip import daily
+
+    monkeypatch.setattr(daily, "strategy_dir", lambda: tmp_path)
+
+    async def stop(delay):
+        monkeypatch.setattr(shutdown, "requested", lambda: True)
+
+    monkeypatch.setattr(shutdown, "pause", stop)
+    with FileLock(str(tmp_path / ".daily.lock"), timeout=0):
+        assert await asyncio.wait_for(daily.process(only_accounts=True), timeout=2) == 0
